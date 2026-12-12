@@ -1,4 +1,5 @@
-from unittest.mock import AsyncMock
+import logging
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -86,3 +87,42 @@ def test_schedule_does_not_start_during_pause(conn, monkeypatch):
     # No timetable load or run creation is allowed until the gate opens.
     sync_schedule(conn, [], now=1000, schedule_data={})
     assert conn.execute('SELECT COUNT(*) FROM lesson_runs').fetchone()[0] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status,delay', [(401,300), (403,300), (429,90), (503,20)])
+async def test_backoff_and_recovery(conn, monkeypatch, caplog, status, delay):
+    monkeypatch.setattr(config, 'ALERTS_API_TOKEN', 'secret-token')
+    caplog.set_level(logging.INFO, logger=alerts.__name__)
+    client = MagicMock()
+    monkeypatch.setattr(alerts.aiohttp, 'ClientSession', client)
+    session = MagicMock()
+    client.return_value.__aenter__.return_value = session
+    response = MagicMock()
+    session.get.return_value.__aenter__.return_value = response
+    response.status = status
+    response.headers = {'Retry-After': '90'} if status == 429 else {}
+    response.raise_for_status.side_effect = RuntimeError('secret-token')
+    await alerts.refresh(conn, now=1000)
+    assert alerts.state(conn)['retry_at'] == 1000 + delay
+    assert f'HTTP {status}' in caplog.text
+    assert 'secret-token' not in caplog.text
+    await alerts.refresh(conn, now=1000+delay-1)
+    assert client.call_count == 1
+    assert alerts.blocked(conn, 1000+delay-1)
+    response.status = 200
+    response.raise_for_status.side_effect = None
+    response.json = AsyncMock(return_value={'alerts': []})
+    await alerts.refresh(conn, now=1000+delay)
+    saved = alerts.state(conn)
+    assert saved['failures'] == 0 and saved['retry_at'] == 0
+    assert saved['resume_at'] == 1000+delay+alerts.GRACE_SECONDS
+    assert alerts.blocked(conn, 1000+delay)
+    assert 'Alerts API recovered' in caplog.text
+
+
+def test_retry_policy():
+    assert alerts._retry_delay(503, 'invalid', 2, 1000) == 40
+    assert alerts._retry_delay(None, None, 100, 1000) == 120
+    assert alerts._retry_delay(429, None, 1, 1000) == 60
+    assert alerts._retry_delay(429, 'Thu, 01 Jan 1970 00:20:00 GMT', 1, 1000) == 200

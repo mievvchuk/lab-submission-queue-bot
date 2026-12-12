@@ -2,6 +2,7 @@
 import json
 import logging
 import time
+from email.utils import parsedate_to_datetime
 
 import aiohttp
 
@@ -11,7 +12,7 @@ from queue_bot.storage.database import transaction
 log = logging.getLogger(__name__)
 STATE_KEY = 'attendance_air_alert'
 GRACE_SECONDS = 300
-POLL_SECONDS = 15
+POLL_SECONDS = 20
 
 
 def state(conn):
@@ -35,7 +36,7 @@ def relevant_alert(alert):
             and alert.get('location_title') == 'Хмельницький район')
 
 
-def record(conn, active, now):
+def record(conn, active, now, *, failures=0, retry_at=0):
     old = state(conn)
     resume_at = old.get('resume_at', 0)
     # Unknown state is treated as a pause too. A fresh successful clear reading
@@ -45,32 +46,64 @@ def record(conn, active, now):
     elif old.get('active', True):
         resume_at = now + GRACE_SECONDS
     value = dict(old, active=active, resume_at=resume_at, checked_at=now,
+                 failures=failures, retry_at=retry_at,
                  frozen_at=old.get('frozen_at', now))
     conn.execute('''INSERT INTO bot_state(key, value) VALUES (?, ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value''', (STATE_KEY, json.dumps(value)))
 
 
+def _retry_delay(status, header, failures, now):
+    delay = min(120, POLL_SECONDS * 2 ** min(failures - 1, 3))
+    if status in (401, 403):
+        delay = 300
+    elif status == 429:
+        delay = max(60, delay)
+    if header:
+        try:
+            seconds = int(header) if header.isdecimal() else int(parsedate_to_datetime(header).timestamp()) - now
+            delay = max(delay, seconds)
+        except (ValueError, TypeError, OverflowError, OSError):
+            pass
+    return delay
+
+
 async def refresh(conn, *, now=None):
     if not config.ALERTS_API_TOKEN:
         return
+    simulated = now is not None
     now = int(time.time()) if now is None else now
     saved = state(conn)
-    if now - saved.get('checked_at', 0) < POLL_SECONDS:
+    if now < saved.get('retry_at', 0) or now - saved.get('checked_at', 0) < POLL_SECONDS:
         return
+    status = None
+    retry_after = None
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as client:
             async with client.get('https://api.alerts.in.ua/v1/alerts/active.json',
                     headers={'Authorization': f'Bearer {config.ALERTS_API_TOKEN}'}) as response:
+                status = response.status
+                retry_after = response.headers.get('Retry-After')
                 response.raise_for_status()
                 data = await response.json()
-        if not isinstance(data, dict) or not isinstance(data.get('alerts'), list):
+        if (not isinstance(data, dict) or not isinstance(data.get('alerts'), list)
+                or not all(isinstance(item, dict) and item.get('location_type')
+                           and item.get('location_title') for item in data['alerts'])):
             raise ValueError('Invalid alerts response')
         active = any(relevant_alert(alert) for alert in data['alerts'])
-    except Exception:
-        # Do not log request details, which may contain the authorization token.
-        log.warning('Alerts API unavailable; attendance remains paused')
-        active = True
+    except Exception as error:
+        # Exception messages, URLs, headers and response bodies may contain credentials.
+        failed_at = now if simulated else int(time.time())
+        failures = saved.get('failures', 0) + 1
+        delay = _retry_delay(status, retry_after, failures, failed_at)
+        record(conn, True, failed_at, failures=failures, retry_at=failed_at + delay)
+        log.warning('Alerts API unavailable (HTTP %s, %s, attempt %d), retry in %ds, attendance paused',
+                    status or '-', type(error).__name__, failures, delay)
+        return
     record(conn, active, now)
+    if saved.get('failures'):
+        log.info('Alerts API recovered after %d failed checks', saved['failures'])
+    elif 'failures' not in saved:
+        log.info('Alerts API check succeeded (HTTP %s)', status)
 
 
 def freeze_timers(conn, *, now=None):
