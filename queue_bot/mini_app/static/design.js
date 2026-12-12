@@ -219,14 +219,15 @@ window.createPI231Design = function (H) {
   function pickQueue(){
     const panel=sheet('Стати в чергу','Обери відкриту чергу.');
     const qs=S.data.queues.filter(q=>q.status==='open'&&q.my_position==null);
-    panel.append(el('div',{class:'queue-list'},qs.map(q=>button(q.subject+' · '+q.teacher,async()=>{
-      try{const current=await api('/queues/'+q.id);joinWizard(current);}catch(error){toast(error.message,true);}
-    },'secondary','people'))));
+    panel.append(el('div',{class:'queue-list'},qs.map(q=>{
+      const action=button(q.subject+' · '+q.teacher,()=>startQuickJoin(q.id,action),'secondary','people');
+      return action;
+    })));
     if(!qs.length)panel.append(el('p',{class:'notice'},'Немає доступних черг для нового запису.'));
   }
   function joinWizard(initial){
     let q=initial, step=q.labs?.length?1:3, labs=[], minutes=5, position=null, append=false, message='';
-    if(q.entries?.some(row=>row.is_me)){toast('Ти вже в цій черзі.');return openQueue(q.id);}
+    if(q.entries?.some(row=>row.is_me)){closeSheet();toast('Ти вже в цій черзі.');return openQueue(q.id);}
     const panel=sheet('Стати в чергу',q.subject);panel.classList.add('join-modal');
     const progress=el('div',{class:'wizard-progress'}),body=el('div',{class:'wizard-panel'}),actions=el('div',{class:'modal-actions'});
     panel.append(progress,body,actions);
@@ -467,7 +468,7 @@ window.createPI231Design = function (H) {
     panel.append(video,error,el('label',{class:'guide-speed'},el('span',{},'Швидкість'),speed),el('details',{class:'guide-transcript'},el('summary',{},'Текстова інструкція'),el('ol',{},guide.steps.map(step=>el('li',{},step)))),el('a',{class:'button secondary',href:guide.src,target:'_blank',rel:'noopener'},'Відкрити відео окремо'));
   }
   function swapsPage(){
-    const main=el('main',{class:'page make-swaps'},heading('Черги','Обміни місцями')),list=el('div',{class:'two-col'}),tabs=el('div',{class:'segment'});
+    const main=el('main',{class:'page make-swaps'},heading('Профіль','Обміни місцями',button('Назад',H.goBack,'secondary','arrow-left'))),list=el('div',{class:'two-col'}),tabs=el('div',{class:'segment'});
     const choose=outgoing=>{
       tabs.querySelectorAll('button').forEach((n,i)=>n.classList.toggle('active',Boolean(i)===outgoing));
       const rows=outgoing?(S.data.outgoing_swaps||[]):S.data.swaps;

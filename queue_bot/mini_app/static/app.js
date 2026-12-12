@@ -562,9 +562,8 @@
   async function mutate(path, data) {
     if (S.busy) return;
     S.busy = true;
-    document
-      .querySelectorAll("button,input,select")
-      .forEach((n) => (n.disabled = true));
+    const locked = Array.from(document.querySelectorAll("button,input,select")).filter(n => !n.disabled);
+    locked.forEach(n => (n.disabled = true));
     try {
       const result = await api(path, data);
       closeSheet();
@@ -579,9 +578,7 @@
       }
     } finally {
       S.busy = false;
-      document
-        .querySelectorAll("button,input,select")
-        .forEach((n) => (n.disabled = false));
+      locked.forEach(n => (n.disabled = false));
     }
   }
   function navigate(tab) {
@@ -608,7 +605,9 @@
       closeSheet();
       return;
     }
-    if (S.queue || S.feature) navigate(S.tab);
+    if (S.feature && features?.back) return features.back();
+    if (S.queue || S.feature) return navigate(S.tab);
+    if (S.tab === "swaps") return navigate("profile");
   }
   function topbar() {
     if(design) return design.topbar();
@@ -1162,7 +1161,7 @@
     if (!panel) return;
     panel.querySelectorAll('video').forEach(video=>video.pause());
     panel.remove();
-    if (!S.queue && !S.feature) tg?.BackButton?.hide();
+    if (!S.queue && !S.feature && S.tab !== "swaps") tg?.BackButton?.hide();
   }
   function sheet(title, description) {
     closeSheet();
@@ -1669,7 +1668,7 @@
   }
   function swapsPage(){
     if(design)return design.swapsPage();
-    return el("main",{class:"page swaps-page"},design?design.heading("Черги","Обміни місцями"):el("h1",{},"Обміни місцями"),inbox());
+    return el("main",{class:"page swaps-page"},btn("Назад",goBack,"back-button"),el("h1",{},"Обміни місцями"),inbox());
   }
   async function logout(){
     try {const response=await fetch("/auth/logout",{method:"POST",credentials:"same-origin",headers:authHeaders()});if(!response.ok)throw new Error("Не вдалося вийти. Оновіть сторінку.");location.reload();}catch(error){toast(error.message,true);}
@@ -2121,7 +2120,7 @@
       );
     installPressOptics(root);
     if (tg?.BackButton) {
-      S.queue || S.feature || document.getElementById("sheet")
+      S.queue || S.feature || S.tab === "swaps" || document.getElementById("sheet")
         ? tg.BackButton.show()
         : tg.BackButton.hide();
     }

@@ -1,8 +1,32 @@
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 
 from queue_bot.services import queues, users
 from queue_bot.services.errors import BotError
 from tests.test_services import ADMIN, entry_id, filled, names, positions, session  # noqa: F401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("direction,label,current,expected", [
+    ("higher", "⬆️ Хочу вище", "higher", "higher"),
+    ("lower", "⬇️ Хочу нижче", "lower", "lower"),
+    ("higher", "⏸ Зняти «Хочу вище»", None, None),
+    ("lower", "⏸ Зняти «Хочу нижче»", "higher", "higher"),
+    ("higher", "⏸ Зняти «Хочу вище»", "higher", None),
+])
+async def test_explicit_wish_buttons(conn, filled, monkeypatch, direction, label, current, expected):
+    from queue_bot.handlers import student
+
+    queues.set_swap_wish(conn, 2, filled, current)
+    message = MagicMock(text=label, from_user=MagicMock(id=2))
+    state = MagicMock(get_data=AsyncMock(return_value={"session_id": filled}))
+    monkeypatch.setattr(student, "open_queue_screen", AsyncMock())
+    monkeypatch.setattr(student, "notify_swap_wishes", AsyncMock(return_value=[]))
+    await getattr(student, "handle_swap_wish_" + direction)(message, state, conn, [])
+    assert queues.get_swap_wish(conn, 2, filled) == expected
+    student.notify_swap_wishes.assert_not_awaited()
+    student.open_queue_screen.assert_awaited_once()
 
 
 def test_join_at_occupied_position_is_forbidden(conn, make_user, filled):

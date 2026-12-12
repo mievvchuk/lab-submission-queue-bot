@@ -161,6 +161,47 @@ test('admin edits another students grade inline in group mode without approval',
   assert.match(calls[2][0],/period=2026-2027%3A1&scope=group/);
 });
 
+test('back follows the entry tab and nested feature routes', async () => {
+  const targets = [];
+  const { S, features } = setup(async () => ({}), {
+    navigate: tab => targets.push(tab),
+    openQueue: id => targets.push(id),
+  });
+  for (const tab of ['home', 'schedule', 'profile']) {
+    S.tab = tab;
+    await features.open('help');
+    descendants(features.page('help')).find(n => n.tag === 'button' && n.textContent === 'Назад').events.click();
+    assert.equal(targets.at(-1), tab);
+  }
+  S.mode = 'admin';
+  await features.open('owner');
+  await features.open('admin-admins');
+  await features.back();
+  assert.equal(S.feature, 'owner');
+  await features.back();
+  assert.equal(targets.at(-1), 'profile');
+  await features.open('admin-history', false, '?sid=7');
+  await features.back();
+  assert.equal(S.feature, 'admin-history');
+  await features.back();
+  S.queue = { id: 7 };
+  await features.open('admin-history', false, '?sid=7');
+  await features.back();
+  assert.equal(targets.at(-1), 7);
+});
+
+test('journal back returns to subjects before leaving for home', async () => {
+  const targets = [];
+  const { S, features } = setup(async () => journalData(), {navigate: tab => targets.push(tab)});
+  S.tab = 'home';
+  await features.open('journal', false, '?subject='+encodeURIComponent('кпз'));
+  features.page('journal');
+  features.back();
+  assert.equal(S.feature, 'journal');
+  features.back();
+  assert.deepEqual(targets, ['home']);
+});
+
 test('personal work editor saves only viewer grades and retains selected subject',async()=>{
   const data=journalData();data.records=[];
   data.subjects[0].labs=[{number:1,parts:5,attestation:1},{number:2,parts:1,attestation:2}];

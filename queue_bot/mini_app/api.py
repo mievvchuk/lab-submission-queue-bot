@@ -256,11 +256,10 @@ async def student_action(request):
             raise BotError('Ви вже на першому місці.')
         if wish == 'lower' and len(rows) > 1 and entry['position'] == len(rows):
             raise BotError('Ви вже останні в черзі.')
-        new_wish = queues.set_swap_wish(conn, uid, sid, wish)
-        if new_wish:
+        if queues.apply_swap_wish(conn, uid, sid, wish) and wish:
             from queue_bot.handlers.common import notify_swap_wishes
             with suppress(Exception):
-                await notify_swap_wishes(ctx['bot'], conn, ctx['subjects'], sid, uid, new_wish)
+                await notify_swap_wishes(ctx['bot'], conn, ctx['subjects'], sid, uid, wish)
         return web.json_response({'message': 'Побажання обміну оновлено.'})
     if action == 'edit':
         numbers = lab_catalog.validate_numbers(session, data.get('labs'), conn=conn)
