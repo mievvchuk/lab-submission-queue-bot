@@ -72,12 +72,16 @@ def resolve_header_notes(result, date_str, group_name, rows, schedule_data=None)
             'room': room, 'old_subject': original.get(target, {}).get('subject'),
             'source_note': description + (f". {str(note['text'])[:500]}" if note.get('text') else ''),
         }
+    explicit = []
     for row in rows:
         number = row['lesson_number']
-        if number not in mapped or not as_scheduled(row['new_subject']):
-            mapped[number] = row
-        else:
+        if number in mapped and as_scheduled(row['new_subject']):
             for field in ('teacher', 'room'):
                 if row.get(field):
                     mapped[number][field] = row[field]
-    return with_old_subjects([mapped[number] for number in sorted(mapped)], original)
+        else:
+            explicit.append(row)
+    for row in explicit:
+        mapped.pop(row['lesson_number'], None)
+    combined = sorted([*mapped.values(), *explicit], key=lambda row: row['lesson_number'])
+    return with_old_subjects(combined, original)

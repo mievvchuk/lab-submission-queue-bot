@@ -157,6 +157,10 @@ async def test_full_first_ten_also_offer_later_free_positions(client, conn, make
     assert all(s['state'] == 'busy' for s in view['join_slots'][:11])
     assert view['join_slots'][13] == {'number':14, 'state':'free'}
     assert view['append_position'] == 12
+    response = await client.post(path+'/join', headers=headers(),
+                                 json={'position': 14, 'labs': [1], 'minutes': 10})
+    assert response.status == 200
+    assert queues.get_user_position(conn, 1, sid) == 14
     queues.leave_queue(conn, 10, sid)
     view = await (await client.get(path, headers=headers())).json()
     assert view['join_slots'][0]['state'] == 'free'

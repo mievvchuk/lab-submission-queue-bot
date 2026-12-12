@@ -147,7 +147,8 @@ def get_archived_replacements(conn, group_name: str = "ПІ-231", limit: int = 3
 
 
 def archive_previous_replacements(conn, before_date: str, group_name: str = "ПІ-231") -> int:
-    """Автоматично архівує всі активні заміни з датою, меншою за before_date."""
+    """Публікація наперед не повинна прибирати сьогоднішні й майбутні заміни."""
+    before_date = min(before_date, get_today_key())
     cur = conn.execute(
         """UPDATE replacements 
            SET is_archived = TRUE 

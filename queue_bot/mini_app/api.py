@@ -228,9 +228,7 @@ async def student_action(request):
         labs = lab_catalog.labs_for_session(session, conn=conn)
         numbers = lab_catalog.validate_numbers(session, data.get('labs'), conn=conn) if labs else None
         minutes = integer(data.get('minutes'), minimum=5) if labs else None
-        position = integer(data['position'], maximum=1000) if data.get('position') is not None else None
-        if position is not None and not queues.has_free_slots(conn, sid) and queues.are_first_10_occupied(conn, sid):
-            raise BotError('Перші 10 місць зайняті. Запишіться в кінець черги.')
+        position = integer(data['position'], maximum=100) if data.get('position') is not None else None
         place, _ = queues.join_queue(conn, uid, sid, position, lab_numbers=numbers, planned_minutes=minutes)
         return web.json_response({'message': f'Ви записалися. Ваше місце: {place}.', 'position': place, 'queue_id': sid})
     session, entry = current_entry(request, data)

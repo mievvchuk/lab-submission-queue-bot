@@ -183,8 +183,11 @@ async def poll_once(bot, conn, session):
             text += f'📷 <a href="{post["url"]}">Допис із замінами</a>\n\n'
             text += replacements.format_review(draft['date'], draft['replacements'])
             keyboard = approval_keyboard(post['id'])
-            await bot.send_message(config.OWNER_ID, text, reply_markup=keyboard)
+            preview = await bot.send_message(config.OWNER_ID, text, reply_markup=keyboard)
             if get_state(conn, key) == draft:
+                message_id = getattr(preview, 'message_id', None)
+                if isinstance(message_id, int):
+                    draft['preview_id'] = message_id
                 set_state(conn, key, dict(draft, notified=True))
         set_state(conn, cursor_key, max(post['id'], get_state(conn, cursor_key) or 0))
         log.info('Channel post %s processed, status=%s, replacements=%d, photos=%s',
@@ -236,7 +239,11 @@ def confirmed_results(conn, date_str=None):
         draft = json.loads(row['value'])
         if draft.get('status') == 'confirmed' and (date_str is None or draft['date'] == date_str):
             records.append(dict(draft, post_id=row['key'].rsplit(':', 1)[1]))
-    return sorted(records, key=lambda d: (d['date'], int(d['post_id'])), reverse=True)
+    # Each confirmation replaces the entire day, including an explicitly empty timetable.
+    latest = {}
+    for record in sorted(records, key=lambda d: int(d['post_id'])):
+        latest[record['date']] = record
+    return [latest[day] for day in sorted(latest, reverse=True)]
 
 
 def monitoring_status(conn):

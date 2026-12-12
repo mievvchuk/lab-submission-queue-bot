@@ -233,9 +233,30 @@ window.createPI231Design = function (H) {
     const slotsPerPage = 10, positionLimit = 100;
     let slotPage = 0;
     const max=()=>q.labs.filter(l=>labs.includes(l.number)).reduce((sum,l)=>sum+l.max_minutes,0);
-    const refresh=async()=>{q=await api('/queues/'+q.id);if(position!=null&&q.entries?.some(s=>s.position===position&&!s.vacant))position=null;};
+    let refreshing=false;
+    const refresh=async()=>{
+      const updated=await api('/queues/'+q.id);
+      const hadLabs=q.labs.length>0;
+      q=updated;
+      if(position!=null && (q.entries?.some(s=>s.position===position&&!s.vacant)
+          ||q.join_slots?.some(s=>s.number===position&&s.state!=='free'))){
+        position=null;
+        message='Обране місце вже зайняте. Обери інше вільне місце.';
+      }
+      const available=labs.filter(number=>q.labs.some(l=>l.number===number));
+      if(hadLabs!==Boolean(q.labs.length)||available.length!==labs.length){
+        labs=available;
+        step=q.labs.length?1:3;
+        minutes=5;
+        message='Перелік робіт змінився. Перевір свій вибір.';
+      }else if(labs.length&&minutes>max()){
+        minutes=max();
+        step=2;
+        message='Ліміт часу змінився. Перевір тривалість здачі.';
+      }
+    };
     const submit=async()=>{
-      if(S.busy)return;
+      if(S.busy||refreshing)return;
       S.busy=true; draw();
       try{
         const result=await api('/queues/'+q.id+'/join',{...(q.labs.length?{labs,minutes}:{}),...(!append?{position}:{})});
@@ -305,7 +326,12 @@ window.createPI231Design = function (H) {
           el('div',{class:'section-heading'},el('div',{},
             el('h3',{},q.status==='open'?'Обери вільне місце':'Запис у цю чергу закрито'),
             hasLabs?small(selectedLabs+' · '+minutes+' хв'):null),
-            el('button',{type:'button',class:'icon-button','aria-label':'Оновити місця',onclick:async()=>{try{await refresh();message='';draw();}catch(error){message=error.message;draw();}}},glyph('arrow-clockwise'))),
+            el('button',{type:'button',class:'icon-button','aria-label':'Оновити місця',disabled:refreshing,onclick:async()=>{
+              if(refreshing||S.busy)return;
+              refreshing=true;message='';draw();
+              try{await refresh();}catch(error){message=error.message;}
+              finally{refreshing=false;draw();}
+            }},glyph('arrow-clockwise'))),
           el('div', {class: 'slot-legend'}, [['free','Вільне'],['busy','Зайняте'],['chosen','Обране']].map(([state,label])=>el('span',{},el('i',{class:state}),label))),
           el('div', {class: 'slots', role: 'group', 'aria-label': 'Місця від ' + first + ' до ' + last}, slots),
           el('div', {class: 'slot-pages'},
@@ -320,7 +346,7 @@ window.createPI231Design = function (H) {
       const confirmLabel=S.busy?'Записую…':selectedPosition===null?'Підтвердити запис':'Зайняти місце №'+selectedPosition;
       const next=choosingPlace?button(confirmLabel,submit,'primary','check2-circle')
         :button('Продовжити',()=>{step++;body.scrollTop=0;draw();},'primary','arrow-right');
-      next.disabled=S.busy||alreadyJoined||q.status!=='open'||(step===1&&!labs.length)||(choosingPlace&&selectedPosition===null);
+      next.disabled=refreshing||S.busy||alreadyJoined||q.status!=='open'||(step===1&&!labs.length)||(choosingPlace&&selectedPosition===null);
       const firstStep=!hasLabs||step===1;
       actions.replaceChildren(button(firstStep?'Скасувати':'Назад',()=>{if(firstStep)closeSheet();else{step--;body.scrollTop=0;draw();}},'secondary'),next);
       if(S.busy)panel.querySelectorAll('button').forEach(n=>n.disabled=true);
