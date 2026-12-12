@@ -249,14 +249,18 @@ async def student_action(request):
         return web.json_response({'message': f'Вас переміщено в кінець. Місце: {place}.'})
     if action == 'wish':
         wish = data.get('wish')
-        if wish not in ('higher', 'lower', None):
+        remove_only = data.get('remove_only')
+        if ('wish' not in data or wish not in ('higher', 'lower', None)
+                or remove_only not in ('higher', 'lower', None) or (wish and remove_only)):
             raise BotError('Оберіть коректне побажання обміну.')
         rows = queues.get_entries(conn, sid)
         if wish == 'higher' and entry['position'] == 1:
             raise BotError('Ви вже на першому місці.')
         if wish == 'lower' and len(rows) > 1 and entry['position'] == len(rows):
             raise BotError('Ви вже останні в черзі.')
-        if queues.apply_swap_wish(conn, uid, sid, wish) and wish:
+        if not queues.apply_swap_wish(conn, uid, sid, wish, remove_only=remove_only):
+            return web.json_response({'message': 'Побажання не змінилося. Перевірте поточний статус.'})
+        if wish:
             from queue_bot.handlers.common import notify_swap_wishes
             with suppress(Exception):
                 await notify_swap_wishes(ctx['bot'], conn, ctx['subjects'], sid, uid, wish)

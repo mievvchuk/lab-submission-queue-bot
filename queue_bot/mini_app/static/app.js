@@ -927,6 +927,7 @@
               mutate("/queues/" + q.id + "/wish", {
                 ...reference(own),
                 wish: own.swap_wish === "higher" ? null : "higher",
+                remove_only: own.swap_wish === "higher" ? "higher" : undefined,
               }),
             "button secondary",
           ),
@@ -936,6 +937,7 @@
               mutate("/queues/" + q.id + "/wish", {
                 ...reference(own),
                 wish: own.swap_wish === "lower" ? null : "lower",
+                remove_only: own.swap_wish === "lower" ? "lower" : undefined,
               }),
             "button secondary",
           ),
