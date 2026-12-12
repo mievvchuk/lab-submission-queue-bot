@@ -119,6 +119,19 @@ async def test_backoff_and_recovery(conn, monkeypatch, caplog, status, delay):
     assert saved['resume_at'] == 1000+delay+alerts.GRACE_SECONDS
     assert alerts.blocked(conn, 1000+delay)
     assert 'Alerts API recovered' in caplog.text
+    if status == 429:
+        assert saved['limited_until'] == 4600
+        await alerts.refresh(conn, now=1000+delay+44)
+        assert client.call_count == 2
+        await alerts.refresh(conn, now=1000+delay+45)
+        assert client.call_count == 3
+        await alerts.refresh(conn, now=1500)
+        assert not alerts.blocked(conn, 1560)
+        assert alerts.blocked(conn, 1561)
+        await alerts.refresh(conn, now=4600)
+        assert alerts.state(conn)['limited_until'] == 0
+        await alerts.refresh(conn, now=4620)
+        assert client.call_count == 6
 
 
 def test_retry_policy():
