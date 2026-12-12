@@ -630,8 +630,14 @@ async def handle_swap_wish_higher(message: Message, state: FSMContext, conn, sub
     if pos == 1 and message.text == "⬆️ Хочу вище":
         raise BotError("Ви вже на 1-му місці в черзі! Якщо не встигаєте підготуватися — оберіть «⬇️ Хочу нижче».")
 
-    new_wish = queues.set_swap_wish(conn, message.from_user.id, session_id, "higher")
-    if new_wish == "higher":
+    removing = message.text.startswith("⏸")
+    changed = queues.apply_swap_wish(
+        conn, message.from_user.id, session_id, None if removing else "higher",
+        remove_only="higher" if removing else None,
+    )
+    if not changed:
+        note = "Побажання не змінилося. Перевірте поточний статус у черзі."
+    elif not removing:
         note = (
             "⬆️ <b>Статус оновлено:</b> ви позначені як <b>«хочу вище»</b>.\n"
             "Студенти перед вами бачитимуть це і зможуть запропонувати вам своє місце, якщо їм потрібен додатковий час."
@@ -645,7 +651,7 @@ async def handle_swap_wish_higher(message: Message, state: FSMContext, conn, sub
             )
             note += (
                 f"\n\n💡 <b>Знайдено збіг!</b> Студенти перед вами, які хочуть опуститися нижче: {match_names}. "
-                "Ви можете запропонувати їм обмін через <b>«⚙️ Дії» ➡️ «🔁 Обмінятися місцями»</b>."
+                "Запропонуйте обмін через <b>«Інші дії» → «🔁 Обмін і пріоритет» → «🔁 Обмінятися місцями»</b>."
             )
     else:
         note = "⏸ <b>Статус «Хочу вище» знято.</b>"
@@ -664,8 +670,14 @@ async def handle_swap_wish_lower(message: Message, state: FSMContext, conn, subj
     if total > 1 and pos == total and message.text == "⬇️ Хочу нижче":
         raise BotError("Ви вже останній у черзі! Якщо готові здавати раніше — оберіть «⬆️ Хочу вище».")
 
-    new_wish = queues.set_swap_wish(conn, message.from_user.id, session_id, "lower")
-    if new_wish == "lower":
+    removing = message.text.startswith("⏸")
+    changed = queues.apply_swap_wish(
+        conn, message.from_user.id, session_id, None if removing else "lower",
+        remove_only="lower" if removing else None,
+    )
+    if not changed:
+        note = "Побажання не змінилося. Перевірте поточний статус у черзі."
+    elif not removing:
         note = (
             "⬇️ <b>Статус оновлено:</b> ви позначені як <b>«хочу нижче»</b>.\n"
             "Студенти після вас бачитимуть це і зможуть запропонувати обмін, щоб піти здавати раніше."
@@ -679,7 +691,7 @@ async def handle_swap_wish_lower(message: Message, state: FSMContext, conn, subj
             )
             note += (
                 f"\n\n💡 <b>Знайдено збіг!</b> Студенти після вас, які хочуть піднятися вище: {match_names}. "
-                "Ви можете запропонувати їм обмін через <b>«⚙️ Дії» ➡️ «🔁 Обмінятися місцями»</b>."
+                "Запропонуйте обмін через <b>«Інші дії» → «🔁 Обмін і пріоритет» → «🔁 Обмінятися місцями»</b>."
             )
     else:
         note = "⏸ <b>Статус «Хочу нижче» знято.</b>"

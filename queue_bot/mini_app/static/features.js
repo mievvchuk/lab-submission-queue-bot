@@ -20,7 +20,7 @@ window.createPI231Features = function (H) {
     bugs: "Повідомити про помилку",
     help: "Допомога",
     journal: "Мої оцінки",
-    "admin-history": "Активні черги",
+    "admin-history": "Сесії та історія",
     "admin-group": "Група",
     "admin-subjects": "Предмети й викладачі",
     "admin-replacements": "Заміни",
@@ -220,11 +220,16 @@ window.createPI231Features = function (H) {
   }
   async function open(key, force = false, query = "") {
     if ((!force && S.busy) || !titles[key]) return;
+    const parent = S.feature === key ? state.parent :
+      S.feature === "owner" && ["admin-admins", "admin-bugs", "admin-proposals"].includes(key) ? "owner" : null;
+    const returnQueue = key === "admin-history" && query &&
+      (S.queue?.id || (S.feature === key && state.query === query && state.returnQueue));
     S.feature = key;
     S.queue = null;
     const epoch = ++S.epoch,
       token = state.token + 1;
-    state = { key, loading: true, data: null, error: null, token, query };
+    state = { key, loading: true, data: null, error: null, token, query, parent, returnQueue };
+    S.scheduleLoading = false;
     S.loading = false;
     render();
     if (!allowed(key)) {
@@ -1225,6 +1230,11 @@ window.createPI231Features = function (H) {
     const recordsFor=key=>own().filter(r=>r.subject_key===key||allSubjects.some(s=>s.key===r.subject_key&&s.coursework_for===key));
     const period=select(rows(data.periods).map(p=>[p,p.replace(':',' · семестр ')]),data.period);
     const query=key=>'?period='+encodeURIComponent(data.period)+(key?'&subject='+encodeURIComponent(key):'');
+    state.backToSubjects=()=>{
+      if(!selected)return false;
+      route('');
+      return true;
+    };
     const route=key=>{
       selected=key;attestation=compactJournal()?1:null;state.query=query(key);
       if(typeof location!=='undefined'&&typeof history!=='undefined') {
@@ -1497,20 +1507,28 @@ window.createPI231Features = function (H) {
   }
 
 
+  function back() {
+    if (S.busy) return;
+    if (state.key === "journal" && state.backToSubjects?.()) return;
+    if (state.parent && allowed(state.parent)) return open(state.parent);
+    if (state.key === "admin-history" && state.query && H.isAdmin()) {
+      if (!state.returnQueue) return open("admin-history");
+      state.token++;
+      S.feature = null;
+      return H.openQueue(state.returnQueue);
+    }
+    state.token++;
+    S.feature = null;
+    return navigate(S.tab || (H.isAdmin() ? "admin" : "home"));
+  }
+
   function page(key) {
     const main = el(
       "main",
       { class: "feature-page" + (key==='journal'?(state.data?.group?' group-journal-page':' personal-journal-page'):'') },
       btn(
         "Назад",
-        () => {
-          if (S.busy) return;
-          state.token++;
-          S.feature = null;
-          navigate(
-            S.tab === "profile" ? "profile" : isAdmin() ? "admin" : "queues",
-          );
-        },
+        back,
         "back-button",
       ),
       el("div", { class: "page-title" }, el("h1", {}, key==='journal'&&state.data?.group?'Журнал групи':titles[key] || "Розділ")),
@@ -1571,7 +1589,7 @@ window.createPI231Features = function (H) {
     );
     return main;
   }
-  return { open, page, confirmQueueDeletion,
+  return { open, page, back, confirmQueueDeletion,
     tick: () => { if(S.feature==='admin-saturdays' && allowed('admin-saturdays') && !state.loading && !state.error) saturdayTicker?.(); },
   };
 };

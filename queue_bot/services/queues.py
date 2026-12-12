@@ -531,15 +531,26 @@ def set_swap_wish(conn: sqlite3.Connection, telegram_id: int, session_id: int, w
     """Встановлює або перемикає бажання обміну: 'higher', 'lower' або None.
     Якщо поточне бажання вже дорівнює wish, воно скидається (None).
     Повертає новий статус бажання ('higher', 'lower' або None)."""
+    return _change_swap_wish(conn, telegram_id, session_id, wish, toggle=True)[0]
+
+
+def apply_swap_wish(conn, telegram_id, session_id, wish, *, remove_only=None) -> bool:
+    """Apply an explicit button choice. Return whether the wish changed."""
+    return _change_swap_wish(conn, telegram_id, session_id, wish, remove_only=remove_only)[1]
+
+
+def _change_swap_wish(conn, telegram_id, session_id, wish, *, toggle=False, remove_only=None):
     with transaction(conn):
         entry = _own_active_entry(conn, telegram_id, session_id)
-        current = entry["swap_wish"] if "swap_wish" in entry.keys() else None
-        new_val = None if current == wish else wish
+        current = entry["swap_wish"]
+        new_val = None if toggle and current == wish else wish
+        if (remove_only and current != remove_only) or (not toggle and current == new_val):
+            return current, False
         conn.execute(
             "UPDATE queue_entries SET swap_wish = ?, ready_to_swap = ? WHERE id = ?",
             (new_val, bool(new_val), entry["id"]),
         )
-        return new_val
+        return new_val, current != new_val
 
 
 def get_swap_wish(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> str | None:

@@ -58,6 +58,13 @@ async def test_wish_and_not_passed_preserve_labs_and_own_entry(feature_client,co
     url=f'/api/miniapp/queues/{sid}'
     assert (await feature_client.post(url+'/wish',headers=headers(),json={**ref,'wish':'higher'})).status==400
     assert (await feature_client.post(url+'/wish',headers=headers(),json={**ref,'wish':'lower'})).status==200
+    assert (await feature_client.post(url+'/wish',headers=headers(),json={**ref,'wish':'lower'})).status==200
+    assert queues.get_swap_wish(conn,1,sid)=='lower'
+    assert (await feature_client.post(url+'/wish',headers=headers(),json=ref)).status==400
+    for direction, expected in [('higher','lower'), ('lower',None)]:
+        clear = {**ref,'wish':None,'remove_only':direction}
+        assert (await feature_client.post(url+'/wish',headers=headers(),json=clear)).status==200
+        assert queues.get_swap_wish(conn,1,sid)==expected
     assert (await feature_client.post(url+'/not-passed',headers=headers(2),json=ref)).status==400
     assert (await feature_client.post(url+'/not-passed',headers=headers(),json=ref)).status==200
     after=queues._own_active_entry(conn,1,sid)

@@ -101,6 +101,28 @@ const result = (data, status = 200) => ({
   json: async () => data,
 });
 
+test('cancelling a pending quick join prevents a late modal and duplicate fetches',async()=>{
+  const {app,context}=setup(true);
+  app.S.tab='queues';
+  app.S.data.queues=[{id:7,status:'open',subject:'КПЗ',teacher:'Викладач'}];
+  let sheet, resolve, requests=0;
+  context.document.getElementById=()=>sheet;
+  context.document.body={append(node){sheet=node; node.remove=()=>{sheet=null;};}};
+  context.requestAnimationFrame=()=>{};
+  context.fetch=()=>{requests++;return new Promise(done=>{resolve=done;});};
+  app.queuesPage().querySelectorAll('button').find(n=>n.textContent.includes('Стати в чергу')).listeners.click();
+  const action=sheet.querySelectorAll('button').find(n=>n.textContent.includes('КПЗ'));
+  action.isConnected=true;
+  const pending=action.listeners.click();
+  await action.listeners.click();
+  assert.equal(requests,1);
+  sheet.querySelector('button').listeners.click();
+  action.isConnected=false;
+  resolve(result(app.S.data.queues[0]));
+  await pending;
+  assert.equal(sheet,null);
+});
+
 test('journal launch link opens the exact feature after authenticated bootstrap',async()=>{
   const calls=[];
   const {app,context}=setup(false,{open:async key=>calls.push(key)});
