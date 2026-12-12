@@ -85,11 +85,13 @@ async def start_schedule_notifier(bot: Bot, conn, interval_sec: int = 60) -> Non
                 or (target_hour < now.hour < 22)
             )
 
-            if is_time_to_send and not has_sent_today(conn, today_key):
+            skipped_key = f'skipped:{today_key}'
+            if is_time_to_send and not has_sent_today(conn, today_key) and not has_sent_today(conn, skipped_key):
                 sch_data = schedule.read_schedule(conn)
                 tomorrow_dt = now.date() + timedelta(days=1)
                 lessons, reps = schedule.get_actual_schedule(conn, sch_data, tomorrow_dt, config.STUDENT_GROUP)
 
+                delivered = 0
                 if lessons:
                     text = (
                         f"🌆 <b>Розклад занять на завтра:</b>\n\n"
@@ -97,9 +99,10 @@ async def start_schedule_notifier(bot: Bot, conn, interval_sec: int = 60) -> Non
                     )
                     uids = updates.get_active_user_ids(conn)
                     log.info(f"Надсилаю вечірній розклад на завтра для {len(uids)} користувачів...")
-                    await updates.broadcast_message_to_users(bot, uids, text)
+                    delivered, _ = await updates.broadcast_message_to_users(bot, uids, text)
 
-                mark_sent_today(conn, today_key)
+                # Don't send a correction to a timetable nobody received.
+                mark_sent_today(conn, today_key if delivered else skipped_key)
 
         except Exception as e:
             from queue_bot.services import diagnostics

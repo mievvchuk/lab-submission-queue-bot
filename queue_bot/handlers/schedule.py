@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -36,6 +36,11 @@ class ReplacementDraft:
     date: str
     items: list[dict]
     from_text: bool = False
+    preview_id: int | None = None
+    channel_snapshot: dict | None = None
+
+    def matches_preview(self, message_id):
+        return self.preview_id is None or self.preview_id == message_id
 
 
 _PENDING_RECOGNITIONS: dict[str, ReplacementDraft] = {}
@@ -351,6 +356,10 @@ async def reject_recognition(callback: CallbackQuery, state: FSMContext, conn):
     if not _replacement_editor_allowed(conn, callback.from_user.id, token):
         await callback.answer("Недостатньо прав.", show_alert=True)
         return
+    draft = _PENDING_RECOGNITIONS.get(token)
+    if draft and not draft.matches_preview(callback.message.message_id):
+        await callback.answer("Ця чернетка застаріла.", show_alert=True)
+        return
     await state.clear()
     _PENDING_RECOGNITIONS.pop(token, None)
     await callback.answer()
@@ -416,7 +425,7 @@ async def edit_replacement_draft(callback: CallbackQuery, state: FSMContext, con
         await callback.answer("Недостатньо прав.", show_alert=True)
         return
     draft = _PENDING_RECOGNITIONS.get(token)
-    if draft is None:
+    if draft is None or not draft.matches_preview(callback.message.message_id):
         await callback.answer("Чернетка застаріла. Відкрийте заміни знову.", show_alert=True)
         return
     await state.clear()
@@ -493,7 +502,7 @@ async def process_field_value_text(message: Message, state: FSMContext, conn):
     if not _replacement_editor_allowed(conn, message.from_user.id, token):
         await state.clear()
         return
-    if draft is None:
+    if draft is None or not draft.matches_preview(data.get("message_id")):
         await state.clear()
         await message.answer("Чернетка застаріла. Відкрийте заміни знову.")
         return
@@ -546,7 +555,8 @@ async def process_field_value_text(message: Message, state: FSMContext, conn):
                                             reply_markup=markup)
     except TelegramBadRequest as err:
         if "message is not modified" not in str(err).lower():
-            await message.answer(text, reply_markup=markup)
+            preview = await message.answer(text, reply_markup=markup)
+            draft.preview_id = preview.message_id
 
 
 # ---------- Редагування базового розкладу ----------
@@ -704,7 +714,7 @@ async def save_schedule_pair(message: Message, state: FSMContext, conn):
 
 @router.callback_query(F.data.regexp(r"^ch_(yes|no|sv):"))
 async def confirm_channel_import(callback: CallbackQuery, conn):
-    from queue_bot.services.channel_import import get_state, set_state, format_no_replacements, approval_keyboard
+    from queue_bot.services.channel_import import get_state, set_state, format_no_replacements, approval_keyboard, confirmed_results
     if callback.from_user.id != config.OWNER_ID or not admins.is_admin(conn, callback.from_user.id):
         await callback.answer('Тільки для власника бота.', show_alert=True)
         return
@@ -712,6 +722,14 @@ async def confirm_channel_import(callback: CallbackQuery, conn):
     key = f'channel_draft:{config.REPLACEMENTS_CHANNEL}:{post_id}'
     draft = get_state(conn, key)
     candidate = _PENDING_RECOGNITIONS.get(f'ch{post_id}') if action == 'ch_sv' else None
+    if (action in {'ch_yes', 'ch_no'} and draft and draft.get('preview_id')
+            and draft['preview_id'] != callback.message.message_id):
+        await callback.answer('Це попередня версія. Відкрийте останню чернетку.', show_alert=True)
+        return
+    if candidate and (not candidate.matches_preview(callback.message.message_id)
+                      or candidate.channel_snapshot != draft):
+        await callback.answer('Чернетка змінилася. Відкрийте останню версію.', show_alert=True)
+        return
     if (not draft or (action == 'ch_sv' and candidate is None)
             or (candidate is None and draft['status'] != 'pending' and not draft.get('edit'))):
         await callback.answer('Результат уже оброблено або застарів.', show_alert=True)
@@ -729,6 +747,9 @@ async def confirm_channel_import(callback: CallbackQuery, conn):
     previous_date = draft['date']
     edited = draft.pop('edit', None)
     if candidate is not None:
+        if was_confirmed and candidate.date == previous_date and candidate.items == draft['replacements']:
+            await callback.answer('Змін немає. Повторну розсилку не виконано.', show_alert=True)
+            return
         draft.update(date=candidate.date, replacements=candidate.items)
     elif edited:
         draft.update(edited)
@@ -736,6 +757,13 @@ async def confirm_channel_import(callback: CallbackQuery, conn):
         replacements.validate_review(draft['date'], draft['replacements'])
     except BotError as err:
         await callback.answer(str(err), show_alert=True)
+        return
+    affected_dates = {draft['date']}
+    if was_confirmed:
+        affected_dates.add(previous_date)
+    if any(record['date'] in affected_dates and int(record['post_id']) > int(post_id)
+           for record in confirmed_results(conn)):
+        await callback.answer('На цю дату вже підтверджено новіший допис. Відкрийте актуальні заміни.', show_alert=True)
         return
     draft['replacements'] = [dict(item, date=draft['date'], group_name=config.STUDENT_GROUP)
                              for item in draft['replacements']]
@@ -757,20 +785,26 @@ async def confirm_channel_import(callback: CallbackQuery, conn):
             if draft['replacements'] else format_no_replacements(draft['date']))
     if was_confirmed:
         text = '✏️ <b>Виправлення попередніх даних</b>\n\n' + text
-    await callback.answer('Підтверджено')
-    await callback.message.edit_text('✅ Підтверджено.\n\n' + text,
-                                     reply_markup=approval_keyboard(post_id, confirmed=True))
+    try:
+        await callback.answer('Підтверджено')
+    except TelegramAPIError:
+        log.warning('Could not acknowledge approval of post %s', post_id)
+    try:
+        await callback.message.edit_text('✅ Підтверджено.\n\n' + text,
+                                         reply_markup=approval_keyboard(post_id, confirmed=True))
+    except TelegramAPIError:
+        log.warning('Could not refresh the approval message for post %s', post_id)
     from queue_bot.services.updates import broadcast_message_to_users, get_active_user_ids
-    full = schedule.format_schedule_for_date(conn, schedule.read_schedule(conn),
-                                             datetime.date.fromisoformat(draft['date']), config.STUDENT_GROUP)
-    notes = dict.fromkeys(r['source_note'] for r in draft['replacements'] if r.get('source_note'))
-    full = '🗓 <b>Повний розклад із замінами</b>\n\n' + full + ''.join(
-        f'\n\n📝 <b>Примітка:</b> {html.escape(str(n))}' for n in notes)
     users = get_active_user_ids(conn)
     from queue_bot.services.schedule_notifier import has_sent_today
     day_before = datetime.date.fromisoformat(draft['date']) - datetime.timedelta(days=1)
     # Resend the timetable only if the 17:00 broadcast for that day already went out without these replacements.
     resend = has_sent_today(conn, f'evening_{day_before.isoformat()}')
+    if resend:
+        full = schedule.format_schedule_for_date(conn, schedule.read_schedule(conn),
+                                                 datetime.date.fromisoformat(draft['date']), config.STUDENT_GROUP)
+        # format_schedule_for_date already includes each replacement's source note.
+        full = '🗓 <b>Повний розклад із замінами</b>\n\n' + full
 
     async def send_both():
         await broadcast_message_to_users(callback.bot, users, text)
@@ -795,8 +829,10 @@ async def edit_channel_result(callback: CallbackQuery, state: FSMContext, conn):
 
     token = f'ch{post_id}'
     source = draft.get('edit') or draft
-    candidate = ReplacementDraft(source['date'], [item.copy() for item in source['replacements']])
-    _PENDING_RECOGNITIONS[token] = candidate
+    candidate = ReplacementDraft(source['date'], [item.copy() for item in source['replacements']],
+                                 channel_snapshot=draft)
     await callback.answer()
     text, markup = render_main_preview(token, candidate)
-    await callback.message.answer(text, reply_markup=markup)
+    preview = await callback.message.answer(text, reply_markup=markup)
+    candidate.preview_id = preview.message_id
+    _PENDING_RECOGNITIONS[token] = candidate

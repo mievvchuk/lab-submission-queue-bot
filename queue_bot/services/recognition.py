@@ -59,30 +59,13 @@ def normalize_lesson_pair(raw_num, lessons_str: str = "") -> int:
     text = str(lessons_str or raw_num or "").strip()
     if (pair := _pair_from_start_time(text)) is not None:
         return pair
-    if "1-2" in text:
-        return 1
-    if "3-4" in text:
-        return 2
-    if "5-6" in text:
-        return 3
-    if "7-8" in text:
-        return 4
-    if "9-10" in text:
-        return 5
-
-    try:
-        val = int(raw_num)
-        if val in (1, 2, 3, 4, 5):
-            return val
-        if val in (5, 6):
-            return 3
-        if val in (7, 8):
-            return 4
-        if val in (9, 10):
-            return 5
-    except (ValueError, TypeError):
-        pass
-    return 1
+    if re.fullmatch(r"[1-9]|10", text):
+        value = int(text)
+        return value if value <= 5 else (value + 1) // 2
+    pairs = lesson_pairs(text)
+    if len(pairs) == 1:
+        return pairs[0]
+    raise BotError("Не вдалося однозначно визначити номер пари. Перевірте фото.")
 
 
 def lesson_pairs(hours) -> list[int]:
@@ -90,12 +73,12 @@ def lesson_pairs(hours) -> list[int]:
     text = str(hours or "")
     if (pair := _pair_from_start_time(text)) is not None:
         return [pair]
-    numbers = [int(x) for x in re.findall(r"\d+", text)]
-    if not numbers or len(numbers) > 2:
+    if not re.fullmatch(r"\s*\d{1,2}(?:\s*[-‐‑‒–—−]\s*\d{1,2})?\s*", text):
         return []
-    first, last = (numbers[0] + 1) // 2, max(numbers) // 2 or 1
-    pairs = list(range(first, max(first, last) + 1))
-    return pairs if all(1 <= p <= 5 for p in pairs) else []
+    numbers = [int(x) for x in re.findall(r"\d+", text)]
+    if not 1 <= numbers[0] <= numbers[-1] <= 10:
+        return []
+    return list(range((numbers[0] + 1) // 2, (numbers[-1] + 1) // 2 + 1))
 
 
 GROUP_TOKEN = re.compile(r"(?<!\w)(?:([^\W\d_]+)[ \t]*[-‐‑‒–—−]?[ \t]*)?([0-9]{3})(?!\w)")
@@ -613,7 +596,7 @@ async def _ask_ai(images: list[bytes], group_name: str, next_work_date: str, all
         "У notes перепиши дослівно кожен рядок тексту НАД таблицею (крім назви 'Заміни в розкладі ...' та чергового викладача).\n"
         "У headerWeekType вкажи numerator/denominator за словом чисельник/знаменник у шапці або null.\n\n"
         f"Визнач дату з шапки таблиці у форматі YYYY-MM-DD (наприклад '16 жовтня 2026' -> '2026-10-16').\n"
-        f"Якщо дату важко розібрати або вона відсутня, за замовчуванням це наступний робочий день: {next_work_date}.\n\n"
+        "Якщо дату важко розібрати або вона відсутня, поверни date=null і dateText=null. Не вгадуй дату.\n\n"
         "ОБОВ'ЯЗКОВО прочитай усі примітки НАД таблицею та в її шапці. Вони можуть змінювати розклад усіх груп, навіть коли рядка нашої групи немає.\n"
         "Наприклад: '4-ті пари проводяться за розкладом четверга / перша пара / знаменник' означає targetPair=4, sourceDay=thursday, sourcePair=1, weekType=denominator. Це НЕ перенесення всього дня і НЕ перших чотирьох пар.\n"
         "Витягай такі вказівки окремо в scheduleOverrides. Предмет, викладача й аудиторію з іншого дня не вигадуй: їх знайде програма у власному розкладі.\n"
@@ -750,6 +733,8 @@ def _parse_result(result, group_name: str, next_work_date: str, allow_empty: boo
         raise BotError('ШІ повернув некоректний формат таблиці. Повторіть розпізнавання.')
     date_str = result.get("date")
     if allow_empty:
+        if result.get("tableReadable") is False:
+            raise BotError("Не вдалося повністю прочитати таблицю замін. Перевірте фото вручну.")
         try:
             date.fromisoformat(str(date_str))
         except ValueError:
@@ -781,23 +766,24 @@ def _parse_result(result, group_name: str, next_work_date: str, allow_empty: boo
     for r in raw_replacements:
         grp = normalize_group(r.get("group", ""))
         if grp == target_norm or not grp:
-            subj_raw = str(r.get("newSubject", "")).strip()
-            if subj_raw:
-                hours = str(r.get("lessons") or r.get("lessonNumber") or "")
-                clock = None
-                if replacements.is_exam(subj_raw) and ":" in hours:
-                    pair_num, clock = replacements.exam_slot(hours)
-                else:
-                    pair_num = normalize_lesson_pair(r.get("lessonNumber"), r.get("lessons", ""))
-                filtered.append({
-                    "date": date_str,
-                    "group_name": group_name,
-                    "lesson_number": pair_num,
-                    **({"exam_time": clock} if clock else {}),
-                    "new_subject": expand_subject(subj_raw),
-                    "teacher": expand_teacher(r.get("teacher")),
-                    "room": str(r.get("room")) if r.get("room") is not None else None,
-                })
+            subj_raw = r.get("newSubject")
+            if not isinstance(subj_raw, str) or not subj_raw.strip():
+                raise BotError("Не вдалося прочитати предмет заміни. Перевірте таблицю.")
+            hours = str(r.get("lessons") or r.get("lessonNumber") or "")
+            clock = None
+            if replacements.is_exam(subj_raw) and ":" in hours:
+                pair_num, clock = replacements.exam_slot(hours)
+            else:
+                pair_num = normalize_lesson_pair(r.get("lessonNumber"), r.get("lessons", ""))
+            filtered.append({
+                "date": date_str,
+                "group_name": group_name,
+                "lesson_number": pair_num,
+                **({"exam_time": clock} if clock else {}),
+                "new_subject": expand_subject(subj_raw),
+                "teacher": expand_teacher(r.get("teacher")),
+                "room": str(r.get("room")) if r.get("room") is not None else None,
+            })
 
     unique = {(row["lesson_number"], row["new_subject"], row["teacher"], row["room"]): row for row in filtered}
     filtered = resolve_header_notes(result, date_str, group_name, list(unique.values()), schedule_data)

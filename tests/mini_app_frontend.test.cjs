@@ -553,6 +553,29 @@ test('signup offers numbered buttons through 100 without a position field', () =
   assert.ok(find('Місце 100, вільне'));
 });
 
+test('join refresh clears a taken place and handles a changed lab catalog', async () => {
+  const {app,context}=setup(true);
+  const body=new Element('body');
+  context.document.body=body;
+  context.requestAnimationFrame=()=>{};
+  const queue={id:1,subject:'Предмет',status:'open',labs:[],entries:[],append_position:1};
+  app.design.joinWizard(queue);
+  const click=label=>allNodes(body).find(n=>n.attrs['aria-label']===label).listeners.click();
+  click('Місце 1, вільне');
+  const pending=deferred();
+  context.fetch=()=>pending.promise;
+  const refresh=click('Оновити місця');
+  assert.ok(allNodes(body).find(n=>n.tag==='button'&&n.textContent.includes('Зайняти місце №1')).disabled);
+  pending.resolve(result({...queue,join_slots:[{number:1,state:'busy'}]}));
+  await refresh;
+  assert.match(body.textContent,/Обране місце вже зайняте/);
+  assert.doesNotMatch(body.textContent,/Зайняти місце №1/);
+  context.fetch=async()=>result({...queue,labs:[{number:3,max_minutes:15}]});
+  await click('Оновити місця');
+  assert.match(body.textContent,/Лабораторна №3/);
+  assert.match(body.textContent,/Перелік робіт змінився/);
+});
+
 test('queue detail puts participants before tools and preserves completion and retry actions', () => {
   const {app}=setup();
   app.S.queue={id:1,subject:'Машинне навчання',teacher:'Викладач',status:'open',count:1,labs:[{number:4}],entries:[{id:1,name:'Тест Студент',position:8,is_me:true,labs:[4],planned_minutes:30}]};

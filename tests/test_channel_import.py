@@ -160,6 +160,7 @@ async def test_channel_editor_publishes_corrected_draft_with_one_final_click(con
     await handlers.edit_channel_result(callback, state, conn)
     keyboard = callback.message.answer.call_args.kwargs['reply_markup'].inline_keyboard
     assert keyboard[0][0].callback_data == 'ch_sv:837'
+    callback.message.message_id = callback.message.answer.return_value.message_id
     callback.data = 'rec_it:ch837:0'
     await handlers.edit_replacement_draft(callback, state, conn)
     state.get_data = AsyncMock(return_value=state.update_data.call_args.kwargs)
@@ -236,7 +237,7 @@ async def test_replacements_menu_shows_empty_date_and_edit_button(conn, monkeypa
 
 
 @pytest.mark.asyncio
-async def test_next_date_confirmation_archives_previous_even_if_new_date_has_no_replacements(conn, monkeypatch):
+async def test_next_date_confirmation_preserves_today_even_if_tomorrow_is_empty(conn, monkeypatch):
     from queue_bot.handlers.schedule import confirm_channel_import
     from queue_bot.services import updates
     monkeypatch.setattr(replacements, 'get_today_key', lambda: '2026-11-09')
@@ -251,8 +252,8 @@ async def test_next_date_confirmation_archives_previous_even_if_new_date_has_no_
     await confirm_channel_import(callback, conn)
     import asyncio
     await asyncio.sleep(0)
-    assert replacements.get_replacements(conn, date='2026-11-09') == []
-    assert replacements.get_archived_replacements(conn)[0]['new_subject'] == 'Попередня заміна'
+    assert replacements.get_replacements(conn, date='2026-11-09')[0]['new_subject'] == 'Попередня заміна'
+    assert replacements.get_archived_replacements(conn) == []
 
 
 @pytest.mark.asyncio

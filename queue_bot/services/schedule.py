@@ -340,49 +340,36 @@ def get_actual_schedule(conn, schedule_data: dict, dt: date, group_name: str = "
 
 
 def _apply_replacements(base, replacements):
-    rep_map = {int(r["lesson_number"]): r for r in replacements}
-    actual_lessons = []
-
+    originals = defaultdict(list)
     for lesson in base:
-        num = int(lesson.get("number", 0))
-        if num in rep_map:
-            rep = rep_map[num]
-            actual_lessons.append({
-                "number": num,
-                "subject": rep["new_subject"],
-                "teacher": rep.get("teacher") or lesson.get("teacher"),
-                "teachers_raw": None,
-                "room": rep.get("room") or lesson.get("room"),
-                "lessons": lesson.get("lessons", ""),
-                "startTime": lesson.get("startTime", ""),
-                "endTime": lesson.get("endTime", ""),
-                "is_replacement": True,
-                "note": rep.get("source_note") or "",
-            })
-        else:
-            actual_lessons.append({**lesson, "is_replacement": False})
+        originals[int(lesson["number"])].append(lesson)
 
-    base_numbers = {int(l.get("number", 0)) for l in base}
-    for num, rep in sorted(rep_map.items()):
-        if num not in base_numbers:
-            actual_lessons.append({
-                "number": num,
-                "subject": rep["new_subject"],
-                "teacher": rep.get("teacher"),
-                "teachers_raw": None,
-                "room": rep.get("room"),
-                "lessons": "",
-                "startTime": PAIR_TIMES.get(num, ('', ''))[0],
-                "endTime": PAIR_TIMES.get(num, ('', ''))[1],
-                "is_replacement": True,
-                "note": rep.get("source_note") or "",
-            })
-
-    for lesson in actual_lessons:
-        rep = rep_map.get(lesson['number'])
-        if rep and (clock := exam_time(rep)):
-            lesson.update(exam_time=clock, startTime=clock, endTime='')
-    actual_lessons.sort(key=lambda x: x.get('exam_time') or PAIR_TIMES.get(x['number'], ('99:99',))[0])
+    replaced = {int(row["lesson_number"]) for row in replacements}
+    actual_lessons = [{**lesson, "is_replacement": False} for lesson in base
+                      if int(lesson["number"]) not in replaced]
+    for rep in replacements:
+        num = int(rep["lesson_number"])
+        clock = exam_time(rep)
+        start, end = PAIR_TIMES.get(num, ('', ''))
+        # Only inherit details from an unambiguous original, never from a different subgroup.
+        options = originals[num]
+        if len(options) > 1:
+            options = [item for item in options if item.get("subject") == rep["new_subject"]]
+        original = options[0] if len(options) == 1 and not clock else {}
+        actual_lessons.append({
+            "number": num,
+            "subject": rep["new_subject"],
+            "teacher": rep.get("teacher") or original.get("teacher"),
+            "teachers_raw": None,
+            "room": rep.get("room") or original.get("room"),
+            "lessons": original.get("lessons", ""),
+            "startTime": clock or original.get("startTime") or start,
+            "endTime": "" if clock else original.get("endTime") or end,
+            **({"exam_time": clock} if clock else {}),
+            "is_replacement": True,
+            "note": rep.get("source_note") or "",
+        })
+    actual_lessons.sort(key=lambda x: (x.get('startTime') or '99:99', x['number']))
     return actual_lessons
 
 
