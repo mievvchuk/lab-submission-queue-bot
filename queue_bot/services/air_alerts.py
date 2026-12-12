@@ -13,6 +13,8 @@ log = logging.getLogger(__name__)
 STATE_KEY = 'attendance_air_alert'
 GRACE_SECONDS = 300
 POLL_SECONDS = 20
+LIMITED_POLL_SECONDS = 45
+COOLDOWN_SECONDS = 3600
 
 
 def state(conn):
@@ -36,7 +38,7 @@ def relevant_alert(alert):
             and alert.get('location_title') == 'Хмельницький район')
 
 
-def record(conn, active, now, *, failures=0, retry_at=0):
+def record(conn, active, now, *, failures=0, retry_at=0, rate_limited=False):
     old = state(conn)
     resume_at = old.get('resume_at', 0)
     # Unknown state is treated as a pause too. A fresh successful clear reading
@@ -48,6 +50,10 @@ def record(conn, active, now, *, failures=0, retry_at=0):
     value = dict(old, active=active, resume_at=resume_at, checked_at=now,
                  failures=failures, retry_at=retry_at,
                  frozen_at=old.get('frozen_at', now))
+    if rate_limited:
+        value['limited_until'] = now + COOLDOWN_SECONDS
+    elif old.get('limited_until', 0) <= now:
+        value['limited_until'] = 0
     conn.execute('''INSERT INTO bot_state(key, value) VALUES (?, ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value''', (STATE_KEY, json.dumps(value)))
 
@@ -73,7 +79,9 @@ async def refresh(conn, *, now=None):
     simulated = now is not None
     now = int(time.time()) if now is None else now
     saved = state(conn)
-    if now < saved.get('retry_at', 0) or now - saved.get('checked_at', 0) < POLL_SECONDS:
+    # A single successful retry does not mean the per-IP limit has cleared.
+    interval = LIMITED_POLL_SECONDS if now < saved.get('limited_until', 0) else POLL_SECONDS
+    if now < saved.get('retry_at', 0) or now - saved.get('checked_at', 0) < interval:
         return
     status = None
     retry_after = None
@@ -94,15 +102,15 @@ async def refresh(conn, *, now=None):
         # Exception messages, URLs, headers and response bodies may contain credentials.
         failed_at = now if simulated else int(time.time())
         failures = saved.get('failures', 0) + 1
-        delay = _retry_delay(status, retry_after, failures, failed_at)
-        record(conn, True, failed_at, failures=failures, retry_at=failed_at + delay)
+        delay = max(interval, _retry_delay(status, retry_after, failures, failed_at))
+        record(conn, True, failed_at, failures=failures, retry_at=failed_at + delay, rate_limited=status == 429)
         log.warning('Alerts API unavailable (HTTP %s, %s, attempt %d), retry in %ds, attendance paused',
                     status or '-', type(error).__name__, failures, delay)
         return
     record(conn, active, now)
     if saved.get('failures'):
-        log.info('Alerts API recovered after %d failed checks', saved['failures'])
-    elif 'failures' not in saved:
+        log.info('Alerts API recovered after %d failed checks, poll interval %ds', saved['failures'], interval)
+    elif 'limited_until' not in saved:
         log.info('Alerts API check succeeded (HTTP %s)', status)
 
 
