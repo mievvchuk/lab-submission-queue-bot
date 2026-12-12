@@ -1,7 +1,4 @@
-# Правила роботи з проєктом (PI-231 Queue Bot)
+# Project rules for Lab Submission Queue Bot
 
-1. **Заборона розсилок про оновлення бота:**
-   - Ніколи не додавайте нові записи у словник `UPDATES` у файлі `services/updates.py` і не створюйте автоматичних розсилок користувачам про нові версії чи зміни в боті.
-
-2. **Обов'язковий пуш на GitHub після змін:**
-   - Після внесення будь-яких змін у код та їх перевірки завжди автоматично виконуйте `git add`, `git commit` та `git push` у віддалений репозиторій (`origin`), не чекаючи окремого прохання від користувача.
+1. Never add entries to the `UPDATES` dictionary in `queue_bot/services/updates.py` or create automatic broadcasts about bot updates or new versions.
+2. After making and verifying any code changes, always run `git add`, `git commit`, and `git push` to the `origin` remote automatically, without waiting for a separate user request.

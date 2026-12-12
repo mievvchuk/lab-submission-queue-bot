@@ -1,50 +1,39 @@
-# Налаштування перед перезапуском
+# Configuration and startup
 
-Справжні значення зберігайте в Environment хостингу або у локальному `.env`, який Git ігнорує. Повний шаблон: [`.env.example`](../.env.example). Не додавайте справжні токени, паролі або файли `.env` в PR.
+Use Python 3.11. Install dependencies with `python -m pip install -r requirements.txt`. For local development, copy `.env.example` to `.env` and supply credentials for a separate test bot. Hosting environment variables override file values. Set `ENV_FILE` before startup to select another file.
 
-## Обов'язково
+## Required settings
 
-| Ключ | Що встановити |
-|---|---|
-| `BOT_TOKEN` | Наявний токен цього бота з BotFather |
-| `DATABASE_URL` | Наявне підключення до тієї самої бази й гілки Neon |
-| `OWNER_ID` | Ваш Telegram ID; персонального значення в коді більше немає |
+| Variable | Purpose |
+| --- | --- |
+| `BOT_TOKEN` | Telegram bot token from BotFather. |
+| `DATABASE_URL` | PostgreSQL connection string. Keep the same database across releases to preserve user records, queues, and history. |
+| `OWNER_ID` | Numeric Telegram user ID for the owner. |
 
-`INITIAL_ADMIN_IDS` — додаткові початкові адміністратори через кому. Якщо порожньо, використовується `OWNER_ID`. Це початкове наповнення лише порожньої таблиці; вже наявні адміністратори не замінюються.
+Never commit secrets, share connection strings in issues, or point `TEST_DATABASE_URL` at production.
 
-## Необов'язково
+## Optional settings
 
-- `MINI_APP_URL`: HTTPS-адреса цього самого Render-сервісу, наприклад `https://your-bot.onrender.com/app/`. Додає запуск Mini App з меню та додатковою кнопкою в головному меню; наявні кнопки залишаються. Без нового ключа або окремої бази. Порожнє значення не додає кнопку. Покроково: [MINI_APP.md](MINI_APP.md).
-- `GROUP_CHAT_ID`: ID групи; значення, збережене через меню бота в базі, має пріоритет.
-- `STUDENT_GROUP`, `TZ`, `NOTIFICATION_TIME`: група, часовий пояс і час вечірнього розкладу. Поточні типові значення: ПІ-231, Europe/Kyiv, 17:00.
-- Фото замін розпізнає NVIDIA. Задайте один ключ `NVIDIA_API_KEY` або використайте наявний `RECOGNITION_API_KEY` із префіксом `nvapi-`. За замовчуванням ключ вмикає розпізнавання. Значення `RECOGNITION_PROVIDER=disabled` вимикає його, а `nvidia` вимагає дійсного формату ключа під час запуску.
-- `NVIDIA_MODEL` має підтримувати вхідні зображення. `NVIDIA_API_URL`, `RECOGNITION_TIMEOUT_SECONDS` і `RECOGNITION_MAX_TOKENS` задають адресу API, таймаут і ліміт відповіді.
-- `RECOGNITION_MAX_TOKENS` і `RECOGNITION_TIMEOUT_SECONDS` без значення: 4096 токенів і 120 с для NVIDIA, 900 токенів і 45 с для інших провайдерів. Явне значення в Environment має пріоритет. У шаблоні залишено попередні моделі, автоматичної зміни моделі немає.
-- `HTTP_HOST`, `PORT`, `LOG_LEVEL`: параметри процесу. На Render не замінюйте PORT, який надає платформа.
-- `POLLING_RETRY_SECONDS`, `POLLS_WATCH_INTERVAL`, `SCHEDULE_CHECK_INTERVAL`: інтервали повтору та перевірки фонових задач.
-- `LAB_CATALOG_PATH`: JSON-каталог номерів лабораторних та їхніх лімітів, типово `data/lab_catalog.json`. Ключі відповідають ID предметів. Для вибраних робіт максимуми сумуються; особистий час студент вводить цілим числом від 5 хв до суми. `min_minutes` у каталозі — інформаційний орієнтир, `max_minutes` — верхня межа. Після редагування каталогу потрібен перезапуск процесу. Каталог не створює предметів або черг. Номери лабораторних і час доступні для звичайних пар та консультацій з предметів, які мають каталог. Старі `LAB_MIN_MINUTES` / `LAB_MAX_MINUTES` більше не використовуються.
-- **Залишок пар.** У Telegram відкрийте **Предмети та викладачі → Внести залишок пар** і виберіть предмет. Введіть лише кількість пар, наприклад `3`. Бот визначає дату останньої пари за розкладом із підтвердженими замінами. Для ПІ-231 межа поточного семестру — 14.12.2026, її можна змінити через `SEMESTER_END_DATE` (РРРР-ММ-ДД). Залишок зменшується після завершеної пари предмета. Сповіщення надходять по одному для залишку 2 та 1 у межах одного введеного залишку.
-- `SUBJECTS_PATH` задає шлях до файла предметів. `SCHEDULE_PATH` задає джерело одноразового імпорту розкладу в базу даних. Відносні шляхи рахуються від кореня проєкту. Без явного значення використовується наявний файл у корені або файл із `data/`.
-- Після імпорту адміністратори редагують розклад у приватному чаті з ботом командою `/edit_schedule`. Оберіть день і номер пари. Спільна пара редагується одразу для обох тижнів. Щоб змінити лише один тиждень, виберіть його у формі редагування. Надішліть назву предмета та за потреби викладачів, по одному на рядок у форматі `Ім’я | аудиторія`. Щоб прибрати заняття, надішліть `-`.
-- `ENV_FILE`: альтернативний файл налаштувань; цю змінну задавайте перед запуском.
+- `INITIAL_ADMIN_IDS` seeds an empty administrator table from a comma-separated list. Existing administrators are preserved.
+- `GROUP_CHAT_ID` supplies the initial group chat. A saved database setting takes priority. Set `STUDENT_GROUP` to the exact group label used in timetable notices.
+- `TZ`, `NOTIFICATION_TIME`, and `SEMESTER_END_DATE` control local times, scheduled messages, and the semester boundary. Review the date each term.
+- `SUBJECTS_PATH`, `SCHEDULE_PATH`, and `LAB_CATALOG_PATH` select source files. Relative paths resolve from the project root. Bundled data lives in `data/`. Preserve custom imports on persistent storage and back them up before deployment.
+- `ALERTS_API_TOKEN` enables the [attendance pause](QUEUE_ATTENDANCE.md). The district filter is specific to Khmelnytskyi Raion.
+- See [Mini App](MINI_APP.md) for HTTPS, browser login, and callback settings.
 
-Тексти кнопок, SQL-міграції, правила черги, версія коду й базові предмети не є секретами та залишаються у відповідних модулях/JSON, а не в `.env`.
+## Substitution recognition
 
-## Перевірка і запуск
+Choose one provider. Use `RECOGNITION_PROVIDER=gemini` with `GEMINI_API_KEY`, or `RECOGNITION_PROVIDER=nvidia` with `NVIDIA_API_KEY` and an image-capable `NVIDIA_MODEL`. The NVIDIA integration also accepts a compatible `RECOGNITION_API_KEY`. Set `RECOGNITION_PROVIDER=disabled` to disable recognition.
 
-З кореня проєкту:
+Review the group label, date, subject, instructor, and room before publishing a notice. An album can contain a heading on one page and matching rows on another. Use the exam's stated start time when reviewing an exam entry. Check the source manually when recognition is uncertain.
 
-```powershell
+## Startup and deployment
+
+```sh
 python -m queue_bot.check_config
 python bot.py
 ```
 
-Перша команда перевіряє налаштування й не підключається до Telegram або бази та не показує секретів. Альтернативний запуск: `python -m queue_bot`.
+The configuration check runs without contacting Telegram or the database. The second command starts the application. An alternative entry point is `python -m queue_bot`. Run one polling instance per bot token.
 
-Команда хостингу `python bot.py` і `Procfile` не змінюються. Зміни доступні в PR до develop; звичайний Restart старого деплою з master не завантажить новий код. Спершу потрібен перевірений реліз із погодженими змінами або явне розгортання потрібної гілки.
-
-## Збереження даних
-
-Користувачі, черги, бани й історія залишаються у тій самій базі за `DATABASE_URL`. Міграції додають метадані лабораторних без видалення старих записів. Для старого запису номери залишаються невідомими: бот просить їх обрати, а не вгадує за попередньою кількістю. Для розкладу, імпортованого в локальний файл на хостингу, використовуйте постійний диск/шлях — звичайний файл тимчасового деплою не є резервною копією.
-
-Перед релізом зробіть резервну копію робочої бази та збережіть власний файл розкладу. Робочий Neon, токени й деплой під час тестування не змінюються.
+Render builds the release branch and supplies `PORT`. Keep the HTTP listener on `0.0.0.0`. A successful `/health` response confirms the web process is reachable. Check Telegram polling and external APIs separately in the [diagnostic logs](ERROR_DIAGNOSTICS.md).

@@ -1,31 +1,13 @@
-# Технічні помилки та баг-репорти
+# Error diagnostics
 
-Кнопку мініапки прибрано з клавіатур бота: запуск залишається біля поля
-введення Telegram. Стара текстова кнопка лише пояснює, де її відкрити.
+Unexpected errors in Telegram messages, callbacks, Mini App requests, and background jobs go through `queue_bot/services/diagnostics.py`. An incident includes its ID, UTC time, error type, context, and traceback. The server logs each failure. Only the owner receives the technical JSON report. Repeated errors in the same context are grouped for five minutes.
 
-Неочікувані помилки повідомлень, callback-кнопок, API мініапки та фонових
-перевірок присутності, розкладу, опитувань і Telegram polling проходять
-через `services/diagnostics.py`. Повний traceback, час UTC, код інциденту,
-тип помилки та контекст записуються в журнал і надсилаються JSON-файлом
-лише власнику через `admins.get_owner_ids`. Інші адміністратори цих файлів
-не отримують. Повтор однакової помилки в тому самому контексті за 5 хвилин
-не створює повторного сповіщення; кожен збій усе одно записується в журнал.
+Students can report a problem through the support screen. Include the screen name, steps, expected result, and approximate time. The recent incident buffer covers up to 200 users for 24 hours and resets on restart. Already delivered reports remain available to the owner.
 
-Студент отримує пояснення причини й наступної дії без traceback або SQL,
-а також код інциденту. Очікувані бізнес-помилки, наприклад застаріла кнопка
-або неприпустимий час, продовжують показувати конкретний текст перевірки.
+## Reading the logs
 
-До нового баг-репорту автоматично прикладається знімок останньої технічної
-помилки саме цього студента. Він позначений як остання помилка, яка може
-стосуватися іншої дії. Знімок зберігається в БД окремо від опису; повний
-файл надходить тільки власнику. Буфер останніх помилок обмежений 200
-користувачами і 24 годинами та очищується після перезапуску. Раніше надіслані
-власнику файли й уже прикріплені знімки залишаються доступними. Якщо сама
-БД або Telegram недоступні, діагностика залишається в журналі сервера.
+- If two Telegram polling workers overlap during deployment, compare instance IDs and shutdown timestamps. Persistent conflicts warrant checking for another process using the same bot token.
+- For Alerts API failures, inspect the HTTP status, exception class, attempt number, and retry delay. HTTP 429 indicates rate limiting. Check credentials for 401 and service access for 403. A recovery message confirms a valid response. Attendance follows its own [resume rules](QUEUE_ATTENDANCE.md).
+- If Telegram or the database is unavailable, inspect server logs directly. A healthy web endpoint alone cannot confirm background jobs are running.
 
-Токени, URL бази, паролі та ключі маскуються. Значення SQL-параметрів,
-тіла HTTP-запитів, заголовки авторизації та приватні поля форм не
-прикладаються. Для PostgreSQL додається лише шаблон запиту через exception
-notes. Адаптер екранує літеральний `%` перед створенням `%s`-плейсхолдерів,
-відповідно до документації psycopg:
-https://www.psycopg.org/psycopg3/docs/basic/params.html
+Keep secrets out of tickets. The diagnostic layer masks credentials and omits SQL values, request bodies, authorization headers, and private form data. The PostgreSQL adapter records the query template only. See [psycopg parameter handling](https://www.psycopg.org/psycopg3/docs/basic/params.html).

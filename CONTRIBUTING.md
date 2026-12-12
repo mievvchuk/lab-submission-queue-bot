@@ -1,33 +1,26 @@
-# Розробка за Gitflow
+# Contributing
 
-- `master` — стабільні релізи; чинний деплой залишається прив'язаним до цієї гілки.
-- `develop` — інтеграція перевірених змін.
-- `feature/<назва>` і `bugfix/<назва>` — від `develop`, PR повертається в `develop`.
-- `release/<версія>` — від `develop`, після перевірки зливається в `master` та назад у `develop`, реліз позначається тегом.
-- `hotfix/<назва>` — від `master`, виправлення повертається в `master` і `develop`.
+## Branches and releases
 
-Не створюйте порожні гілки feature/release/hotfix наперед. Створюйте їх для конкретної роботи. Не переписуйте історію основних гілок.
+Use `develop` for integration and `main` for production releases. Start a short-lived branch from the latest `develop`. Name it after the change, such as `fix/duplicate-signup`. Open a pull request against `develop` and describe what students or administrators will see. Remove the branch after its changes have merged.
 
-## Перевірки PR
+Promote tested changes from `develop` to `main` in a release pull request. Keep both histories intact. If an urgent fix lands on `main`, bring it back to `develop` before the next release.
 
-`Tests / test` запускає pytest на SQLite та окремому PostgreSQL 16. PostgreSQL-тести створюють випадкову схему тільки в базі з `TEST_DATABASE_URL` та видаляють лише цю схему. Ніколи не задавайте робочий DATABASE_URL як TEST_DATABASE_URL.
+## Local checks
 
-Для `master` і `develop` у Settings → Rules / Branches рекомендується заборонити force-push і видалення гілок, вимагати PR та успішний `test`. Один незалежний review бажаний для команди; для одноосібного репозиторію не вимагайте неможливого self-approval. Доступність правил залежить від тарифу приватного репозиторію. Документація не означає, що правила вже застосовано.
+Use Python 3.11 and Node.js 22 to match CI. Install the dependencies in a virtual environment. See [Configuration](docs/CONFIGURATION.md) for runtime settings.
 
-## Перед релізом
+```sh
+python -m pip install -r requirements.txt
+python -m pytest -q --tb=short
+node --test tests/mini_app_frontend.test.cjs tests/mini_app_features.test.cjs tests/pwa_install.test.cjs
+python -m compileall -q bot.py queue_bot
+```
 
-1. Збережіть резервну копію робочої БД.
-2. Переконайтеся, що `BOT_TOKEN`, `DATABASE_URL` та `OWNER_ID` задані в середовищі хостингу. Виконайте `python -m queue_bot.check_config`. Дивіться [CONFIGURATION.md](docs/CONFIGURATION.md).
-3. Перевірте міграцію на тестовій копії. Нове поле `users.banned_until` додається без очищення даних.
-4. Зливайте реліз і розгортайте тільки після перевірок. Автоматичного merge/deploy цей процес не налаштовує.
-5. Ведіть зміни в GitHub; автоматичні розсилки про оновлення студентам заборонені AGENTS.md.
+Keep production credentials out of tests. Leave `DATABASE_URL` empty during testing. Use a dedicated PostgreSQL database for `TEST_DATABASE_URL`. The PostgreSQL tests create and remove their own schemas. CI runs the backend suite with SQLite and PostgreSQL 16.
 
-## Бан і режими
+Add a regression test for each bug fix. Check both student and administrator permissions on the server. Preserve existing queue entries, grades, and session history across migrations. Do not send release announcements to users.
 
-Картка користувача або студента в черзі → «⏳ Бан на N днів» → число 1..36500 → підтвердження. День означає 24 години. Час зберігається в UTC, показується за Києвом. Заблокований студент знімається з активних черг, історія зберігається. Після строку доступ відновлюється під час перевірки доступу, без окремого таймера; старі місця не відновлюються. Є безстрокове блокування та ручний розбан. Адміністраторів спершу потрібно позбавити прав через керування адміністраторами.
+## Release checks
 
-«👤 Режим студента» та «⚡ Режим адміна» перемикають поточну чергу. Незавершений ввід скасовується. Права визначає сервер. Якщо чергу вже архівовано, бот повертає в меню.
-
-Бот відхиляє відомі голоси заблокованих і оновлення їхніх приватних бюлетенів. Telegram не передає особу виборця в анонімному груповому опитуванні, тому заборону участі конкретної людини в такому зовнішньому бюлетені бот гарантувати не може.
-
-Повторні обміни та чинне приховування попередніх замін є погодженою поведінкою й захищені регресійними тестами.
+Back up production data before migrations. Run `python -m queue_bot.check_config`, review the CI results, and confirm the deployed commit on Render. Check `/health`, the Mini App, and polling logs. Avoid running a second polling worker with the production token. If a rollback is necessary, verify database compatibility before restoring the previous build.

@@ -1,23 +1,23 @@
-name: Помилка
-description: Відтворювана проблема в боті
+name: Bug report
+description: Report a reproducible problem in the bot or Mini App
 title: 'bug: '
 body:
   - type: textarea
     id: steps
     attributes:
-      label: Кроки відтворення
-      description: Роль, екран, кнопки та послідовність дій. Не додавайте токени й URL із паролями.
+      label: Steps to reproduce
+      description: Include the role, screen, buttons, and sequence of actions. Omit credentials and personal data.
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Очікувана поведінка
+      label: Expected behavior
     validations:
       required: true
   - type: textarea
     id: actual
     attributes:
-      label: Фактична поведінка
+      label: Actual behavior
     validations:
       required: true

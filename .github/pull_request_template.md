@@ -1,14 +1,14 @@
-## Що змінюється
+## Change
 
-Опишіть проблему та поведінку після зміни.
+Describe the problem and how the new behavior affects users.
 
-## Перевірка
+## Verification
 
-- [ ] Тести SQLite та PostgreSQL пройшли.
-- [ ] Міграції зберігають користувачів, черги та історію.
-- [ ] Права доступу перевіряються на сервері.
-- [ ] Нових розсилок про оновлення немає.
+- [ ] SQLite and PostgreSQL tests pass.
+- [ ] Migrations preserve users, queues, grades, and history.
+- [ ] The server enforces permissions.
+- [ ] The change sends no update announcements.
 
-## Розгортання
+## Deployment
 
-Зазначте потрібні змінні середовища й резервну копію перед міграціями.
+List configuration changes, backup requirements, and rollback steps. Omit secret values.

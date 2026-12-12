@@ -1,16 +1,16 @@
-name: Покращення
-description: Пропозиція для бота
+name: Feature request
+description: Suggest an improvement to the bot or Mini App
 title: 'feature: '
 body:
   - type: textarea
     id: need
     attributes:
-      label: Яку задачу це вирішує?
+      label: What problem would this solve?
     validations:
       required: true
   - type: textarea
     id: behavior
     attributes:
-      label: Як це має працювати?
+      label: How should it work?
     validations:
       required: true
