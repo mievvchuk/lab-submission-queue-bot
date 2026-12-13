@@ -67,10 +67,10 @@ EXPECTED_ROUTER_ORDER = [
             "reply_main_menu",
             "reply_help",
             "reply_help_topic",
-            "reply_help_back",
+            "return_from_support",
             "start_bug_report",
             "start_bug_report",
-            "cancel_bug_report",
+            "return_from_support",
             "receive_bug_report",
             "admin_view_bug_reports",
             "admin_send_bug_reply"

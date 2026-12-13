@@ -1,4 +1,5 @@
 """Admin subjects handlers."""
+from queue_bot.handlers.common import available_teacher_rows, selected_teacher_subject, teacher_subject_rows
 from datetime import date
 
 from .common import (
@@ -107,8 +108,7 @@ async def admin_save_pair_plan(message: Message, state: FSMContext, conn, subjec
 
 async def admin_add_teacher_start(message: Message, state: FSMContext, subjects):
     await state.set_state(AdminSubjectsState.select_subject_for_teacher)
-    rows = [[f"📚 {s['name']}"] for s in subjects]
-    rows.append(["🔙 До предметів"])
+    rows = teacher_subject_rows(subjects, "🔙 До предметів")
     await message.answer(
         "Оберіть предмет, до якого потрібно прикріпити викладача 👇",
         reply_markup=make_reply_keyboard(rows),
@@ -117,23 +117,14 @@ async def admin_add_teacher_start(message: Message, state: FSMContext, subjects)
 
 
 async def admin_add_teacher_subject_picked(message: Message, state: FSMContext, subjects):
-    sub_name = message.text.removeprefix("📚 ").strip()
-    matched_sub = next((s for s in subjects if s["name"].lower() == sub_name.lower()), None)
+    matched_sub = await selected_teacher_subject(message, subjects)
     if not matched_sub:
-        await message.answer("Оберіть предмет на кнопках внизу:")
         return
 
     await state.set_state(AdminSubjectsState.entering_teacher_name)
     await state.update_data(sub_id=matched_sub["id"], sub_name=matched_sub["name"])
 
-    all_teachers = subjects_module.list_all_teachers(subjects)
-    curr_ids = {t["id"] for t in matched_sub.get("teachers", [])}
-    other_teachers = [t["name"] for t in all_teachers if t["id"] not in curr_ids]
-
-    rows = []
-    for i in range(0, len(other_teachers), 2):
-        rows.append(other_teachers[i:i+2])
-    rows.append(["🔙 До предметів"])
+    rows = available_teacher_rows(subjects, matched_sub, "🔙 До предметів")
 
     await message.answer(
         f"👨‍🏫 <b>Прикріплення викладача до предмета «{html.escape(matched_sub['name'])}»</b>\n\n"

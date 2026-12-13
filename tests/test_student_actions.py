@@ -8,6 +8,43 @@ from queue_bot.services.errors import BotError
 from tests.test_services import ADMIN, entry_id, filled, names, positions, session  # noqa: F401
 
 
+def test_swap_pages_keep_matching_wishes_first_and_exclude_self(monkeypatch):
+    from queue_bot.handlers import student
+
+    entries = [dict(user_id=i, telegram_id=i, position=i, full_name=f"Student {i}") for i in range(1, 12)]
+    entries[9]["swap_wish"] = "higher"
+    entries[0]["swap_wish"] = "lower"
+    monkeypatch.setattr(queues, "get_entries", lambda conn, session: entries)
+    candidates = student._swap_candidates(None, 1, 5)
+    keys = []
+    for page in (1, 2):
+        markup, matches, wishes = student._swap_page(candidates, 5, page)
+        assert matches and wishes
+        keys.extend(b.text.split(".")[0] for row in markup.keyboard for b in row if b.text.startswith("🔄 "))
+    assert keys == [f"🔄 {i}" for i in (1, 10, 2, 3, 4, 6, 7, 8, 9, 11)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('new_subject', [True, False])
+async def test_subject_request_keeps_type_and_plain_confirmation(conn, monkeypatch, new_subject):
+    from queue_bot.handlers import student
+
+    message = MagicMock(text="Test Teacher", from_user=MagicMock(id=77, full_name="Student", username=None))
+    message.bot.send_message = AsyncMock()
+    message.answer = AsyncMock()
+    state = AsyncMock()
+    state.get_data.return_value = {'suggest_sub_id': 42, 'suggest_sub_name': 'Existing', 'suggest_new_sub_name': 'New'}
+    create = MagicMock(return_value={'id': 1})
+    monkeypatch.setattr(student.subjects_module, 'create_subject_request', create)
+    await student._submit_subject_request(message, state, conn, new_subject=new_subject)
+    assert create.call_args.kwargs['req_type'] == ('add_subject' if new_subject else 'add_teacher')
+    assert create.call_args.kwargs['subject_id'] == (None if new_subject else 42)
+    reply = message.answer.await_args.args[0]
+    assert ('New' if new_subject else 'Existing') in reply
+    assert reply.split("\n\n", 1)[1].startswith("Предмет" if new_subject else "Викладача")
+    message.bot.send_message.assert_awaited_once()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("direction,label,current,expected", [
     ("higher", "⬆️ Хочу вище", "higher", "higher"),

@@ -308,6 +308,25 @@ def get_coursework_queues_menu(
     )
 
 
+def teacher_subject_rows(subjects, back):
+    return [[f"📚 {subject['name']}"] for subject in subjects] + [[back]]
+
+
+async def selected_teacher_subject(message, subjects):
+    name = message.text.removeprefix("📚 ").strip().lower()
+    subject = next((item for item in subjects if item["name"].lower() == name), None)
+    if not subject:
+        await message.answer("Оберіть предмет на кнопках внизу:")
+    return subject
+
+
+def available_teacher_rows(subjects, subject, back):
+    from queue_bot.services.subjects import list_all_teachers
+    assigned = {teacher["id"] for teacher in subject.get("teachers", [])}
+    names = [t["name"] for t in list_all_teachers(subjects) if t["id"] not in assigned]
+    return [names[i:i + 2] for i in range(0, len(names), 2)] + [[back]]
+
+
 def categorize_sessions(sessions: list, subjects: list[dict]) -> tuple[list, list, list]:
     """Розподіляє сесії черг на 3 категорії: (пари, консультації, курсові)."""
     lessons = []
