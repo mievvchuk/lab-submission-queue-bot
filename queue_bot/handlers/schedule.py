@@ -17,9 +17,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from queue_bot import config
 from queue_bot.handlers.common import (
-    get_reply_menu,
     make_keyboard,
-    make_reply_keyboard,
     show,
 )
 from queue_bot.services import admins, recognition, replacements, schedule, working_days

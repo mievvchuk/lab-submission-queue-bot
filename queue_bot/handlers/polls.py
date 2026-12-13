@@ -21,11 +21,10 @@ from aiogram.types import (
 from queue_bot import config
 from queue_bot.handlers.common import (
     get_admin_polls_menu,
-    get_admin_reply_menu,
     get_reply_menu,
     make_reply_keyboard,
 )
-from queue_bot.services import admins, polls, users
+from queue_bot.services import admins, polls
 from queue_bot.services.errors import BotError, PermissionDenied
 
 log = logging.getLogger(__name__)
@@ -46,11 +45,6 @@ class AdminPollState(StatesGroup):
 def _require_admin_msg(conn, user_id: int):
     if not admins.is_admin(conn, user_id):
         raise PermissionDenied("У вас немає прав адміністратора.")
-
-
-class PrivateChatOnlyFilter:
-    async def __call__(self, message: Message) -> bool:
-        return getattr(message.chat, "type", "private") == "private"
 
 
 _private_only = F.chat.type == "private"

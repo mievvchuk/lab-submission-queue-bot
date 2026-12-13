@@ -111,10 +111,15 @@ async def test_old_back_button_recovers_safely_after_admin_menu_state_was_lost(c
 
 
 @pytest.mark.asyncio
-async def test_old_report_button_cannot_reopen_removed_section(conn, app):
-    await send(app, '📊 Звіти та статистика')
+@pytest.mark.parametrize('button', [
+    '📊 Звіти та статистика', '📥 Завантажити звіт (PDF)',
+    '📥 Експорт зведеної таблиці (CSV)', '📊 Звіти за предметами',
+])
+async def test_old_report_button_cannot_reopen_removed_section(conn, app, button):
+    await send(app, button)
     buttons = [b.text for row in app[1].call_args[0][0].reply_markup.keyboard for b in row]
     assert '📊 Звіти та статистика' not in buttons
+    assert button not in buttons
     assert 'прибрано' in str(app[1].call_args_list)
 
 

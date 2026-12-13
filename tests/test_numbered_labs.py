@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from tests import queue_fixtures
 from queue_bot.services import queues
 from queue_bot.services.errors import BotError
 
@@ -46,7 +47,7 @@ def test_numbered_partial_completion_keeps_place_and_recalculates_cap(conn, make
     assert queues.record_own_passed_lab_numbers(conn, 1, sid, [2], entry_id=current['id'], expected_revision=current['entry_revision']) == []
     assert queues.get_user_position(conn, 1, sid) is None
     assert queues.get_user_position(conn, 2, sid) == 1
-    assert json.loads(queues.get_history(conn, sid)[0]['passed_labs']) == [1, 2]
+    assert json.loads(queue_fixtures.get_history(conn, sid)[0]['passed_labs']) == [1, 2]
 
 
 def test_numbered_edit_and_time_edit_enforce_cap_and_ownership(conn, make_user):
@@ -91,13 +92,13 @@ def test_history_transfer_and_empty_slots_preserve_identities(conn, make_user):
     assert json.loads(queues.get_entry(conn, old['id'])['passed_labs']) == [1]
 
 
-def test_scalar_legacy_apis_cannot_desynchronize_numbered_entry(conn, make_user):
+def test_invalid_selection_and_unselected_pass_preserve_numbered_entry(conn, make_user):
     make_user(1, 'Петренко Іван')
     sid = queues.create_session(conn, 100, 1, 1)
     queues.join_queue(conn, 1, sid, lab_numbers=[1, 2], planned_minutes=20)
     entry = queues.get_entries(conn, sid)[0]
     with pytest.raises(BotError):
-        queues.set_own_lab_count(conn, 1, sid, 3)
+        queues.set_own_lab_selection(conn, 1, sid, [])
     with pytest.raises(BotError):
-        queues.record_own_passed_labs(conn, 1, sid, 1, entry_id=entry['id'], expected_count=2)
+        queues.record_own_passed_lab_numbers(conn, 1, sid, [3], entry_id=entry['id'], expected_revision=entry['entry_revision'])
     assert json.loads(queues.get_entries(conn, sid)[0]['selected_labs']) == [1, 2]

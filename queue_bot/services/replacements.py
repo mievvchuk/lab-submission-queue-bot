@@ -134,18 +134,6 @@ def get_replacements(conn, date: str | None = None, group_name: str = "ПІ-231"
     return sorted(items, key=lambda item: (item["date"], time_order(item)))
 
 
-def get_archived_replacements(conn, group_name: str = "ПІ-231", limit: int = 30) -> list[dict]:
-    """Повертає заархівовані заміни для групи (останні збережені)."""
-    rows = conn.execute(
-        """SELECT * FROM replacements 
-           WHERE group_name = ? AND is_archived = TRUE 
-           ORDER BY date DESC, lesson_number ASC 
-           LIMIT ?""",
-        (group_name, limit),
-    ).fetchall()
-    return [dict(r) for r in rows]
-
-
 def archive_previous_replacements(conn, before_date: str, group_name: str = "ПІ-231") -> int:
     """Публікація наперед не повинна прибирати сьогоднішні й майбутні заміни."""
     before_date = min(before_date, get_today_key())
@@ -189,14 +177,6 @@ def save_replacement(conn, item: dict, auto_archive_previous: bool = True) -> bo
         ),
     )
     return True
-
-
-def clear_replacements(conn, group_name: str = "ПІ-231") -> int:
-    """Видаляє всі заміни для вказаної групи."""
-    rows = conn.execute("SELECT COUNT(*) FROM replacements WHERE group_name = ?", (group_name,)).fetchone()
-    count = rows[0] if rows else 0
-    conn.execute("DELETE FROM replacements WHERE group_name = ?", (group_name,))
-    return count
 
 
 def format_replacement(item: dict) -> str:
@@ -247,4 +227,3 @@ def format_replacements_broadcast(items: list[dict], date_str: str) -> str:
 
     lines.append("Актуальний розклад оновлено в меню <b>«📅 Розклад»</b> та <b>«🔄 Заміни»</b>.")
     return "\n".join(lines)
-

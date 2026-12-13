@@ -9,6 +9,7 @@ import pytest
 import pytest_asyncio
 from aiohttp.test_utils import TestClient, TestServer
 
+from tests import queue_fixtures
 from queue_bot import config
 from queue_bot.mini_app import admin_api, api
 from queue_bot.services import admins, bugs, polls, queues, subjects, users
@@ -389,7 +390,7 @@ async def test_admin_deletes_queue_and_all_completed_history(admin_client, conn)
 
     assert queues.get_session(conn, sid) is None
     assert not queues.get_entries(conn, sid)
-    assert not queues.get_history(conn, sid)
+    assert not queue_fixtures.get_history(conn, sid)
     assert attendance.active_run(conn, sid) is None
     assert conn.execute('SELECT status FROM swap_requests WHERE session_id = ?', (sid,)).fetchone() is None
     assert queues.create_session(conn, 100, 1, 1) != sid

@@ -1,19 +1,15 @@
 """Admin schedule handlers."""
 from .common import (
     AdminPanelState,
-    AdminUserState,
     CallbackQuery,
-    F,
     FSMContext,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
-    StateFilter,
     admins,
     config,
     date,
     get_admin_schedule_menu,
-    get_admin_users_menu,
 )
 
 
@@ -453,8 +449,3 @@ async def admin_broadcast_working_saturday_send(callback: CallbackQuery, conn):
         f"• Помилок: <b>{errors}</b>"
     )
     await render_working_saturday_panel(callback, conn, sat_date)
-
-
-
-
-

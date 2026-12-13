@@ -35,12 +35,12 @@ async def test_nvidia_retries_only_temporary_http_errors(monkeypatch, statuses, 
     monkeypatch.setattr(recognition.aiohttp, 'ClientSession', lambda: session_context)
 
     if statuses[-1] == 200:
-        result = await recognition.recognize_replacements_from_image(b'offline-test')
+        result = await recognition.recognize_replacements_from_images([b'offline-test'])
         assert result['replacements'][0]['new_subject'] == 'Тест'
     else:
         hint = 'сервіс розпізнавання тимчасово недоступний' if delays else 'ключ NVIDIA недійсний'
         with pytest.raises(BotError, match=hint) as error:
-            await recognition.recognize_replacements_from_image(b'offline-test')
+            await recognition.recognize_replacements_from_images([b'offline-test'])
         assert type(error.value) is BotError  # The channel importer retries this post on a later poll.
         assert 'чіткіше фото' not in str(error.value)
     assert session.post.call_count == len(statuses)
@@ -64,7 +64,7 @@ async def test_recognition_uses_configured_provider_model_endpoint_and_timeout(m
     session_context = MagicMock()
     session_context.__aenter__ = AsyncMock(return_value=session)
     monkeypatch.setattr(recognition.aiohttp, 'ClientSession', lambda: session_context)
-    await recognition.recognize_replacements_from_image(b'offline-test')
+    await recognition.recognize_replacements_from_images([b'offline-test'])
     args, kwargs = session.post.call_args
     assert args[0] == 'https://example.invalid/vision'
     assert kwargs['json']['model'] == 'configured-vision-model'
@@ -87,7 +87,7 @@ async def test_nvidia_key_selects_nvidia_endpoint_without_json_mode_and_accepts_
     session_context = MagicMock()
     session_context.__aenter__ = AsyncMock(return_value=session)
     monkeypatch.setattr(recognition.aiohttp, 'ClientSession', lambda: session_context)
-    await recognition.recognize_replacements_from_image(b'offline-test')
+    await recognition.recognize_replacements_from_images([b'offline-test'])
     args, kwargs = session.post.call_args
     assert args[0] == 'https://example.invalid/nvidia'
     assert kwargs['json']['model'] == 'vision-model'
@@ -112,7 +112,7 @@ async def test_retired_model_410_names_the_model_setting(monkeypatch):
     session_context.__aenter__ = AsyncMock(return_value=session)
     monkeypatch.setattr(recognition.aiohttp, 'ClientSession', lambda: session_context)
     with pytest.raises(BotError, match='old/vision-model знято з NVIDIA.*NVIDIA_MODEL'):
-        await recognition.recognize_replacements_from_image(b'offline-test')
+        await recognition.recognize_replacements_from_images([b'offline-test'])
 
 
 @pytest.mark.asyncio
@@ -131,7 +131,7 @@ async def test_nvidia_disables_thinking_and_explains_empty_content(monkeypatch):
     session_context.__aenter__ = AsyncMock(return_value=session)
     monkeypatch.setattr(recognition.aiohttp, 'ClientSession', lambda: session_context)
     with pytest.raises(BotError, match='NVIDIA не повернув таблицю: модель витратила весь ліміт'):
-        await recognition.recognize_replacements_from_image(b'offline-test')
+        await recognition.recognize_replacements_from_images([b'offline-test'])
     assert session.post.call_args.kwargs['json']['chat_template_kwargs'] == {'enable_thinking': False}
 
 
@@ -279,7 +279,7 @@ async def test_past_vision_date_is_reread_from_enlarged_header(monkeypatch, head
     ])
     monkeypatch.setattr(recognition, "_request_vision", read)
 
-    result = await recognition.recognize_replacements_from_image(file.getvalue())
+    result = await recognition.recognize_replacements_from_images([file.getvalue()])
 
     assert result["date"] == expected
     assert [(item["lesson_number"], item["date"]) for item in result["replacements"]] == [(2, expected), (4, expected)]

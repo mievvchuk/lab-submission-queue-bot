@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from tests import queue_fixtures
 from queue_bot.services import admins, journal, queues, users
 from queue_bot.services.errors import BotError, PermissionDenied
 from tests.test_mini_app import client, headers
@@ -133,11 +134,11 @@ def test_removed_user_disappears_but_retains_queue_and_journal_history(conn, mak
     with pytest.raises(BotError):
         users.admin_delete_user(conn,100,uid)
     queues.leave_queue(conn,1,sid)
-    history = [dict(r) for r in queues.get_history(conn,sid)]
+    history = [dict(r) for r in queue_fixtures.get_history(conn,sid)]
     users.admin_delete_user(conn,100,uid)
     assert users.get_user(conn,1) is None and users.get_user_by_id(conn,uid) is None
     assert users.list_users(conn) == []
-    assert [dict(r) for r in queues.get_history(conn,sid)] == history
+    assert [dict(r) for r in queue_fixtures.get_history(conn,sid)] == history
     assert conn.execute('SELECT user_id FROM journal_cells WHERE id = ?', (rid,)).fetchone()[0] == uid
     with pytest.raises(BotError):
         queues.join_queue(conn,1,sid,position=14)

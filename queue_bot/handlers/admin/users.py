@@ -1,13 +1,9 @@
 """Admin users handlers."""
 from .common import (
-    AdminPanelState,
     AdminUserState,
     BotError,
-    F,
     FSMContext,
     Message,
-    StateFilter,
-    admins,
     get_admin_settings_menu,
     get_user_card_menu,
     html,
@@ -307,4 +303,3 @@ async def admin_category_users(message: Message, state: FSMContext):
         "Оберіть дію нижче 👇",
         reply_markup=get_admin_users_menu(),
     )
-

@@ -19,7 +19,6 @@ from queue_bot.handlers.common import (
     format_queue,
     format_queue_list_pair_plans,
     format_queue_categories_overview,
-    format_queues_overview,
     get_category_queues_reply_menu,
     get_coursework_queues_menu,
     get_lost_context_menu,

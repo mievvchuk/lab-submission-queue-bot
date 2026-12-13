@@ -1,7 +1,7 @@
 import pytest
 import sqlite3
 
-from queue_bot.services import admins, queues, users
+from queue_bot.services import admins, queues, restrictions, users
 from queue_bot.services.errors import BotError, PermissionDenied
 
 ADMIN_ID = 100
@@ -112,7 +112,7 @@ def test_crud_prohibited_for_non_admin(conn):
         users.admin_update_full_name(conn, NON_ADMIN_ID, user["id"], "Іванов Сергій")
 
     with pytest.raises(PermissionDenied):
-        users.admin_toggle_block_user(conn, NON_ADMIN_ID, user["id"])
+        restrictions.set_restriction(conn, NON_ADMIN_ID, user["id"])
 
     with pytest.raises(PermissionDenied):
         users.admin_delete_user(conn, NON_ADMIN_ID, user["id"])

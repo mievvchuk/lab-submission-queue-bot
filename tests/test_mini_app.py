@@ -10,6 +10,7 @@ import pytest
 import pytest_asyncio
 from aiohttp.test_utils import TestClient, TestServer
 
+from tests import queue_fixtures
 from queue_bot import config
 from queue_bot.mini_app.auth import authenticate, AuthenticationError
 from queue_bot.services import queues, restrictions, users
@@ -113,7 +114,7 @@ async def test_signup_edit_partial_and_final_completion_share_bot_data(client, c
     ref = {'entry_id': row['id'], 'revision': row['entry_revision']}
     assert (await client.post(path+'/complete', headers=headers(), json=ref)).status == 200
     assert queues.get_user_position(conn, 1, sid) is None
-    assert queues.get_history(conn, sid)[0]['labs_passed'] == 2
+    assert queue_fixtures.get_history(conn, sid)[0]['labs_passed'] == 2
 
 
 @pytest.mark.asyncio
