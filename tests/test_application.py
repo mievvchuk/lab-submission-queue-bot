@@ -54,8 +54,15 @@ def test_catalog_settings_follow_database_and_clear_on_empty_database(conn):
     assert recognition.expand_teacher("Sample") == "Sample Instructor"
     assert subgroups.queue_subgroup(session) == 2
     assert lab_catalog.labs_for_session(session)[0]["max_minutes"] == 20
-    conn.execute("DELETE FROM bot_state WHERE key = 'catalog_settings_v1'")
+    assert not conn.execute("SELECT 1 FROM bot_state WHERE key = 'catalog_settings_v1'").fetchone()
     catalog_settings.initialize(conn)
+    assert subgroups.queue_subgroup(session) == 2
+    from queue_bot.storage.database import connect
+    empty = connect(':memory:')
+    try:
+        catalog_settings.initialize(empty)
+    finally:
+        empty.close()
     assert recognition.expand_teacher("Sample") == "Sample"
     assert subgroups.queue_subgroup(session) is None
     assert lab_catalog.labs_for_session(session) == ()
