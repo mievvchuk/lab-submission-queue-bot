@@ -1,5 +1,5 @@
 """Administrators add or name works without changing their numeric identities."""
-import json
+from queue_bot.storage import catalog
 import re
 
 from queue_bot.services import admins, lab_catalog
@@ -76,10 +76,7 @@ def save_batch(conn, actor, subjects, subject_id, text):
             conn.execute('SELECT key FROM bot_state WHERE key = ? FOR UPDATE', (lock_key,)).fetchone()
         # Read again at confirmation, preserving unspecified limits and all other works.
         prepared = prepare(conn, subject_id, batch)
-        for lab in prepared:
-            conn.execute('''INSERT INTO bot_state(key, value) VALUES (?, ?)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value''',
-                (f'lab_definition:{subject_id}:{lab["number"]}', json.dumps(lab, ensure_ascii=False)))
+        catalog.save_labs(conn, ((subject_id, lab) for lab in prepared))
         admins.log_action(conn, actor, 'save_lab_definitions',
                           f'{subject_id}: '+', '.join(str(lab['number']) for lab in prepared))
     return prepared

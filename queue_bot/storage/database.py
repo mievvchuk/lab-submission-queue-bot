@@ -492,8 +492,10 @@ class PGConnectionWrapper:
             self.raw = self._connect_raw()
 
     def _init_schema(self):
+        from queue_bot.storage.catalog import SCHEMA
         with self.raw.cursor() as cur:
             cur.execute(PG_SCHEMA)
+            cur.execute(SCHEMA)
             cur.execute(SCHEDULE_SCHEMA.replace("id INTEGER PRIMARY KEY", "id SERIAL PRIMARY KEY", 1))
             cur.execute("ALTER TABLE subject_pair_plans ADD COLUMN IF NOT EXISTS completed_at BIGINT;")
             cur.execute('ALTER TABLE lesson_attendance ADD COLUMN IF NOT EXISTS turn_due BIGINT;')
@@ -543,7 +545,8 @@ class PGConnectionWrapper:
         table_match = re.search(r"insert\s+into\s+([a-zA-Z_0-9]+)", pg_sql, re.IGNORECASE)
         table_name = table_match.group(1).lower() if table_match else ""
 
-        if is_insert and "RETURNING" not in pg_sql.upper() and table_name not in tables_without_id:
+        if (is_insert and "RETURNING" not in pg_sql.upper() and table_name not in tables_without_id
+                and not table_name.startswith("catalog_")):
             try:
                 pg_sql_returning = pg_sql.rstrip(" ;") + " RETURNING id"
                 cur.execute(pg_sql_returning, params)
@@ -598,6 +601,8 @@ def connect(db_target: str):
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     migrate_sqlite(conn)
+    from queue_bot.storage.catalog import SCHEMA
+    conn.executescript(SCHEMA)
     # Як ADD COLUMN IF NOT EXISTS у Postgres: без нового номера, бо тести рахують MIGRATIONS з кінця
     if 'coursework_priority' not in {row[1] for row in conn.execute('PRAGMA table_info(queue_entries)')}:
         conn.execute('ALTER TABLE queue_entries ADD COLUMN coursework_priority INTEGER NOT NULL DEFAULT 0')
