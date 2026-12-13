@@ -10,7 +10,7 @@ The personal Mini App view shows the student's own work. Back returns from a sub
 
 ## Group view
 
-In the private Telegram chat, administrators can open **Журнал групи** for a report with one row per student and only the two rounded attestation marks per subject, without lab grades or notes. Larger reports arrive as an album without needing to select students or subjects first.
+In the private Telegram chat, administrators can open **Журнал групи** for two separate tables, one per attestation. Each table has one row per student and one rounded mark column per subject, without lab grades or notes. If an attestation needs several pages, the pages arrive together as an album.
 
 In the administrator Mini App, administrators can choose a subject and search for a student. The group table keeps names and headings visible when scrolling. Press Enter or leave an edited cell to save. On a desktop, use the arrow keys to move between cells. The owner can set or clear assessment dates.
 
