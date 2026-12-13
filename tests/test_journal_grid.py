@@ -34,14 +34,15 @@ def test_exact_subject_columns(name,counts):
     assert all(work['optional_last'] for work in layout('Тестовий модуль Гама')['labs'])
 
 
-def test_empty_grid_has_entire_sorted_roster_and_subject_layouts(conn,make_user):
+def test_empty_group_grid_has_entire_sorted_roster_and_subject_layouts(conn,make_user):
     for uid,name in [(1,'Єдиний Максим'),(2,'Жук Іван'),(3,'Емець Андрій')]:
         make_user(uid,name)
-    result = journal.view(conn,1,SUBJECTS,period='2026-2027:1')
+    make_user(100,'Адмін Власник')
+    result = journal.view(conn,100,SUBJECTS,group=True,period='2026-2027:1')
     assert result['records'] == []
-    assert [s['name'] for s in result['students']] == ['Емець Андрій','Єдиний Максим','Жук Іван']
+    assert [s['name'] for s in result['students']] == ['Адмін Власник','Емець Андрій','Єдиний Максим','Жук Іван']
     assert next(s for s in result['subjects'] if s['key']==KEY)['labs'][0]['parts'] == 5
-    assert result['viewer_id'] == users.get_user(conn,1)['id']
+    assert result['viewer_id'] == users.get_user(conn,100)['id']
 
 
 def test_each_grade_is_independent_and_only_the_owners_grade_is_editable(conn,make_user):
@@ -51,9 +52,9 @@ def test_each_grade_is_independent_and_only_the_owners_grade_is_editable(conn,ma
     fifth = journal.submit(conn,1,SUBJECTS,values(part=5,grade=4))
     assert len({first,second,fifth}) == 3
     public = journal.view(conn,2,SUBJECTS,period='2026-2027:1')
-    assert [r['part'] for r in public['records']] == [1,2,5]
-    assert all(r['can_edit'] is False for r in public['records'])
-    assert all('note' not in r and 'review_note' not in r for r in public['records'])
+    assert public['records'] == []
+    assert [student['name'] for student in public['students']] == ['Коваль Андрій']
+    assert set(public['averages']) == {str(public['viewer_id'])}
     with pytest.raises(PermissionDenied):
         journal.submit(conn,2,SUBJECTS,values(part=2,record_id=second,revision=0))
     journal.submit(conn,1,SUBJECTS,values(part=2,record_id=second,revision=0,grade=3))
@@ -132,7 +133,8 @@ def test_view_returns_averages_per_student(conn,make_user):
     journal.submit(conn,1,SUBJECTS,values(part=1,grade=5))
     journal.submit(conn,1,SUBJECTS,values(part=2,grade=4))
     journal.submit(conn,1,SUBJECTS,values(number=8,part=1,grade=3))
-    result = journal.view(conn,2,SUBJECTS,period='2026-2027:1')
+    make_user(100,'Адмін Власник')
+    result = journal.view(conn,100,SUBJECTS,group=True,period='2026-2027:1')
     own_id, other_id = users.get_user(conn,1)['id'], users.get_user(conn,2)['id']
     mine = result['averages'][str(own_id)][KEY]
     assert (mine['1']['average'], mine['1']['filled'], mine['1']['total']) == (4.5, 2, 11)
