@@ -250,10 +250,14 @@ def view(conn, uid, subjects, *, group=False, period=None):
     if group:
         admins.require_admin(conn, uid)
     period = period_value(period or current_period())
-    records = [dict(row) for row in conn.execute('''SELECT r.*, u.full_name AS student_name
+    visibility = "" if group else " AND r.user_id = ?"
+    parameters = (period,) if group else (period, actor["id"])
+    records = [dict(row) for row in conn.execute(
+        """SELECT r.*, u.full_name AS student_name
         FROM journal_cells r JOIN users u ON u.id = r.user_id
-        WHERE r.period = ? AND r.deleted_at IS NULL AND u.deleted_at IS NULL
-        ORDER BY r.subject_name, r.kind, r.number, r.part, r.id''', (period,)).fetchall()]
+        WHERE r.period = ? AND r.deleted_at IS NULL AND u.deleted_at IS NULL"""
+        + visibility + " ORDER BY r.subject_name, r.kind, r.number, r.part, r.id", parameters,
+    ).fetchall()]
     records.sort(key=lambda r: (users.ukrainian_name_key(r['student_name']), r['subject_key'], r['kind'], r['number'], r['part']))
     for record in records:
         for field in ('reviewed_by', 'status', 'review_note', 'deleted_at'):
@@ -262,14 +266,17 @@ def view(conn, uid, subjects, *, group=False, period=None):
         if not record['can_edit']:
             record.pop('note', None)
     periods = {current_period(), period}
-    periods.update(row['period'] for row in conn.execute('SELECT DISTINCT period FROM journal_cells').fetchall())
+    period_filter = "" if group else " WHERE user_id = ?"
+    periods.update(row["period"] for row in conn.execute(
+        "SELECT DISTINCT period FROM journal_cells" + period_filter, () if group else (actor["id"],),
+    ).fetchall())
     subject_rows = catalog(subjects, conn=conn)
     known = {row['key'] for row in subject_rows}
     for record in records:
         if record['subject_key'] not in known:
             subject_rows.append({'key': record['subject_key'], 'name': record['subject_name'], **layout(record['subject_name'])})
             known.add(record['subject_key'])
-    students = users.list_users(conn)
+    students = users.list_users(conn) if group else [actor]
     by_student_subject = defaultdict(list)
     for record in records:
         by_student_subject[record['user_id'], record['subject_key']].append(record)

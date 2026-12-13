@@ -40,6 +40,7 @@ async def test_journal_edit_works_without_mini_app_url_and_uses_shared_records(a
 
     await choose(app, 'Навчальний період')
     await choose(app, journal.current_period().replace(':', ' · семестр '))
+    await choose(app, 'Змінити оцінки')
     await choose(app, 'Предмет')
     await choose(app, 'Оцінка · —')
     await send(app, '4,5', uid=1)
@@ -58,56 +59,116 @@ async def test_journal_edit_works_without_mini_app_url_and_uses_shared_records(a
 
 
 @pytest.mark.asyncio
-async def test_admin_edits_group_grade_with_revision_and_preserves_existing_note(app, conn):
-    student = users.get_user(conn, 1)
-    journal.submit(conn, 1, app[0]['subjects'], {
-        'subject_key': subject_name('Предмет'), 'kind': 'lab', 'number': 1, 'part': 1, 'grade': 2, 'note': 'Нотатка',
-    })
-    await send(app, 'Електронний журнал', uid=100)
-    await choose(app, 'Журнал групи', uid=100)
-    await choose(app, 'Петренко Іван', uid=100)
-    await choose(app, 'Предмет', uid=100)
-    await choose(app, 'Оцінка · 2', uid=100)
-    await choose(app, '5', uid=100)
-    record, = journal.view(conn, 1, app[0]['subjects'])['records']
-    assert (record['user_id'], record['grade'], record['note'], record['revision']) == (student['id'], 5, 'Нотатка', 1)
+async def test_group_button_sends_all_students_attestations_without_raw_grades(app, conn, monkeypatch):
+    from aiogram.methods import SendPhoto
+    from queue_bot.services import journal_overview_image
+
+    app[0]["subjects"].append({"id": 7, "name": "Філософія"})
+    for uid, subject, number, grade in (
+        (1, "Філософія", 1, 4), (1, "Предмет", 1, 0), (100, "Філософія", 1, 5),
+    ):
+        journal.submit(conn, uid, app[0]["subjects"], {
+            "subject_key": subject_name(subject), "kind": "lab", "number": number,
+            "part": 1, "grade": grade, "note": "Приватна примітка",
+        })
+    snapshots = []
+    original = journal_overview_image.render_group
+
+    def render(period, names, by_student):
+        snapshots.append((names, by_student))
+        return original(period, names, by_student)
+
+    monkeypatch.setattr(journal_overview_image, "render_group", render)
+    await send(app, "Електронний журнал", uid=100)
+    app[1].reset_mock()
+    await choose_from_state(app, "group_overview", uid=100)
+    names, by_student = snapshots[0]
+    assert names[0] == "Філософія"
+    by_name = dict(by_student)
+    assert by_name["Петренко Іван"][0] == (4, None)
+    assert by_name["Петренко Іван"][names.index("Предмет")] == (0, None)
+    assert by_name["Адмін Власник"][0] == (5, None)
+    assert "Приватна примітка" not in str(snapshots)
+    photo = next(call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendPhoto))
+    assert photo.protect_content is True
+    menu = app[1].call_args.args[0]
+    assert not any("Петренко" in b.text for row in menu.reply_markup.inline_keyboard for b in row)
+    assert len([b for row in menu.reply_markup.inline_keyboard for b in row]) <= 3
+
+
+async def choose_from_state(app, action, uid):
+    from tests.test_navigation_bans import data
+
+    stored = (await data(app, uid=uid))["journal"]
+    index = next(i for i, args in enumerate(stored["actions"]) if args[0] == action)
+    message = Message(message_id=10, date=datetime.now(), chat=Chat(id=uid, type='private'),
+                      from_user=User(id=5, is_bot=True, first_name='Бот'), text='Журнал')
+    callback = CallbackQuery(id='journal', from_user=User(id=uid, is_bot=False, first_name='Тест'),
+        chat_instance='private', message=message, data=f"jr:{stored['token']}:{index}")
+    await app[0].feed_update(app[1], Update(update_id=2, callback_query=callback))
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("admin_mode", [False, True])
-async def test_journal_image_is_sent_with_only_the_selected_students_grades(app, conn, monkeypatch, admin_mode):
-    from io import BytesIO
+async def test_group_callback_checks_admin_role_before_sending_any_report(app, monkeypatch):
+    from aiogram.fsm.storage.base import StorageKey
+    from aiogram.methods import SendMediaGroup, SendPhoto
+    from unittest.mock import Mock
+    from queue_bot.services import journal_overview_image
 
-    from PIL import Image
+    await app[0].storage.set_data(
+        StorageKey(bot_id=5, chat_id=1, user_id=1),
+        {"journal": {"token": "testtoken", "actions": [["group_overview"]]}},
+    )
+    renderer = Mock()
+    monkeypatch.setattr(journal_overview_image, "render_group", renderer)
+    await choose_from_state(app, "group_overview", uid=1)
+    renderer.assert_not_called()
+    assert not any(isinstance(call.args[0], (SendPhoto, SendMediaGroup))
+                   for call in app[1].call_args_list if call.args)
 
-    from queue_bot.services import journal_image
 
-    uid = 100 if admin_mode else 1
+@pytest.mark.asyncio
+async def test_long_personal_report_is_delivered_as_one_private_album(app, monkeypatch):
+    from aiogram.methods import SendMediaGroup
+    from queue_bot.services import journal_overview_image
+
+    monkeypatch.setattr(journal_overview_image, "render_personal", lambda *_: [b"first", b"second", b"third"])
+    await send(app, "Електронний журнал", uid=1)
+    album, = [call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendMediaGroup)]
+    assert album.chat_id == 1 and album.protect_content
+    assert [item.media.data for item in album.media] == [b"first", b"second", b"third"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("uid,expected", [(1, 4.25), (100, 5)])
+async def test_personal_button_immediately_sends_all_subjects_but_only_own_grades(app, conn, uid, expected):
+    from aiogram.methods import SendPhoto
+
+    subjects = app[0]["subjects"]
+    subjects.append({"id": 7, "name": "Філософія"})
     for student, grade in ((1, 4.25), (100, 5)):
-        journal.submit(conn, student, app[0]["subjects"], {
-            "subject_key": subject_name("Предмет"), "kind": "lab", "number": 1, "part": 1, "grade": grade,
-        })
-    original = journal_image.render_journal
-    exported = []
+        for name in ("Предмет", "Філософія"):
+            journal.submit(conn, student, subjects, {
+                "subject_key": subject_name(name), "kind": "lab", "number": 1, "part": 1, "grade": grade,
+            })
 
-    def render(subject, student, period, records, averages, coursework):
-        exported.append((student["name"], [r["grade"] for r in records]))
-        return original(subject, student, period, records, averages, coursework)
-
-    monkeypatch.setattr(journal_image, "render_journal", render)
-    await send(app, "Електронний журнал", uid=uid)
-    if admin_mode:
-        await choose(app, "Журнал групи", uid=uid)
-        await choose(app, "Петренко Іван", uid=uid)
-    await choose(app, "Предмет", uid=uid)
-    assert exported == [("Петренко Іван", [4.25])]
-    photo, menu = [call.args[0] for call in app[1].call_args_list[-2:]]
-    assert "Оцінка ·" in str(menu.reply_markup)
-    with Image.open(BytesIO(photo.photo.data)) as png:
-        assert png.format == "PNG"
-        assert png.getpixel((0, 0)) == (255, 255, 255)
-    await choose(app, "🖼 Зображення оцінок", uid=uid)
-    assert exported == [("Петренко Іван", [4.25])] * 2
+    from queue_bot.services import journal_overview_image
+    from unittest.mock import patch
+    with patch.object(journal_overview_image, "render_personal", wraps=journal_overview_image.render_personal) as render:
+        await send(app, "Електронний журнал", uid=uid)
+    name, period, sections = render.call_args.args
+    entered = {title: [v for _, _, values in entries for v in values if v is not None]
+               for title, entries in sections if entries}
+    assert entered == {"Предмет": [expected], "Філософія": [expected]}
+    assert "Мої оцінки" in app[1].call_args.args[0].text
+    photo = next(call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendPhoto))
+    assert photo.photo.data.startswith(b"\x89PNG")
+    assert photo.chat_id == uid
+    menu = app[1].call_args.args[0]
+    buttons = [b.text for row in menu.reply_markup.inline_keyboard for b in row]
+    assert "Предмет" not in buttons and "Філософія" not in buttons
+    assert "Змінити оцінки" in buttons
+    assert ("Журнал групи" in buttons) is (uid == 100)
 
 
 @pytest.mark.asyncio
@@ -157,6 +218,7 @@ async def test_coursework_shows_one_grade_menu_after_its_photo(app, conn):
     title = "Курсова робота з ТЕХ"
     app[0]["subjects"].append({"id": 7, "name": title, "teachers": []})
     await send(app, "Електронний журнал", uid=1)
+    await choose(app, "Змінити оцінки")
     await choose(app, title)
     photo, menu = [call.args[0] for call in app[1].call_args_list[-2:]]
     assert photo.photo.data.startswith(b"\x89PNG")
@@ -181,6 +243,7 @@ async def test_journal_retries_photo_and_keeps_grade_menu_available(app, conn, m
 
     monkeypatch.setattr(handler, "_SEND_RETRY_DELAY", 0)
     await send(app, "Електронний журнал", uid=1)
+    await choose(app, "Змінити оцінки")
     attempts = []
     delivered = []
 
@@ -218,6 +281,7 @@ async def test_journal_keeps_original_subject_buttons_when_menu_delivery_fails(a
 
     monkeypatch.setattr(handler, "_SEND_RETRY_DELAY", 0)
     await send(app, "Електронний журнал", uid=1)
+    await choose(app, "Змінити оцінки")
     before = (await data(app, uid=1))["journal"]
     failures = []
 
@@ -240,6 +304,7 @@ async def test_journal_grade_deletion_requires_telegram_confirmation(app, conn):
         'subject_key': subject_name('Предмет'), 'kind': 'lab', 'number': 1, 'grade': 4,
     })
     await send(app, 'Електронний журнал', uid=1)
+    await choose(app, 'Змінити оцінки')
     await choose(app, 'Предмет')
     await choose(app, 'Оцінка · 4')
     await choose(app, 'Видалити оцінку')
