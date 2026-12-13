@@ -1,3 +1,4 @@
+from queue_bot.handlers.common import available_teacher_rows, selected_teacher_subject, teacher_subject_rows
 import html
 import logging
 import re
@@ -329,100 +330,94 @@ async def my_queues(message: Message, state: FSMContext, conn, subjects, page=1)
     )
 
 
-@router.message(StudentFlow.browsing_queues, F.text.in_({"⬅️", "➡️"}))
-async def paginate_all_queues(message: Message, state: FSMContext, conn, subjects):
+async def _queue_category_page(message, state, conn, subjects, *, refresh):
     data = await state.get_data()
-    category = data.get("category")
-    sessions = queues.list_student_sessions(conn, message.from_user.id)
-    if not category:
-        lessons, consults, coursework = categorize_sessions(sessions, subjects)
-        text = format_queue_categories_overview(len(lessons), len(consults), len(coursework))
-        markup = get_queue_categories_reply_menu(len(lessons), len(consults), len(coursework))
-        await message.answer(text, reply_markup=markup)
-        return
-
-    lessons, consults, coursework = categorize_sessions(sessions, subjects)
-    cat_map = {"lessons": lessons, "consultations": consults, "coursework": coursework}
-    cat_sessions = cat_map.get(category, [])
-    if not cat_sessions:
-        await view_all_queues(message, state, conn, subjects)
-        return
-
-    page = data.get("page", 1)
-    total_pages = (len(cat_sessions) + 7) // 8 or 1
-    page = (page - 1) if message.text == "⬅️" else (page + 1)
-    page = max(1, min(page, total_pages))
-    await state.update_data(page=page)
-
-    text = format_category_queues_overview(conn, cat_sessions, subjects, category, page=page, total_pages=total_pages)
-    markup = get_category_queues_reply_menu(cat_sessions, subjects, page=page, back_text="🔙 До категорій")
-    await message.answer(text, reply_markup=markup)
-
-
-@router.message(StudentFlow.browsing_my_queues, F.text.in_({"⬅️", "➡️"}))
-async def paginate_my_queues(message: Message, state: FSMContext, conn, subjects):
-    sessions = queues.list_student_sessions(conn, message.from_user.id, mine=True)
-    data = await state.get_data()
-    page = data.get("page", 1)
-    page = (page - 1) if message.text == "⬅️" else (page + 1)
-    await state.update_data(page=page)
-    text = format_my_queues_overview(conn, sessions, subjects, message.from_user.id)
-    await message.answer(
-        text,
-        reply_markup=get_queues_reply_menu(sessions, subjects, page=page, group_coursework=False),
-    )
-
-
-@router.message(F.text.in_({"🔄 Оновити список", "🔄 Оновити"}), StudentFlow.browsing_queues)
-async def refresh_all_queues_list(message: Message, state: FSMContext, conn, subjects):
-    data = await state.get_data()
-    if data.get('queue_search'):
+    if refresh and data.get('queue_search'):
         await show_queue_search(message, state, conn, subjects, data.get('query', ''), data.get('page', 1),
                                 scope=data.get('queue_scope', 'all'))
         return
     category = data.get("category")
     sessions = queues.list_student_sessions(conn, message.from_user.id)
-    if not sessions:
+    if refresh and not sessions:
         await state.clear()
         await message.answer("Активних черг немає.", reply_markup=get_reply_menu(conn, message.from_user.id))
         return
 
     lessons, consults, coursework = categorize_sessions(sessions, subjects)
+    if not category:
+        counts = len(lessons), len(consults), len(coursework)
+        await message.answer(format_queue_categories_overview(*counts),
+                             reply_markup=get_queue_categories_reply_menu(*counts))
+        return
 
-    if category:
-        cat_map = {"lessons": lessons, "consultations": consults, "coursework": coursework}
-        cat_sessions = cat_map.get(category, [])
-        if not cat_sessions:
+    groups = {"lessons": lessons, "consultations": consults, "coursework": coursework}
+    items = groups.get(category)
+    if not items:
+        if refresh:
             await message.answer("У цій категорії більше немає активних черг.")
-            await view_all_queues(message, state, conn, subjects)
-            return
+        await view_all_queues(message, state, conn, subjects)
+        return
 
-        page = data.get("page", 1)
-        total_pages = (len(cat_sessions) + 7) // 8 or 1
-        page = min(page, total_pages)
-        await state.update_data(page=page)
-        text = format_category_queues_overview(conn, cat_sessions, subjects, category, page=page, total_pages=total_pages)
-        markup = get_category_queues_reply_menu(cat_sessions, subjects, page=page, back_text="🔙 До категорій")
-        await message.answer(text, reply_markup=markup)
-    else:
-        text = format_queue_categories_overview(len(lessons), len(consults), len(coursework))
-        markup = get_queue_categories_reply_menu(len(lessons), len(consults), len(coursework))
-        await message.answer(text, reply_markup=markup)
+    page = data.get("page", 1)
+    if not refresh:
+        page += -1 if message.text == "⬅️" else 1
+    total_pages = (len(items) + 7) // 8
+    page = max(1, min(page, total_pages))
+    await state.update_data(page=page)
+    text = format_category_queues_overview(conn, items, subjects, category, page=page, total_pages=total_pages)
+    markup = get_category_queues_reply_menu(items, subjects, page=page, back_text="🔙 До категорій")
+    await message.answer(text, reply_markup=markup)
 
 
-@router.message(F.text.in_({"🔄 Оновити список", "🔄 Оновити"}), StudentFlow.browsing_my_queues)
-async def refresh_my_queues_list(message: Message, state: FSMContext, conn, subjects):
+async def _personal_queue_page(message, state, conn, subjects, *, refresh):
     sessions = queues.list_student_sessions(conn, message.from_user.id, mine=True)
     data = await state.get_data()
     page = data.get("page", 1)
-    if not sessions:
+    if refresh and not sessions:
         await message.answer("Ви не записані в жодну чергу.", reply_markup=get_reply_menu(conn, message.from_user.id))
         return
+    if not refresh:
+        page += -1 if message.text == "⬅️" else 1
+        await state.update_data(page=page)
     text = format_my_queues_overview(conn, sessions, subjects, message.from_user.id)
     await message.answer(
         text,
         reply_markup=get_queues_reply_menu(sessions, subjects, page=page, group_coursework=False),
     )
+
+
+async def _coursework_page(message, state, conn, subjects, *, refresh):
+    data = await state.get_data()
+    cw_name = data.get("coursework_name", "Курсова робота")
+    sessions = queues.list_student_sessions(conn, message.from_user.id)
+    page = data.get("page", 1)
+    if refresh:
+        text = f"Список черг для «{html.escape(cw_name)}» оновлено 👇"
+    else:
+        page += -1 if message.text == "⬅️" else 1
+        await state.update_data(page=page)
+        text = f"Черги для «{html.escape(cw_name)}». Оберіть викладача 👇"
+    await message.answer(text, reply_markup=get_coursework_queues_menu(sessions, subjects, cw_name, page=page))
+
+
+@router.message(StudentFlow.browsing_queues, F.text.in_({"⬅️", "➡️"}))
+async def paginate_all_queues(message: Message, state: FSMContext, conn, subjects):
+    await _queue_category_page(message, state, conn, subjects, refresh=False)
+
+
+@router.message(StudentFlow.browsing_my_queues, F.text.in_({"⬅️", "➡️"}))
+async def paginate_my_queues(message: Message, state: FSMContext, conn, subjects):
+    await _personal_queue_page(message, state, conn, subjects, refresh=False)
+
+
+@router.message(F.text.in_({"🔄 Оновити список", "🔄 Оновити"}), StudentFlow.browsing_queues)
+async def refresh_all_queues_list(message: Message, state: FSMContext, conn, subjects):
+    await _queue_category_page(message, state, conn, subjects, refresh=True)
+
+
+@router.message(F.text.in_({"🔄 Оновити список", "🔄 Оновити"}), StudentFlow.browsing_my_queues)
+async def refresh_my_queues_list(message: Message, state: FSMContext, conn, subjects):
+    await _personal_queue_page(message, state, conn, subjects, refresh=True)
 
 
 def is_coursework_group_button(message: Message) -> bool:
@@ -476,28 +471,12 @@ async def open_coursework_group(message: Message, state: FSMContext, conn, subje
 
 @router.message(StudentFlow.browsing_coursework_queues, F.text.in_({"⬅️", "➡️"}))
 async def paginate_coursework_queues(message: Message, state: FSMContext, conn, subjects):
-    data = await state.get_data()
-    cw_name = data.get("coursework_name", "Курсова робота")
-    sessions = queues.list_student_sessions(conn, message.from_user.id)
-    page = data.get("page", 1)
-    page = (page - 1) if message.text == "⬅️" else (page + 1)
-    await state.update_data(page=page)
-    await message.answer(
-        f"Черги для «{html.escape(cw_name)}». Оберіть викладача 👇",
-        reply_markup=get_coursework_queues_menu(sessions, subjects, cw_name, page=page),
-    )
+    await _coursework_page(message, state, conn, subjects, refresh=False)
 
 
 @router.message(F.text.in_({"🔄 Оновити список", "🔄 Оновити"}), StudentFlow.browsing_coursework_queues)
 async def refresh_coursework_queues_list(message: Message, state: FSMContext, conn, subjects):
-    data = await state.get_data()
-    cw_name = data.get("coursework_name", "Курсова робота")
-    sessions = queues.list_student_sessions(conn, message.from_user.id)
-    page = data.get("page", 1)
-    await message.answer(
-        f"Список черг для «{html.escape(cw_name)}» оновлено 👇",
-        reply_markup=get_coursework_queues_menu(sessions, subjects, cw_name, page=page),
-    )
+    await _coursework_page(message, state, conn, subjects, refresh=True)
 
 
 @router.message(F.text.in_({"🔙 До категорій", "🔙 До черг", "🔙 До списку черг", '🔙 До моїх черг'}), not_admin_state_filter)
@@ -618,83 +597,67 @@ async def ask_finish_turn(message, state, conn):
             [('Продовжити', f'queue:{sid}:refresh')]]))
 
 
-@router.message(F.text.in_({"⬆️ Хочу вище", "⏸ Зняти «Хочу вище»"}), not_admin_state_filter)
-async def handle_swap_wish_higher(message: Message, state: FSMContext, conn, subjects):
+async def _handle_swap_wish(message, state, conn, subjects, direction):
     session_id = await ensure_session_id(message, state)
     if not session_id:
         return
     pos = queues.get_user_position(conn, message.from_user.id, session_id)
     if pos is None:
         raise BotError("Ви не записані в цю чергу.")
-    if pos == 1 and message.text == "⬆️ Хочу вище":
-        raise BotError("Ви вже на 1-му місці в черзі! Якщо не встигаєте підготуватися — оберіть «⬇️ Хочу нижче».")
+    higher = direction == "higher"
+    if higher:
+        if pos == 1 and message.text == "⬆️ Хочу вище":
+            raise BotError("Ви вже на 1-му місці в черзі! Якщо не встигаєте підготуватися — оберіть «⬇️ Хочу нижче».")
+    else:
+        total = len(queues.get_entries(conn, session_id))
+        if total > 1 and pos == total and message.text == "⬇️ Хочу нижче":
+            raise BotError("Ви вже останній у черзі! Якщо готові здавати раніше — оберіть «⬆️ Хочу вище».")
 
     removing = message.text.startswith("⏸")
     changed = queues.apply_swap_wish(
-        conn, message.from_user.id, session_id, None if removing else "higher",
-        remove_only="higher" if removing else None,
+        conn, message.from_user.id, session_id, None if removing else direction,
+        remove_only=direction if removing else None,
     )
     if not changed:
         note = "Побажання не змінилося. Перевірте поточний статус у черзі."
     elif not removing:
-        note = (
-            "⬆️ <b>Статус оновлено:</b> ви позначені як <b>«хочу вище»</b>.\n"
-            "Студенти перед вами бачитимуть це і зможуть запропонувати вам своє місце, якщо їм потрібен додатковий час."
-        )
-        matches = await notify_swap_wishes(message.bot, conn, subjects, session_id, message.from_user.id, "higher")
+        if higher:
+            note = (
+                "⬆️ <b>Статус оновлено:</b> ви позначені як <b>«хочу вище»</b>.\n"
+                "Студенти перед вами бачитимуть це і зможуть запропонувати вам своє місце, якщо їм потрібен додатковий час."
+            )
+        else:
+            note = (
+                "⬇️ <b>Статус оновлено:</b> ви позначені як <b>«хочу нижче»</b>.\n"
+                "Студенти після вас бачитимуть це і зможуть запропонувати обмін, щоб піти здавати раніше."
+            )
+        matches = await notify_swap_wishes(message.bot, conn, subjects, session_id, message.from_user.id, direction)
         if matches:
             match_names = ", ".join(
                 f"<b>{html.escape(m['full_name'])}</b> (місце {m['position']})"
                 for m in matches
                 if m.get("full_name")
             )
-            note += (
-                f"\n\n💡 <b>Знайдено збіг!</b> Студенти перед вами, які хочуть опуститися нижче: {match_names}. "
+            if higher:
+                match_note = f"\n\n💡 <b>Знайдено збіг!</b> Студенти перед вами, які хочуть опуститися нижче: {match_names}. "
+            else:
+                match_note = f"\n\n💡 <b>Знайдено збіг!</b> Студенти після вас, які хочуть піднятися вище: {match_names}. "
+            note += match_note + (
                 "Запропонуйте обмін через <b>«Інші дії» → «🔁 Обмін і пріоритет» → «🔁 Обмінятися місцями»</b>."
             )
     else:
-        note = "⏸ <b>Статус «Хочу вище» знято.</b>"
+        note = "⏸ <b>Статус «Хочу вище» знято.</b>" if higher else "⏸ <b>Статус «Хочу нижче» знято.</b>"
     await open_queue_screen(message, conn, subjects, session_id, note=note)
+
+
+@router.message(F.text.in_({"⬆️ Хочу вище", "⏸ Зняти «Хочу вище»"}), not_admin_state_filter)
+async def handle_swap_wish_higher(message: Message, state: FSMContext, conn, subjects):
+    await _handle_swap_wish(message, state, conn, subjects, "higher")
 
 
 @router.message(F.text.in_({"⬇️ Хочу нижче", "⏸ Зняти «Хочу нижче»"}), not_admin_state_filter)
 async def handle_swap_wish_lower(message: Message, state: FSMContext, conn, subjects):
-    session_id = await ensure_session_id(message, state)
-    if not session_id:
-        return
-    pos = queues.get_user_position(conn, message.from_user.id, session_id)
-    if pos is None:
-        raise BotError("Ви не записані в цю чергу.")
-    total = len(queues.get_entries(conn, session_id))
-    if total > 1 and pos == total and message.text == "⬇️ Хочу нижче":
-        raise BotError("Ви вже останній у черзі! Якщо готові здавати раніше — оберіть «⬆️ Хочу вище».")
-
-    removing = message.text.startswith("⏸")
-    changed = queues.apply_swap_wish(
-        conn, message.from_user.id, session_id, None if removing else "lower",
-        remove_only="lower" if removing else None,
-    )
-    if not changed:
-        note = "Побажання не змінилося. Перевірте поточний статус у черзі."
-    elif not removing:
-        note = (
-            "⬇️ <b>Статус оновлено:</b> ви позначені як <b>«хочу нижче»</b>.\n"
-            "Студенти після вас бачитимуть це і зможуть запропонувати обмін, щоб піти здавати раніше."
-        )
-        matches = await notify_swap_wishes(message.bot, conn, subjects, session_id, message.from_user.id, "lower")
-        if matches:
-            match_names = ", ".join(
-                f"<b>{html.escape(m['full_name'])}</b> (місце {m['position']})"
-                for m in matches
-                if m.get("full_name")
-            )
-            note += (
-                f"\n\n💡 <b>Знайдено збіг!</b> Студенти після вас, які хочуть піднятися вище: {match_names}. "
-                "Запропонуйте обмін через <b>«Інші дії» → «🔁 Обмін і пріоритет» → «🔁 Обмінятися місцями»</b>."
-            )
-    else:
-        note = "⏸ <b>Статус «Хочу нижче» знято.</b>"
-    await open_queue_screen(message, conn, subjects, session_id, note=note)
+    await _handle_swap_wish(message, state, conn, subjects, "lower")
 
 
 @router.message(F.text.in_({"🔄 Готовий до обміну", "⏸ Не готовий до обміну"}), not_admin_state_filter)
@@ -836,81 +799,15 @@ router.message(F.text == TIME_BUTTON, not_admin_state_filter)(ask_planned_minute
 
 # ---------- Обмін місцями між студентами ----------
 
-@router.message(F.text.in_({"🔁 Обмінятися місцями", "🔄 Помінятися місцем"}), not_admin_state_filter)
-async def start_swap_flow(message: Message, state: FSMContext, conn, subjects):
-    session_id = await ensure_session_id(message, state)
-    if not session_id:
-        return
-    my_pos = queues.get_user_position(conn, message.from_user.id, session_id)
-    if my_pos is None:
-        raise BotError("Ви не записані в цю чергу.")
+def _swap_candidates(conn, session_id, telegram_id):
     entries = queues.get_entries(conn, session_id)
-    candidates = [
+    return [
         e for e in entries
-        if e["user_id"] and e["telegram_id"] and e["telegram_id"] > 0 and e["telegram_id"] != message.from_user.id
-    ]
-    if not candidates:
-        await open_queue_screen(
-            message, conn, subjects, session_id,
-            note="У цій черзі немає інших студентів, з якими можна помінятися.",
-        )
-        return
-
-    await state.set_state(StudentFlow.choosing_swap_target)
-    await state.update_data(session_id=session_id, swap_page=1)
-
-    def candidate_sort_key(e):
-        wish = e.get("swap_wish")
-        c_pos = e["position"]
-        if c_pos < my_pos and wish == "lower":
-            return (0, c_pos)
-        if c_pos > my_pos and wish == "higher":
-            return (0, c_pos)
-        if wish in ("higher", "lower") or bool(e.get("ready_to_swap")):
-            return (1, c_pos)
-        return (2, c_pos)
-
-    candidates.sort(key=candidate_sort_key)
-    page_candidates, cur_page, total_pages = paginate(candidates, 1, per_page=8)
-    rows = []
-    for e in page_candidates:
-        wish = e.get("swap_wish")
-        if wish == "higher":
-            badge = " ⬆️ [хоче вище]"
-        elif wish == "lower":
-            badge = " ⬇️ [хоче нижче]"
-        elif bool(e.get("ready_to_swap")):
-            badge = " 🟢 [готовий]"
-        else:
-            badge = ""
-        rows.append([f"🔄 {e['position']}. {e['full_name']}{badge}"])
-    markup = get_paginated_reply_keyboard(rows, cur_page, total_pages, back_text="🔙 Назад до черги")
-    has_matches = any(candidate_sort_key(e)[0] == 0 for e in candidates)
-    has_wishes = any(e.get("swap_wish") for e in candidates)
-    if has_matches:
-        info_note = "\n\n🟢 <i>Студенти, чиї бажання («хочу вище/нижче») співпадають з вашим обміном, виділені першими!</i>"
-    elif has_wishes:
-        info_note = "\n\n🟢 <i>Студенти з позначками «хочу вище» або «хочу нижче» виділені першими.</i>"
-    else:
-        info_note = ""
-    await message.answer(f"🔁 <b>Обмін місцями</b>\n\nОберіть студента на кнопках внизу 👇{info_note}", reply_markup=markup)
-
-
-@router.message(StudentFlow.choosing_swap_target, F.text.in_({"⬅️", "➡️"}))
-async def paginate_swap_targets(message: Message, state: FSMContext, conn):
-    data = await state.get_data()
-    session_id = data.get("session_id")
-    page = data.get("swap_page", 1)
-    page = (page - 1) if message.text == "⬅️" else (page + 1)
-    await state.update_data(swap_page=page)
-
-    my_pos = queues.get_user_position(conn, message.from_user.id, session_id) or 0
-    entries = queues.get_entries(conn, session_id)
-    candidates = [
-        e for e in entries
-        if e["user_id"] and e["telegram_id"] and e["telegram_id"] > 0 and e["telegram_id"] != message.from_user.id
+        if e["user_id"] and e["telegram_id"] and e["telegram_id"] > 0 and e["telegram_id"] != telegram_id
     ]
 
+
+def _swap_page(candidates, my_pos, page):
     def candidate_sort_key(e):
         wish = e.get("swap_wish")
         c_pos = e["position"]
@@ -937,6 +834,51 @@ async def paginate_swap_targets(message: Message, state: FSMContext, conn):
             badge = ""
         rows.append([f"🔄 {e['position']}. {e['full_name']}{badge}"])
     markup = get_paginated_reply_keyboard(rows, cur_page, total_pages, back_text="🔙 Назад до черги")
+    has_matches = any(candidate_sort_key(e)[0] == 0 for e in candidates)
+    has_wishes = any(e.get("swap_wish") for e in candidates)
+    return markup, has_matches, has_wishes
+
+
+@router.message(F.text.in_({"🔁 Обмінятися місцями", "🔄 Помінятися місцем"}), not_admin_state_filter)
+async def start_swap_flow(message: Message, state: FSMContext, conn, subjects):
+    session_id = await ensure_session_id(message, state)
+    if not session_id:
+        return
+    my_pos = queues.get_user_position(conn, message.from_user.id, session_id)
+    if my_pos is None:
+        raise BotError("Ви не записані в цю чергу.")
+    candidates = _swap_candidates(conn, session_id, message.from_user.id)
+    if not candidates:
+        await open_queue_screen(
+            message, conn, subjects, session_id,
+            note="У цій черзі немає інших студентів, з якими можна помінятися.",
+        )
+        return
+
+    await state.set_state(StudentFlow.choosing_swap_target)
+    await state.update_data(session_id=session_id, swap_page=1)
+
+    markup, has_matches, has_wishes = _swap_page(candidates, my_pos, 1)
+    if has_matches:
+        info_note = "\n\n🟢 <i>Студенти, чиї бажання («хочу вище/нижче») співпадають з вашим обміном, виділені першими!</i>"
+    elif has_wishes:
+        info_note = "\n\n🟢 <i>Студенти з позначками «хочу вище» або «хочу нижче» виділені першими.</i>"
+    else:
+        info_note = ""
+    await message.answer(f"🔁 <b>Обмін місцями</b>\n\nОберіть студента на кнопках внизу 👇{info_note}", reply_markup=markup)
+
+
+@router.message(StudentFlow.choosing_swap_target, F.text.in_({"⬅️", "➡️"}))
+async def paginate_swap_targets(message: Message, state: FSMContext, conn):
+    data = await state.get_data()
+    session_id = data.get("session_id")
+    page = data.get("swap_page", 1)
+    page = (page - 1) if message.text == "⬅️" else (page + 1)
+    await state.update_data(swap_page=page)
+
+    my_pos = queues.get_user_position(conn, message.from_user.id, session_id) or 0
+    candidates = _swap_candidates(conn, session_id, message.from_user.id)
+    markup, _, _ = _swap_page(candidates, my_pos, page)
     await message.answer("Оберіть студента для обміну місцями 👇", reply_markup=markup)
 
 
@@ -1173,11 +1115,7 @@ async def start_open_queue(message: Message, state: FSMContext, conn, subjects):
     await message.answer("Оберіть тип черги, яку бажаєте відкрити 👇", reply_markup=keyboard)
 
 
-@router.message(StudentFlow.creating_queue_type, F.text.in_({"📖 Звичайна пара", "💬 Консультація"}))
-async def queue_type_selected(message: Message, state: FSMContext, subjects):
-    q_type = "consultation" if "Консультація" in message.text else "lesson"
-    await state.set_state(StudentFlow.creating_queue_subject)
-    await state.update_data(queue_type=q_type)
+async def _show_subject_choices(message, subjects, q_type):
     type_name = "консультації" if q_type == "consultation" else "пари"
     available_subjects = [s for s in subjects if "курсов" not in s["name"].lower()] if q_type == "lesson" else subjects
     rows = [[f"➕ {s['name']}"] for s in available_subjects]
@@ -1187,6 +1125,14 @@ async def queue_type_selected(message: Message, state: FSMContext, subjects):
         f"Оберіть предмет для {type_name} на кнопках внизу 👇",
         reply_markup=make_reply_keyboard(rows),
     )
+
+
+@router.message(StudentFlow.creating_queue_type, F.text.in_({"📖 Звичайна пара", "💬 Консультація"}))
+async def queue_type_selected(message: Message, state: FSMContext, subjects):
+    q_type = "consultation" if "Консультація" in message.text else "lesson"
+    await state.set_state(StudentFlow.creating_queue_subject)
+    await state.update_data(queue_type=q_type)
+    await _show_subject_choices(message, subjects, q_type)
 
 
 @router.message(StudentFlow.creating_queue_subject, F.text == "🔙 Назад")
@@ -1214,8 +1160,7 @@ async def prompt_student_subject_proposal(message: Message, state: FSMContext):
 @router.message(StudentFlow.suggesting_choice, F.text == "👨‍🏫 Додати викладача до предмету")
 async def student_suggest_teacher_pick_subject(message: Message, state: FSMContext, subjects):
     await state.set_state(StudentFlow.suggesting_subject_for_teacher)
-    rows = [[f"📚 {s['name']}"] for s in subjects]
-    rows.append(["🔙 Скасувати"])
+    rows = teacher_subject_rows(subjects, "🔙 Скасувати")
     await message.answer(
         "Оберіть предмет, до якого потрібно додати викладача 👇",
         reply_markup=make_reply_keyboard(rows),
@@ -1224,24 +1169,14 @@ async def student_suggest_teacher_pick_subject(message: Message, state: FSMConte
 
 @router.message(StudentFlow.suggesting_subject_for_teacher, F.text.startswith("📚 "))
 async def student_suggest_teacher_subject_selected(message: Message, state: FSMContext, subjects):
-    sub_name = message.text.removeprefix("📚 ").strip()
-    matched_sub = next((s for s in subjects if s["name"].lower() == sub_name.lower()), None)
+    matched_sub = await selected_teacher_subject(message, subjects)
     if not matched_sub:
-        await message.answer("Оберіть предмет на кнопках внизу:")
         return
 
     await state.set_state(StudentFlow.suggesting_teacher_name)
     await state.update_data(suggest_sub_id=matched_sub["id"], suggest_sub_name=matched_sub["name"])
 
-    # Показуємо кнопки вже відомих викладачів групи для швидкого вибору в 1 клік
-    all_teachers = subjects_module.list_all_teachers(subjects)
-    curr_ids = {t["id"] for t in matched_sub.get("teachers", [])}
-    other_teachers = [t["name"] for t in all_teachers if t["id"] not in curr_ids]
-
-    rows = []
-    for i in range(0, len(other_teachers), 2):
-        rows.append(other_teachers[i:i+2])
-    rows.append(["🔙 Скасувати"])
+    rows = available_teacher_rows(subjects, matched_sub, "🔙 Скасувати")
 
     await message.answer(
         f"👨‍🏫 <b>Додавання викладача до предмета «{matched_sub['name']}»</b>\n\n"
@@ -1250,8 +1185,7 @@ async def student_suggest_teacher_subject_selected(message: Message, state: FSMC
     )
 
 
-@router.message(StudentFlow.suggesting_teacher_name, F.text)
-async def student_suggest_teacher_name_received(message: Message, state: FSMContext, conn, subjects):
+async def _submit_subject_request(message, state, conn, *, new_subject):
     if message.text in {"🔙 Скасувати", "↩️ Скасувати", "🔙 Назад"}:
         await state.clear()
         await message.answer("Скасовано. Головне меню 👇", reply_markup=get_reply_menu(conn, message.from_user.id))
@@ -1263,8 +1197,26 @@ async def student_suggest_teacher_name_received(message: Message, state: FSMCont
         return
 
     data = await state.get_data()
-    sub_id = data.get("suggest_sub_id")
-    sub_name = data.get("suggest_sub_name", "Предмет")
+    if new_subject:
+        sub_id = None
+        sub_name = data.get("suggest_new_sub_name", "Новий предмет")
+        title = "новий предмет"
+        action = "Додати новий предмет"
+        label = "Назва"
+        confirmation = (
+            f"Предмет <b>«{html.escape(sub_name)}»</b> з викладачем <b>{html.escape(teacher_name)}</b> передано на модерацію власнику бота.\n"
+            "Щойно заявку буде підтверджено — вона з'явиться для всієї групи!"
+        )
+    else:
+        sub_id = data.get("suggest_sub_id")
+        sub_name = data.get("suggest_sub_name", "Предмет")
+        title = "викладача"
+        action = "Додати викладача до предмету"
+        label = "Предмет"
+        confirmation = (
+            f"Викладача <b>{html.escape(teacher_name)}</b> запропоновано для предмета <b>{html.escape(sub_name)}</b>.\n"
+            "Власник бота отримав сповіщення. Щойно заявку буде підтверджено — викладач з'явиться в меню і вам надійде повідомлення."
+        )
     user = users.get_user(conn, message.from_user.id)
     user_name = user["full_name"] if user else (message.from_user.full_name or "Студент")
 
@@ -1272,7 +1224,7 @@ async def student_suggest_teacher_name_received(message: Message, state: FSMCont
         conn=conn,
         user_telegram_id=message.from_user.id,
         user_name=user_name,
-        req_type="add_teacher",
+        req_type="add_subject" if new_subject else "add_teacher",
         subject_id=sub_id,
         subject_name=sub_name,
         teacher_name=teacher_name,
@@ -1294,9 +1246,9 @@ async def student_suggest_teacher_name_received(message: Message, state: FSMCont
         await message.bot.send_message(
             chat_id=owner_id,
             text=(
-                f"💡 <b>Заявка на викладача від студента {html.escape(user_name)}</b>{uname_str}\n\n"
-                f"📌 Дія: <b>Додати викладача до предмету</b>\n"
-                f"📚 Предмет: <b>{html.escape(sub_name)}</b>\n"
+                f"💡 <b>Заявка на {title} від студента {html.escape(user_name)}</b>{uname_str}\n\n"
+                f"📌 Дія: <b>{action}</b>\n"
+                f"📚 {label}: <b>{html.escape(sub_name)}</b>\n"
                 f"👨‍🏫 Викладач: <b>{html.escape(teacher_name)}</b>\n\n"
                 "Підтвердити додавання в бот?"
             ),
@@ -1304,11 +1256,14 @@ async def student_suggest_teacher_name_received(message: Message, state: FSMCont
         )
 
     await message.answer(
-        f"✅ <b>Заявку успішно надіслано!</b>\n\n"
-        f"Викладача <b>{html.escape(teacher_name)}</b> запропоновано для предмета <b>{html.escape(sub_name)}</b>.\n"
-        "Власник бота отримав сповіщення. Щойно заявку буде підтверджено — викладач з'явиться в меню і вам надійде повідомлення.",
+        f"✅ <b>Заявку успішно надіслано!</b>\n\n{confirmation}",
         reply_markup=get_reply_menu(conn, message.from_user.id),
     )
+
+
+@router.message(StudentFlow.suggesting_teacher_name, F.text)
+async def student_suggest_teacher_name_received(message: Message, state: FSMContext, conn, subjects):
+    await _submit_subject_request(message, state, conn, new_subject=False)
 
 
 @router.message(StudentFlow.suggesting_choice, F.text == "📚 Запропонувати новий предмет")
@@ -1351,61 +1306,7 @@ async def student_suggest_new_subject_name_received(message: Message, state: FSM
 
 @router.message(StudentFlow.suggesting_new_subject_teacher, F.text)
 async def student_suggest_new_subject_teacher_received(message: Message, state: FSMContext, conn):
-    if message.text in {"🔙 Скасувати", "↩️ Скасувати", "🔙 Назад"}:
-        await state.clear()
-        await message.answer("Скасовано. Головне меню 👇", reply_markup=get_reply_menu(conn, message.from_user.id))
-        return
-
-    teacher_name = message.text.strip()
-    if len(teacher_name) < 3 or len(teacher_name) > 60:
-        await message.answer("ПІБ викладача має бути від 3 до 60 символів. Спробуйте ще раз:")
-        return
-
-    data = await state.get_data()
-    sub_name = data.get("suggest_new_sub_name", "Новий предмет")
-    user = users.get_user(conn, message.from_user.id)
-    user_name = user["full_name"] if user else (message.from_user.full_name or "Студент")
-
-    req = subjects_module.create_subject_request(
-        conn=conn,
-        user_telegram_id=message.from_user.id,
-        user_name=user_name,
-        req_type="add_subject",
-        subject_id=None,
-        subject_name=sub_name,
-        teacher_name=teacher_name,
-    )
-    await state.clear()
-
-    owner_kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text="✅ Додати в бот", callback_data=f"subreq_ok:{req['id']}"),
-                InlineKeyboardButton(text="❌ Відхилити", callback_data=f"subreq_no:{req['id']}"),
-            ]
-        ]
-    )
-    owner_id = config.OWNER_ID
-    uname_str = f" (@{html.escape(message.from_user.username)})" if message.from_user.username else ""
-    with suppress(Exception):
-        await message.bot.send_message(
-            chat_id=owner_id,
-            text=(
-                f"💡 <b>Заявка на новий предмет від студента {html.escape(user_name)}</b>{uname_str}\n\n"
-                f"📌 Дія: <b>Додати новий предмет</b>\n"
-                f"📚 Назва: <b>{html.escape(sub_name)}</b>\n"
-                f"👨‍🏫 Викладач: <b>{html.escape(teacher_name)}</b>\n\n"
-                "Підтвердити додавання в бот?"
-            ),
-            reply_markup=owner_kb,
-        )
-
-    await message.answer(
-        f"✅ <b>Заявку успішно надіслано!</b>\n\n"
-        f"Предмет <b>«{html.escape(sub_name)}»</b> з викладачем <b>{html.escape(teacher_name)}</b> передано на модерацію власнику бота.\n"
-        "Щойно заявку буде підтверджено — вона з'явиться для всієї групи!",
-        reply_markup=get_reply_menu(conn, message.from_user.id),
-    )
+    await _submit_subject_request(message, state, conn, new_subject=True)
 
 
 @router.message(StudentFlow.suggesting_choice, F.text.in_({"🔙 Скасувати", "↩️ Скасувати", "🔙 Назад"}))
@@ -1543,16 +1444,8 @@ async def new_queue_subject_selected(message: Message, state: FSMContext, conn, 
 async def back_to_queue_subject(message: Message, state: FSMContext, subjects):
     data = await state.get_data()
     q_type = data.get("queue_type", "lesson")
-    type_name = "консультації" if q_type == "consultation" else "пари"
     await state.set_state(StudentFlow.creating_queue_subject)
-    available_subjects = [s for s in subjects if "курсов" not in s["name"].lower()] if q_type == "lesson" else subjects
-    rows = [[f"➕ {s['name']}"] for s in available_subjects]
-    rows.append(["💡 Додати предмет / викладача"])
-    rows.append(["🔙 Назад", "🏠 Головне меню"])
-    await message.answer(
-        f"Оберіть предмет для {type_name} на кнопках внизу 👇",
-        reply_markup=make_reply_keyboard(rows),
-    )
+    await _show_subject_choices(message, subjects, q_type)
 
 
 @router.message(StudentFlow.creating_queue_teacher, F.text.startswith("👨‍🏫"))

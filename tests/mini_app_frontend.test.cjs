@@ -231,6 +231,21 @@ test("latest selected date wins and the initial request shows loading", async ()
   assert.equal(app.S.loading, false);
 });
 
+test("a stale weekly failure cannot overwrite a newer day", async () => {
+  const { app, context } = setup();
+  const week = deferred();
+  context.fetch = () => week.promise;
+  const pending = app.loadWeek("2026-10-30");
+  context.fetch = async () => result(schedule("2026-11-02"));
+  await app.loadSchedule("2026-11-02");
+  week.resolve(result({error: "obsolete request"}, 503));
+  await pending;
+  assert.equal(app.S.scheduleView, "day");
+  assert.equal(app.S.schedule.date, "2026-11-02");
+  assert.equal(app.S.scheduleError, null);
+  assert.equal(app.S.loading, false);
+});
+
 test("admin queue list does not invent a personal position", () => {
   const { app } = setup();
   app.S.mode = "admin";

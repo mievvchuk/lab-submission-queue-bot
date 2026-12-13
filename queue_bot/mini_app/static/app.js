@@ -180,13 +180,16 @@
       render(index);
       onSelect(index);
     };
-    const cancel = () => {
+    const resetDrag = () => {
       if (moveFrame !== null) window.cancelAnimationFrame?.(moveFrame);
       moveFrame = null;
       pointerId = null;
       origin = null;
       dragged = false;
       container.classList.remove("liquid-dragging");
+    };
+    const cancel = () => {
+      resetDrag();
       render(selected);
     };
     container.addEventListener("pointerdown", (event) => {
@@ -224,12 +227,7 @@
       if (event.pointerId !== pointerId) return;
       if (!dragged) return cancel(); // Native click handles taps and keyboard activation.
       const next = nearest(event.clientX);
-      if (moveFrame !== null) window.cancelAnimationFrame?.(moveFrame);
-      moveFrame = null;
-      pointerId = null;
-      origin = null;
-      dragged = false;
-      container.classList.remove('liquid-dragging');
+      resetDrag();
       suppressClickUntil = Date.now() + 300;
       commit(next);
       tg?.HapticFeedback?.selectionChanged?.();
@@ -300,24 +298,29 @@
     toastTimer = setTimeout(() => node.remove(), 6000);
     if (error) tg?.HapticFeedback?.notificationOccurred("error");
   }
+  function request(path, data) {
+    const url = "/api/miniapp" + path + (path.includes("?") ? "&" : "?") + "mode=" + S.mode;
+    const headers = authHeaders();
+    const options = { headers, credentials: "same-origin", cache: "no-store", method: "GET" };
+    if (data !== undefined) {
+      options.method = "POST";
+      options.headers = { ...headers, "Content-Type": "application/json" };
+      options.body = JSON.stringify(data);
+    }
+    return fetch(url, options);
+  }
+
+  async function fetchBlob(path, fallback) {
+    const response = await request(path);
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw Object.assign(new Error(data.error || fallback), { status: response.status });
+    }
+    return response.blob();
+  }
+
   async function api(path, data) {
-    const response = await fetch(
-      "/api/miniapp" +
-        path +
-        (path.includes("?") ? "&" : "?") +
-        "mode=" +
-        S.mode,
-      {
-        method: data === undefined ? "GET" : "POST",
-        headers: {
-          ...authHeaders(),
-          ...(data === undefined ? {} : { "Content-Type": "application/json" }),
-        },
-        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
-        cache: "no-store",
-        credentials: "same-origin",
-      },
-    );
+    const response = await request(path, data);
     const result = await response.json().catch(() => ({
       error: "Сервер тимчасово недоступний. Спробуйте ще раз.",
     }));
@@ -341,19 +344,7 @@
   async function openImage(path) {
     const epoch = S.epoch,
       mode = S.mode;
-    const response = await fetch("/api/miniapp" + path + "?mode=" + S.mode, {
-      headers: authHeaders(),
-      credentials: "same-origin",
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw Object.assign(
-        new Error(data.error || "Не вдалося відкрити зображення."),
-        { status: response.status },
-      );
-    }
-    const blob = await response.blob();
+    const blob = await fetchBlob(path, "Не вдалося відкрити зображення.");
     if (epoch !== S.epoch || mode !== S.mode) return;
     const url = URL.createObjectURL(blob);
     const panel = sheet("Скріншот звернення", "");
@@ -368,26 +359,8 @@
     );
   }
   async function download(path, filename) {
-    const response = await fetch(
-      "/api/miniapp" +
-        path +
-        (path.includes("?") ? "&" : "?") +
-        "mode=" +
-        S.mode,
-      {
-        headers: authHeaders(),
-        credentials: "same-origin",
-        cache: "no-store",
-      },
-    );
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw Object.assign(
-        new Error(data.error || "Не вдалося завантажити файл."),
-        { status: response.status },
-      );
-    }
-    const url = URL.createObjectURL(await response.blob());
+    const blob = await fetchBlob(path, "Не вдалося завантажити файл.");
+    const url = URL.createObjectURL(blob);
     const link = el("a", { href: url, download: filename });
     document.body.append(link);
     link.click();
@@ -1345,23 +1318,37 @@
       ),
     );
   }
-  async function loadSchedule(value) {
+  function fetchDay(date) {
+    return api("/schedule?date=" + encodeURIComponent(date));
+  }
+
+  function fetchWeek(date) {
+    const monday = new Date(date + "T12:00:00Z");
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    return Promise.all(
+      Array.from({ length: 7 }, (_, index) => {
+        const day = new Date(monday);
+        day.setUTCDate(day.getUTCDate() + index);
+        return fetchDay(day.toISOString().slice(0, 10));
+      }),
+    );
+  }
+
+  async function loadScheduleView(view, value) {
     if (S.busy) return;
     const epoch = ++S.epoch;
-    S.scheduleView = "day";
+    S.scheduleView = view;
     S.scheduleDate = value || S.scheduleDate || S.data.today;
     S.scheduleLoading = true;
     S.scheduleError = null;
     S.loading = true;
     render();
     try {
-      const data = await api(
-        "/schedule?date=" + encodeURIComponent(S.scheduleDate),
-      );
-      if (epoch === S.epoch) {
-        S.schedule = data;
-        S.fatal = null;
-      }
+      const data = await (view === "week" ? fetchWeek(S.scheduleDate) : fetchDay(S.scheduleDate));
+      if (epoch !== S.epoch) return;
+      if (view === "week") S.weekSchedule = data;
+      else S.schedule = data;
+      S.fatal = null;
     } catch (error) {
       if (epoch === S.epoch) {
         if (error.status === 401 || error.status === 403)
@@ -1376,49 +1363,19 @@
       }
     }
   }
+
+  function loadSchedule(value) {
+    return loadScheduleView("day", value);
+  }
+
+  function loadWeek(value) {
+    return loadScheduleView("week", value);
+  }
+
   function refreshSchedule() {
     return S.scheduleView === "week"
       ? loadWeek(S.scheduleDate)
       : loadSchedule();
-  }
-  async function loadWeek(value) {
-    if (S.busy) return;
-    const epoch = ++S.epoch;
-    const monday = new Date(
-      (value || S.scheduleDate || S.data.today) + "T12:00:00Z",
-    );
-    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-    S.scheduleView = "week";
-    S.scheduleDate = value || S.scheduleDate || S.data.today;
-    S.scheduleLoading = true;
-    S.loading = true;
-    S.scheduleError = null;
-    render();
-    try {
-      const days = await Promise.all(
-        Array.from({ length: 7 }, (_, index) => {
-          const date = new Date(monday);
-          date.setUTCDate(date.getUTCDate() + index);
-          return api("/schedule?date=" + date.toISOString().slice(0, 10));
-        }),
-      );
-      if (epoch === S.epoch) {
-        S.weekSchedule = days;
-        S.fatal = null;
-      }
-    } catch (error) {
-      if (epoch === S.epoch) {
-        if (error.status === 401 || error.status === 403)
-          S.fatal = error.message;
-        else S.scheduleError = error.message;
-      }
-    } finally {
-      if (epoch === S.epoch) {
-        S.scheduleLoading = false;
-        S.loading = false;
-        render();
-      }
-    }
   }
   function lessonCard(slot, date) {
     if(design) return design.lessonCard(slot, date);
@@ -2231,4 +2188,3 @@
   }
   void startApp();
 })();
-

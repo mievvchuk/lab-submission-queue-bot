@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from queue_bot import config
 from queue_bot.services.replacements import exam_time, get_replacements
+from queue_bot.services.working_days import DAY_NAMES_UK
 from queue_bot.storage.database import transaction
 
 log = logging.getLogger(__name__)
@@ -45,15 +46,6 @@ DAY_KEYS = [
     "sunday",
 ]
 
-DAY_NAMES_UK = {
-    "monday": "Понеділок",
-    "tuesday": "Вівторок",
-    "wednesday": "Середа",
-    "thursday": "Четвер",
-    "friday": "П'ятниця",
-    "saturday": "Субота",
-    "sunday": "Неділя",
-}
 
 
 def load_schedule_data(path: str | None = None) -> dict:

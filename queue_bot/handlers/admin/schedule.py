@@ -340,14 +340,12 @@ async def admin_goto_working_saturday(callback: CallbackQuery, conn):
 
 
 async def admin_back_working_saturday(callback: CallbackQuery, conn):
-    date_str = callback.data.split(":", 1)[1]
-    sat_date = date.fromisoformat(date_str)
-    await callback.answer()
-    await render_working_saturday_panel(callback, conn, sat_date)
+    await admin_goto_working_saturday(callback, conn)
 
 
 
-async def admin_broadcast_working_saturday_prompt(callback: CallbackQuery, conn):
+async def _saturday_announcement(callback, conn):
+    """Re-read the date and recipients for both preview and confirmed delivery."""
     date_str = callback.data.split(":", 1)[1]
     from queue_bot.services.working_days import get_working_saturday, DAY_NAMES_UK
     from queue_bot.services.updates import get_active_user_ids
@@ -383,6 +381,14 @@ async def admin_broadcast_working_saturday_prompt(callback: CallbackQuery, conn)
     )
 
     uids = get_active_user_ids(conn)
+    return date_str, sat_date, announcement_text, uids
+
+
+async def admin_broadcast_working_saturday_prompt(callback: CallbackQuery, conn):
+    announcement = await _saturday_announcement(callback, conn)
+    if announcement is None:
+        return
+    date_str, sat_date, announcement_text, uids = announcement
     kb = [
         [
             InlineKeyboardButton(text=f"✅ Надіслати всім ({len(uids)} студ.)", callback_data=f"ws_bc_send:{date_str}"),
@@ -403,41 +409,11 @@ async def admin_broadcast_working_saturday_prompt(callback: CallbackQuery, conn)
 
 
 async def admin_broadcast_working_saturday_send(callback: CallbackQuery, conn):
-    date_str = callback.data.split(":", 1)[1]
-    from queue_bot.services.working_days import get_working_saturday, DAY_NAMES_UK
-    from queue_bot.services.updates import get_active_user_ids, broadcast_message_to_users
-    from queue_bot.services import schedule
-    from queue_bot import config
-    sat_date = date.fromisoformat(date_str)
-    date_formatted = sat_date.strftime("%d.%m.%Y")
-    ws = get_working_saturday(conn, date_str)
-    if not ws:
-        await callback.answer("Субота не налаштована як робоча.", show_alert=True)
+    from queue_bot.services.updates import broadcast_message_to_users
+    announcement = await _saturday_announcement(callback, conn)
+    if announcement is None:
         return
-
-    from queue_bot.services.working_days import is_saturday_archived
-    if is_saturday_archived(date_str):
-        await callback.answer("Ця субота вже в архіві.", show_alert=True)
-        return
-
-    rep_day_uk = DAY_NAMES_UK.get(ws["replaces_day"], ws["replaces_day"].capitalize())
-    w_type = ws.get("week_type") or schedule.get_week_type(sat_date)
-    w_type_uk = "Знаменник" if w_type == "denominator" else "Чисельник"
-
-    sch_data = schedule.read_schedule(conn)
-    actual_lessons, reps = schedule.get_actual_schedule(conn, sch_data, sat_date, config.STUDENT_GROUP)
-    reps_note = f"\n⚠️ <i>Враховано замін: {len(reps)}</i>" if reps else ""
-
-    announcement_text = (
-        f"📢 <b>Увага! Оголошення щодо робочої суботи</b>\n\n"
-        f"🗓 <b>Субота, {date_formatted}</b> — навчальний день!\n"
-        f"• Навчання проходитиме за розкладом: <b>{rep_day_uk}</b> ({w_type_uk})\n"
-        f"• Кількість пар: <b>{len({l['number'] for l in actual_lessons})}</b>{reps_note}\n"
-        f"{format_saturday_pairs(actual_lessons)}\n"
-        "💡 <i>Актуальний розклад занять та заміни можна переглянути за допомогою кнопки «📅 Розклад» або команди /schedule.</i>"
-    )
-
-    uids = get_active_user_ids(conn)
+    date_str, sat_date, announcement_text, uids = announcement
     await callback.message.edit_text(f"⏳ Розсилаю оголошення для {len(uids)} користувачів...")
     success, errors = await broadcast_message_to_users(callback.bot, uids, announcement_text)
     admins.log_action(conn, callback.from_user.id, "broadcast_working_saturday", f"date={date_str} success={success} errors={errors}")

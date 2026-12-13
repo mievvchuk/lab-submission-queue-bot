@@ -47,8 +47,7 @@ async def admin_open_user_card(message: Message, state: FSMContext, conn):
 
 
 async def admin_back_to_users(message: Message, state: FSMContext, conn):
-    from .presentation import show_users_list
-    await show_users_list(message, state, conn)
+    await admin_paginate_users(message, state, conn)
 
 
 
