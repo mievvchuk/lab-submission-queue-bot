@@ -2,8 +2,8 @@
 from aiogram import BaseMiddleware
 from aiogram.fsm.state import State, StatesGroup
 
-from queue_bot.handlers.common import make_reply_keyboard, show
-from queue_bot.handlers.lab_picker import start_picker, process_picker, picker_content, picker_back
+from queue_bot.handlers.common import make_reply_keyboard
+from queue_bot.handlers.lab_picker import start_picker, selected_labs
 from queue_bot.services import queues, lab_catalog
 from queue_bot.services.errors import BotError
 from queue_bot.services.lab_estimates import validate_planned_minutes
@@ -115,17 +115,9 @@ async def receive_lab_count(message, state, conn, subjects):
 
 
 async def lab_selection_callback(callback, state, conn, subjects):
-    result = await process_picker(callback, state, LabCountFlow.entering.state, 'labpick')
-    if not result:
-        return
-    action, data = result
-    if action == 'back':
-        await picker_back(callback, state, conn, subjects)
-    elif action == 'ok':
-        await prepare_minutes(callback.message, state, conn, data['picker_selected'])
-    else:
-        text, markup = picker_content(queues.get_session(conn, data['session_id']), data, 'labpick', conn=conn)
-        await show(callback, text, markup)
+    numbers = await selected_labs(callback, state, conn, subjects, LabCountFlow.entering.state, 'labpick')
+    if numbers is not None:
+        await prepare_minutes(callback.message, state, conn, numbers)
 
 
 async def prompt_minutes(message, session, numbers, *, conn=None):

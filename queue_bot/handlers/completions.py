@@ -1,8 +1,8 @@
 """Confirm actual laboratory identities when a queue entry has selected works."""
 from aiogram.fsm.state import State, StatesGroup
 
-from queue_bot.handlers.common import notify_next_students, show
-from queue_bot.handlers.lab_picker import start_picker, process_picker, picker_content, picker_back
+from queue_bot.handlers.common import notify_next_students
+from queue_bot.handlers.lab_picker import start_picker, selected_labs
 from queue_bot.services import queues, lab_catalog
 from queue_bot.services.errors import BotError
 from queue_bot.services.restrictions import require_available
@@ -83,15 +83,7 @@ async def receive_passed_labs(message, state, conn, subjects):
 
 
 async def passed_selection_callback(callback, state, conn, subjects):
-    result = await process_picker(callback, state, CompletionFlow.count.state, 'labdone')
-    if not result:
-        return
-    action, data = result
-    if action == 'back':
-        await picker_back(callback, state, conn, subjects)
-    elif action == 'ok':
-        await finish_selection(callback.message, state, conn, subjects, data['picker_selected'],
+    numbers = await selected_labs(callback, state, conn, subjects, CompletionFlow.count.state, 'labdone')
+    if numbers is not None:
+        await finish_selection(callback.message, state, conn, subjects, numbers,
                                telegram_id=callback.from_user.id, bot=callback.bot)
-    else:
-        text, markup = picker_content(queues.get_session(conn, data['session_id']), data, 'labdone', conn=conn)
-        await show(callback, text, markup)

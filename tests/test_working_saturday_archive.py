@@ -56,6 +56,31 @@ async def test_stale_telegram_controls_cannot_change_archived_history(conn, monk
     assert 'архів' in callback.answer.await_args.args[0].lower()
 
 
+@pytest.mark.asyncio
+async def test_saturday_preview_does_not_send_and_confirmation_rechecks_archive(conn, monkeypatch):
+    from queue_bot.handlers.admin import schedule as handlers
+    from queue_bot.services import updates
+
+    day = '2026-10-31'
+    working_days.set_working_saturday(conn, day, 'monday', 'denominator')
+    now = datetime(2026, 10, 31, 10, tzinfo=working_days.ARCHIVE_TZ)
+    monkeypatch.setattr(working_days, 'now_in_kyiv', lambda: now)
+    send = AsyncMock(return_value=(1, 0))
+    monkeypatch.setattr(updates, 'broadcast_message_to_users', send)
+    monkeypatch.setattr(updates, 'get_active_user_ids', lambda conn: [1])
+    callback = SimpleNamespace(data=f'ws_bc:{day}', from_user=SimpleNamespace(id=100),
+                               answer=AsyncMock(), message=AsyncMock(), bot=AsyncMock())
+    await handlers.admin_broadcast_working_saturday_prompt(callback, conn)
+    send.assert_not_awaited()
+    keyboard = callback.message.edit_text.await_args.kwargs['reply_markup']
+    callback.data = keyboard.inline_keyboard[0][0].callback_data
+    assert callback.data == f'ws_bc_send:{day}'
+    now = now.replace(hour=14)
+    await handlers.admin_broadcast_working_saturday_send(callback, conn)
+    assert 'архів' in callback.answer.await_args.args[0].lower()
+    send.assert_not_awaited()
+
+
 def test_pairs_count_keeps_first_pairs_and_survives_day_change(conn):
     data = {'monday': [{'pair': n, 'subject': f'P{n}'} for n in (2, 3, 4, 5)]}
     working_days.set_working_saturday(conn, '2026-11-14', 'monday')

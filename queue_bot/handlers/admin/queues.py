@@ -239,25 +239,23 @@ async def back_to_queue_manager_from_any(message: Message, state: FSMContext, co
 
 
 
-async def student_move_up(message: Message, state: FSMContext, conn, subjects):
+async def _move_student(message, state, conn, subjects, move, note):
     from .presentation import open_admin_student_manager
     data = await state.get_data()
     entry_id = data.get("entry_id")
     if not entry_id:
         raise BotError("Студента не обрано.")
-    queues.move_up(conn, message.from_user.id, entry_id)
-    await open_admin_student_manager(message, conn, subjects, entry_id, note="⬆️ Переміщено вище.")
+    move(conn, message.from_user.id, entry_id)
+    await open_admin_student_manager(message, conn, subjects, entry_id, note=note)
+
+
+async def student_move_up(message: Message, state: FSMContext, conn, subjects):
+    await _move_student(message, state, conn, subjects, queues.move_up, "⬆️ Переміщено вище.")
 
 
 
 async def student_move_down(message: Message, state: FSMContext, conn, subjects):
-    from .presentation import open_admin_student_manager
-    data = await state.get_data()
-    entry_id = data.get("entry_id")
-    if not entry_id:
-        raise BotError("Студента не обрано.")
-    queues.move_down(conn, message.from_user.id, entry_id)
-    await open_admin_student_manager(message, conn, subjects, entry_id, note="⬇️ Переміщено нижче.")
+    await _move_student(message, state, conn, subjects, queues.move_down, "⬇️ Переміщено нижче.")
 
 
 
@@ -366,7 +364,7 @@ async def student_toggle_block(message: Message, state: FSMContext, conn, subjec
 
 
 
-async def student_mark_passed_by_admin(message: Message, state: FSMContext, conn, subjects):
+async def _resolve_entry(message, state, conn, subjects, action, note):
     from .presentation import open_admin_student_list
     data = await state.get_data()
     entry_id = data.get("entry_id")
@@ -375,25 +373,17 @@ async def student_mark_passed_by_admin(message: Message, state: FSMContext, conn
         raise BotError("Студента не обрано.")
     entry = queues.get_entry(conn, entry_id)
     pos = entry["position"] if entry else None
-    queues.mark_done(conn, message.from_user.id, entry_id)
+    action(conn, message.from_user.id, entry_id)
     if session_id:
         await notify_next_students(message.bot, conn, subjects, session_id, removed_position=pos)
     await state.set_state(AdminOrderState.picking_student)
-    await open_admin_student_list(message, conn, subjects, session_id, note="✅ <b>Здачу зараховано</b>")
+    await open_admin_student_list(message, conn, subjects, session_id, note=note)
+
+
+async def student_mark_passed_by_admin(message: Message, state: FSMContext, conn, subjects):
+    await _resolve_entry(message, state, conn, subjects, queues.mark_done, "✅ <b>Здачу зараховано</b>")
 
 
 
 async def student_remove_by_admin(message: Message, state: FSMContext, conn, subjects):
-    from .presentation import open_admin_student_list
-    data = await state.get_data()
-    entry_id = data.get("entry_id")
-    session_id = data.get("session_id")
-    if not entry_id:
-        raise BotError("Студента не обрано.")
-    entry = queues.get_entry(conn, entry_id)
-    pos = entry["position"] if entry else None
-    queues.remove_entry(conn, message.from_user.id, entry_id)
-    if session_id:
-        await notify_next_students(message.bot, conn, subjects, session_id, removed_position=pos)
-    await state.set_state(AdminOrderState.picking_student)
-    await open_admin_student_list(message, conn, subjects, session_id, note="❌ <b>Запис видалено</b>")
+    await _resolve_entry(message, state, conn, subjects, queues.remove_entry, "❌ <b>Запис видалено</b>")

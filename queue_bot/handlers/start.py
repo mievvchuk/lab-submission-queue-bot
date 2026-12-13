@@ -203,9 +203,7 @@ async def reply_help_topic(message: Message):
     await message.answer(text, reply_markup=HELP_MENU)
 
 
-@router.message(NameForm.browsing_help, F.text == "🔙 Назад")
-async def reply_help_back(message: Message, state: FSMContext, conn):
-    await return_from_support(message, state, conn)
+router.message(NameForm.browsing_help, F.text == "🔙 Назад")(return_from_support)
 
 
 @router.callback_query(F.data == "menu")
@@ -243,9 +241,7 @@ async def start_bug_report(message: Message, state: FSMContext, conn):
     )
 
 
-@router.message(NameForm.reporting_bug, F.text.in_({"🔙 Скасувати", "↩️ Скасувати", "🔙 Назад"}))
-async def cancel_bug_report(message: Message, state: FSMContext, conn):
-    await return_from_support(message, state, conn)
+router.message(NameForm.reporting_bug, F.text.in_({"🔙 Скасувати", "↩️ Скасувати", "🔙 Назад"}))(return_from_support)
 
 
 @router.message(NameForm.reporting_bug)

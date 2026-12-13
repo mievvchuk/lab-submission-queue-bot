@@ -2,8 +2,8 @@
 import html
 import secrets
 
-from queue_bot.handlers.common import make_keyboard, make_reply_keyboard
-from queue_bot.services import lab_catalog
+from queue_bot.handlers.common import make_keyboard, make_reply_keyboard, show
+from queue_bot.services import lab_catalog, queues
 
 
 async def start_picker(message, state, session, *, prefix, allowed, selected, conn=None):
@@ -78,6 +78,23 @@ async def process_picker(callback, state, expected_state, prefix):
         return None
     await state.update_data(picker_selected=sorted(selected))
     return 'render', await state.get_data()
+
+
+async def selected_labs(callback, state, conn, subjects, expected_state, prefix):
+    """Return confirmed numbers only. Navigation and redraws stay in the picker."""
+    result = await process_picker(callback, state, expected_state, prefix)
+    if not result:
+        return None
+    action, data = result
+    if action == 'back':
+        await picker_back(callback, state, conn, subjects)
+    elif action == 'ok':
+        return data['picker_selected']
+    else:
+        session = queues.get_session(conn, data['session_id'])
+        text, markup = picker_content(session, data, prefix, conn=conn)
+        await show(callback, text, markup)
+    return None
 
 
 async def picker_back(callback, state, conn, subjects):
