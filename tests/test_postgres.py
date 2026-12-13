@@ -326,8 +326,9 @@ def test_postgres_swap_deadline_restart_and_single_answer(pg_conn):
         swap_requests.respond(pg_conn, 2, old['token'], accept=True, now=later)
     swap_requests.respond(pg_conn, 2, fresh['token'], accept=True, now=later)
     assert queues.get_entry(pg_conn, a['id'])['position'] == 2
-    swap_requests.respond(pg_conn, 2, fresh['token'], accept=True, now=later + timedelta(hours=1))
-    assert queues.get_entry(pg_conn, a['id'])['position'] == 1
+    with pytest.raises(BotError):
+        swap_requests.respond(pg_conn, 2, fresh['token'], accept=True, now=later + timedelta(hours=1))
+    assert queues.get_entry(pg_conn, a['id'])['position'] == 2
     # Leaving must not be prevented by invitation foreign keys.
     queues.leave_queue(pg_conn, 1, sid)
 

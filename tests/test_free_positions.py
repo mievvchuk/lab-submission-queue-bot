@@ -56,3 +56,19 @@ def test_vacant_slot_never_inherits_attendance_or_laboratory_results(conn, make_
     state = attendance.view(conn,sid,2)
     assert state['own']['state'] == 'pending'
     assert queues._own_active_entry(conn,2,sid)['selected_labs'] == '[3]'
+
+
+@pytest.mark.asyncio
+async def test_no_append_or_admin_shift_beyond_limit(client, conn):
+    sid = queues.create_session(conn, 100, 1, 1)
+    queues.join_queue(conn, 1, sid, position=100)
+    url = f'/api/miniapp/queues/{sid}'
+    data = await (await client.get(url, headers=headers(2))).json()
+    assert data['append_position'] is None
+    with pytest.raises(BotError):
+        queues.join_queue(conn, 2, sid)
+    with pytest.raises(BotError):
+        queues.add_student_by_admin(conn, 100, sid, users.get_user(conn, 2)['id'], position=100)
+    queues.join_queue(conn, 2, sid, position=99)
+    assert len(queues.get_entries(conn, sid)) == 100
+    assert queues.get_user_position(conn, 1, sid) == 100

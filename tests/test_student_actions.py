@@ -11,15 +11,15 @@ from tests.test_services import ADMIN, entry_id, filled, names, positions, sessi
 def test_swap_pages_keep_matching_wishes_first_and_exclude_self(monkeypatch):
     from queue_bot.handlers import student
 
-    entries = [dict(user_id=i, telegram_id=i, position=i, full_name=f"Student {i}") for i in range(1, 12)]
+    entries = [dict(user_id=i, telegram_id=i, position=i, ready_to_swap=False, swap_wish=None, full_name=f"Student {i}") for i in range(1, 12)]
     entries[9]["swap_wish"] = "higher"
     entries[0]["swap_wish"] = "lower"
     monkeypatch.setattr(queues, "get_entries", lambda conn, session: entries)
-    candidates = student._swap_candidates(None, 1, 5)
+    _, candidates = student._swap_choices(None, 1, 5)
     keys = []
     for page in (1, 2):
-        markup, matches, wishes = student._swap_page(candidates, 5, page)
-        assert matches and wishes
+        markup, matches, wishes, actual, visible = student._swap_page(candidates, 5, page)
+        assert matches and wishes and actual == page and visible
         keys.extend(b.text.split(".")[0] for row in markup.keyboard for b in row if b.text.startswith("🔄 "))
     assert keys == [f"🔄 {i}" for i in (1, 10, 2, 3, 4, 6, 7, 8, 9, 11)]
 
@@ -418,7 +418,8 @@ async def test_swap_request_from_notification_callback(conn, filled):
     from aiogram.types import Message
     callback = MagicMock()
     callback.from_user.id = 1
-    callback.data = f"sw_req:{e1['id']}:{e2['id']}"
+    from queue_bot.services import swap_requests
+    callback.data = swap_requests.notification_button(e1, e2)
     callback.bot.send_message = AsyncMock()
     callback.message = MagicMock(spec=Message)
     callback.message.edit_text = AsyncMock()

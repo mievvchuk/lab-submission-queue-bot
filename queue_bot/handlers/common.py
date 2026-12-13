@@ -17,7 +17,7 @@ from aiogram.types import (
     WebAppInfo,
 )
 
-from queue_bot.services import admins, queues, schedule
+from queue_bot.services import admins, queues, schedule, swap_requests
 from queue_bot.services import lab_catalog
 from queue_bot.services.errors import BotError
 from queue_bot.services.lab_estimates import format_lab_details
@@ -283,6 +283,15 @@ def get_queues_reply_menu(
     )
 
 
+def coursework_sessions(sessions, subjects, subject_name):
+    cw_sessions = []
+    for s in sessions:
+        sub_name, _ = session_names(subjects, s)
+        if sub_name.lower() == subject_name.lower() or "курсов" in sub_name.lower():
+            cw_sessions.append(s)
+    return cw_sessions
+
+
 def get_coursework_queues_menu(
     sessions: list,
     subjects: list[dict],
@@ -291,12 +300,7 @@ def get_coursework_queues_menu(
     back_text: str = "🔙 До списку черг",
 ) -> ReplyKeyboardMarkup:
     """Нижня клавіатура зі списком викладачів конкретної курсової роботи."""
-    cw_sessions = []
-    for s in sessions:
-        sub_name, _ = session_names(subjects, s)
-        if sub_name.lower() == subject_name.lower() or "курсов" in sub_name.lower():
-            cw_sessions.append(s)
-
+    cw_sessions = coursework_sessions(sessions, subjects, subject_name)
     item_rows = [[f"📋 {queue_label(subjects, s)}"] for s in cw_sessions]
     page_items, current_page, total_pages = paginate(item_rows, page, per_page=8)
     return get_paginated_reply_keyboard(
@@ -425,20 +429,19 @@ def format_category_queues_overview(
 
     plans = schedule.read_queue_pair_plans(conn)
 
+    totals = queues.queue_totals(conn, sessions)
     if category == "coursework":
         lines.append("Список черг за керівниками:")
         for s in sessions:
             _, teacher = session_names(subjects, s)
-            entries = queues.get_entries(conn, s["id"])
-            count = len(entries)
+            count, _ = totals[s["id"]]
             status_suffix = " · архів" if s["status"] == "archived" else ""
             lines.append(f"• 👨‍🏫 <b>{html.escape(teacher)}</b> — у черзі: <b>{count}</b>{status_suffix}")
         lines.append("\nОберіть керівника на кнопках внизу 👇")
     else:
         for s in sessions:
             sub, teacher = session_names(subjects, s)
-            entries = queues.get_entries(conn, s["id"])
-            count = len(entries)
+            count, _ = totals[s["id"]]
             status_suffix = " · архів" if s["status"] == "archived" else ""
             lines.append(f"• <b>{html.escape(sub)}</b>\n  👨‍🏫 {html.escape(teacher)} — у черзі: <b>{count}</b>{status_suffix}")
             if summary := format_queue_pair_plan(s, sub, plans):
@@ -455,17 +458,16 @@ def format_my_queues_overview(conn, sessions: list, subjects: list[dict], telegr
 
     lines = ["👥 <b>Ваші черги</b>\n"]
     plans = schedule.read_queue_pair_plans(conn)
+    totals = queues.queue_totals(conn, sessions, telegram_id)
     for s in sessions:
         sub, teacher = session_names(subjects, s)
-        my_pos = queues.get_user_position(conn, telegram_id, s["id"])
-        entries = queues.get_entries(conn, s["id"])
-        total = len(entries)
+        total, my_pos = totals[s["id"]]
         status_suffix = " · архів" if s["status"] == "archived" else ""
         q_type = s["queue_type"] if "queue_type" in s.keys() else "lesson"
         type_badge = " [Консультація]" if q_type == "consultation" else ""
         lines.append(
             f"• <b>{html.escape(sub)}</b>{type_badge}\n"
-            f"  👨‍🏫 {html.escape(teacher)} — 📍 Ваше місце: <b>{my_pos}</b> з {total}{status_suffix}"
+            f"  👨‍🏫 {html.escape(teacher)} — 📍 Ваше місце: <b>{my_pos}</b> · учасників: {total}{status_suffix}"
         )
         if summary := format_queue_pair_plan(s, sub, plans):
             lines.append(f"  {summary}")
@@ -917,8 +919,7 @@ async def notify_swap_wishes(
         return []
 
     my_pos = my_entry["position"]
-    my_user = conn.execute("SELECT * FROM users WHERE id = ?", (my_entry["user_id"],)).fetchone()
-    my_name = my_user["full_name"] if my_user else "Студент"
+    my_name = my_entry["full_name"] or "Студент"
     subject, teacher = session_names(subjects, session)
     now = time.time()
 
@@ -950,7 +951,7 @@ async def notify_swap_wishes(
                     f"Якщо вам потрібен додатковий час для підготовки — ви можете запропонувати йому помінятися місцями:"
                 )
                 kb = make_keyboard([
-                    [("🔁 Запропонувати обмін місцями", f"sw_req:{pred_entry['id']}:{my_entry['id']}")]
+                    [("🔁 Запропонувати обмін місцями", swap_requests.notification_button(pred_entry, my_entry))]
                 ])
                 with suppress(Exception):
                     await bot.send_message(pred_entry["telegram_id"], text, reply_markup=kb)
@@ -974,7 +975,7 @@ async def notify_swap_wishes(
                         f"Бажаєте помінятися з ним місцями?"
                     )
                     kb = make_keyboard([
-                        [("🔁 Запропонувати обмін місцями", f"sw_req:{e['id']}:{my_entry['id']}")]
+                        [("🔁 Запропонувати обмін місцями", swap_requests.notification_button(e, my_entry))]
                     ])
                     with suppress(Exception):
                         await bot.send_message(e["telegram_id"], text, reply_markup=kb)
@@ -997,7 +998,7 @@ async def notify_swap_wishes(
                         f"Бажаєте запропонувати йому помінятися місцями?"
                     )
                     kb = make_keyboard([
-                        [("🔁 Запропонувати обмін місцями", f"sw_req:{e['id']}:{my_entry['id']}")]
+                        [("🔁 Запропонувати обмін місцями", swap_requests.notification_button(e, my_entry))]
                     ])
                     with suppress(Exception):
                         await bot.send_message(e["telegram_id"], text, reply_markup=kb)

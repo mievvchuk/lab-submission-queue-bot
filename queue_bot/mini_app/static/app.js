@@ -1025,6 +1025,8 @@
                     ...reference(own),
                     target_entry_id: row.id,
                     target_revision: row.entry_revision,
+                    target_position: row.position,
+                    sender_position: own.position,
                   }),
               )
           : null;
@@ -1323,15 +1325,7 @@
   }
 
   function fetchWeek(date) {
-    const monday = new Date(date + "T12:00:00Z");
-    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-    return Promise.all(
-      Array.from({ length: 7 }, (_, index) => {
-        const day = new Date(monday);
-        day.setUTCDate(day.getUTCDate() + index);
-        return fetchDay(day.toISOString().slice(0, 10));
-      }),
-    );
+    return api("/schedule?view=week&date=" + encodeURIComponent(date));
   }
 
   async function loadScheduleView(view, value) {
@@ -1596,9 +1590,7 @@
           el(
             "p",
             { class: "muted" },
-            inv.status === "accepted"
-              ? "Погоджений обмін. Можна повторити."
-              : "Пропонує обмін місцями. Відповідь до " +
+            "Пропонує обмін місцями. Відповідь до " +
                   new Date(inv.expires_at).toLocaleTimeString("uk-UA", {
                     hour: "2-digit",
                     minute: "2-digit",
@@ -1609,7 +1601,7 @@
             "div",
             { class: "button-row" },
             btn(
-              inv.status === "accepted" ? "Повторити обмін" : "Погодитися",
+              "Погодитися",
               () => mutate("/swaps/" + inv.token, { accept: true }),
               "button primary",
             ),

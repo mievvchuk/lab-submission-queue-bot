@@ -3,7 +3,7 @@ import html
 import logging
 import json
 from contextlib import suppress
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from aiohttp import web
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -11,7 +11,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from queue_bot import config
 from queue_bot.mini_app.auth import authenticate, AuthenticationError
 from queue_bot.mini_app.browser_auth import browser_identity
-from queue_bot.mini_app.payloads import names, queue_view, swap_views
+from queue_bot.mini_app.payloads import names, queue_cards, queue_view, swap_views
 from queue_bot.services import admins, lab_catalog, maintenance, queues, restrictions, schedule, swap_requests, users, working_days
 from queue_bot.services.errors import BotError, PermissionDenied
 
@@ -190,7 +190,7 @@ async def bootstrap(request):
         today_slots = None
     pair_plans = schedule.read_queue_pair_plans(ctx['conn']) if sessions else {}
     return web.json_response({'me': {'name': request[REQ_USER]['full_name'], 'is_registered': True, 'is_admin': admins.is_admin(ctx['conn'], uid), 'is_owner': admins.is_owner(ctx['conn'], uid)},
-        'queues': [queue_view(ctx['conn'], ctx['subjects'], row, uid, pair_plans=pair_plans) for row in sessions],
+        'queues': queue_cards(ctx['conn'], ctx['subjects'], sessions, uid, pair_plans),
         'swaps': swap_views(ctx['conn'], uid), 'outgoing_swaps': swap_views(ctx['conn'], uid, outgoing=True), 'today': today.isoformat(),
         'next_lesson': next_lesson, 'today_slots': today_slots})
 
@@ -293,7 +293,11 @@ async def student_action(request):
         if target_entry is None:
             raise BotError('Запис адресата вже змінився. Оновіть чергу.')
         queues._check_revision(target_entry, target_id, integer(data.get('target_revision'), minimum=0))
-        invitation = swap_requests.create(conn, uid, entry['id'], target_id)
+        if (integer(data.get('target_position')) != target_entry['position']
+                or integer(data.get('sender_position')) != entry['position']):
+            raise BotError('Позиції змінилися. Оновіть чергу.')
+        invitation = swap_requests.create(conn, uid, entry['id'], target_id,
+                                          expected=swap_requests.snapshot(entry, target_entry))
         target = users.get_user_by_id(conn, invitation['target_user_id'])
         subject, _ = names(ctx['subjects'], session)
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
@@ -328,21 +332,31 @@ async def timetable(request):
     except ValueError:
         raise BotError('Оберіть правильну дату.')
     conn = request[REQ_CONTEXT]['conn']
-    lessons, replacements = schedule.get_actual_schedule(conn, schedule.read_schedule(conn), dt, config.STUDENT_GROUP)
-    working_day = working_days.get_working_saturday(request[REQ_CONTEXT]['conn'], dt.isoformat())
+    data = schedule.read_schedule(conn)
+    if request.query.get('view') == 'week':
+        monday = dt - timedelta(days=dt.weekday())
+        if (date.max - monday).days < 6:
+            raise BotError('Оберіть правильну дату.')
+        return web.json_response([_timetable_day(conn, data, monday + timedelta(days=n)) for n in range(7)])
+    return web.json_response(_timetable_day(conn, data, dt))
+
+
+def _timetable_day(conn, data, dt):
+    lessons, replacements = schedule.get_actual_schedule(conn, data, dt, config.STUDENT_GROUP)
+    working_day = working_days.get_working_saturday(conn, dt.isoformat())
     from queue_bot.services.channel_import import confirmed_results, format_no_replacements
-    confirmed = confirmed_results(request[REQ_CONTEXT]['conn'], dt.isoformat())
+    confirmed = confirmed_results(conn, dt.isoformat())
     replacement_status = (format_no_replacements(dt.isoformat())
                           if confirmed and not replacements and not confirmed[0]['replacements'] else None)
     # Expose timetable fields only, not DB metadata (PG created_at is a datetime).
     public_replacements = [{key: item.get(key) for key in
         ('date', 'lesson_number', 'old_subject', 'new_subject', 'teacher', 'room', 'exam_time')}
         for item in replacements]
-    return web.json_response({'date': dt.isoformat(), 'day': schedule.DAY_NAMES_UK[schedule.DAY_KEYS[dt.weekday()]],
+    return {'date': dt.isoformat(), 'day': schedule.DAY_NAMES_UK[schedule.DAY_KEYS[dt.weekday()]],
         'week_type': (working_day.get('week_type') if working_day else None) or schedule.get_week_type(dt),
         'source_day': schedule.DAY_NAMES_UK[working_day['replaces_day']] if working_day else None,
         'working_day_archived': bool(working_day and working_days.is_saturday_archived(dt.isoformat())),
-        'replacement_status': replacement_status, 'lessons': lessons, 'slots': schedule.get_day_slots(lessons), 'replacements': public_replacements})
+        'replacement_status': replacement_status, 'lessons': lessons, 'slots': schedule.get_day_slots(lessons), 'replacements': public_replacements}
 
 
 async def admin_queue(request):

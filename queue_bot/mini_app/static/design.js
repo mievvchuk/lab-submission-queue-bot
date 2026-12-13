@@ -239,6 +239,7 @@ window.createPI231Design = function (H) {
       const updated=await api('/queues/'+q.id);
       const hadLabs=q.labs.length>0;
       q=updated;
+      if(append && q.append_position == null) append=false;
       if(position!=null && (q.entries?.some(s=>s.position===position&&!s.vacant)
           ||q.join_slots?.some(s=>s.number===position&&s.state!=='free'))){
         position=null;
@@ -340,7 +341,9 @@ window.createPI231Design = function (H) {
             el('span', {}, 'Місця ' + first + '–' + last,
               position !== null && (position < first || position > last) ? ' · обрано №' + position : null),
             pageButton(1, 'Наступні місця', 'chevron-right', last === positionLimit)),
-          button('Додатися в кінець · місце №'+q.append_position,()=>{append=true;position=null;message='';draw();},append?'primary':'secondary','arrow-right-circle'),
+          q.append_position == null
+            ? small(q.count >= positionLimit ? 'Усі місця зайняті.' : 'Оберіть вільний номер зі списку.')
+            : button('Додатися в кінець · місце №'+q.append_position,()=>{append=true;position=null;message='';draw();},append?'primary':'secondary','arrow-right-circle'),
         );
       }
       const selectedPosition=append?q.append_position:position;
@@ -461,7 +464,9 @@ window.createPI231Design = function (H) {
       ],()=>openVideoGuide(guide),'card video-guide-card'))));
   }
   function openVideoGuide(guide){
-    const panel=sheet(guide.title,'Навчальний приклад на тестових даних. Увімкни звук, щоб почути пояснення українською. За потреби обери повільніший темп під відео.');panel.classList.add('video-guide-dialog');
+    const panel=sheet(guide.title,guide.id==='swap'
+      ? 'У відео застаріла порада про повторний обмін. Кожен запит діє один раз. Щоб обмінятися знову, створи новий запит у деталях черги.'
+      : 'Навчальний приклад на тестових даних. Увімкни звук, щоб почути пояснення українською. За потреби обери повільніший темп під відео.');panel.classList.add('video-guide-dialog');
     const error=el('p',{class:'notice',hidden:true,role:'alert'},'Не вдалося завантажити відео. Спробуй відкрити його окремо або прочитай кроки нижче.');
     const video=el('video',{class:'guide-video',controls:true,playsInline:true,preload:'metadata',poster:guide.poster,onerror:()=>{error.hidden=false;}},el('source',{src:guide.src,type:'video/mp4'}),el('track',{src:guide.captions,kind:'captions',srclang:'uk',label:'Українські підписи'}));
     const speed=el('select',{'aria-label':'Швидкість відео',onchange:event=>{const rate=Number(event.target.value);if([0.75,1,1.25].includes(rate))video.playbackRate=rate;}},el('option',{value:'0.75'},'0,75× · повільніше'),el('option',{value:'1',selected:true},'1× · звичайно'),el('option',{value:'1.25'},'1,25× · швидше'));
@@ -474,12 +479,12 @@ window.createPI231Design = function (H) {
       const rows=outgoing?(S.data.outgoing_swaps||[]):S.data.swaps;
       list.replaceChildren(...(rows.length?rows.map(inv=>{
         const subject=S.data.queues.find(q=>q.id===inv.session_id)?.subject||'Черга';
-        const timer=badge(inv.status==='accepted'?'Обмін погоджено':'10 хв','warning');
+        const timer=badge('10 хв','warning');
         if(inv.status==='pending')timer.dataset.expires=inv.expires_at;
         const actions=el('div',{class:'action-row'});
-        if(!outgoing)actions.append(button(inv.status==='accepted'?'Повторити обмін':'Прийняти',()=>H.mutate('/swaps/'+inv.token,{accept:true}),'primary','check-lg'));
+        if(!outgoing)actions.append(button('Прийняти',()=>H.mutate('/swaps/'+inv.token,{accept:true}),'primary','check-lg'));
         if(!outgoing&&inv.status==='pending')actions.append(button('Відхилити',()=>H.mutate('/swaps/'+inv.token,{accept:false}),'secondary','x-lg'));
-        if(outgoing)actions.append(el('p',{class:'muted'},inv.status==='accepted'?'Обмін погоджено.':'Очікуємо відповідь іншого студента.'));
+        if(outgoing)actions.append(el('p',{class:'muted'},'Очікуємо відповідь іншого студента.'));
         return card('swap-card',el('div',{class:'swap-top'},timer,el('span',{class:'muted'},subject)),el('div',{class:'swap-people'},el('div',{},el('span',{class:'mini-avatar'},initials(inv.sender_name)),el('small',{},outgoing?'Ти':inv.sender_name),el('strong',{},inv.sender_position?'№'+inv.sender_position:'—')),glyph('arrow-left-right'),el('div',{},el('span',{class:'mini-avatar accent'},initials(inv.target_name)),el('small',{},outgoing?inv.target_name:'Ти'),el('strong',{},inv.target_position?'№'+inv.target_position:'—'))),actions);
       }):[card('empty-state',glyph('arrow-left-right'),el('h3',{},'Запитів поки немає'),el('p',{},'Запропонуй обмін у деталях черги.'))]));tick();
     };

@@ -96,7 +96,7 @@ function stamp(n){return new Date(Math.round(n*1000)).toISOString().slice(11,23)
    await scene(1,'Відкрий «Ще» → «Обміни».',async()=>{await tap(app.getByRole('button',{name:'Усі розділи',exact:true}));await tap(app.locator('.sidebar [data-page="swaps"]'));});
    await scene(2,'Перевір предмет, учасників і позиції. Таймер показує залишок часу.');
    await scene(3,'Щоб погодитися, натисни «Прийняти».',()=>tap(app.getByRole('button',{name:'Прийняти',exact:true})));
-   await scene(4,'Позиції оновлено. Погоджений обмін можна застосувати повторно.');
+   await scene(4,'Позиції оновлено. Для наступного обміну потрібен новий запит.');
    await scene(5,'Новий запит можна створити, натиснувши іншого учасника в деталях черги.');
   }else if(guide.id==='appearance'){
    await scene(0,'Налаштуй мініапку під себе. Вибір зберігається автоматично.');

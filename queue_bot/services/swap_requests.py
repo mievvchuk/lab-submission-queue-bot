@@ -1,6 +1,7 @@
-"""Ten-minute unanswered invitations; accepted exchanges remain repeatable."""
+"""One decision per invitation. A new exchange requires fresh consent."""
 from datetime import datetime, timedelta, timezone
 from secrets import token_hex
+from hashlib import blake2s
 
 from queue_bot.services import queues
 from queue_bot.services.errors import BotError
@@ -22,7 +23,18 @@ def _expire(conn, now):
     conn.execute("UPDATE swap_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?", (now.isoformat(),))
 
 
-def create(conn, actor_id, sender_id, target_id, *, now=None):
+def snapshot(sender, target):
+    """Bind a button to the two occupants, revisions and positions displayed."""
+    fields = (str(row[key]) for row in (sender, target)
+              for key in ('id', 'user_id', 'entry_revision', 'position'))
+    return blake2s(':'.join(fields).encode(), digest_size=8).hexdigest()
+
+
+def notification_button(sender, target):
+    return f"sw_req:{sender['id']}:{target['id']}:{snapshot(sender, target)}"
+
+
+def create(conn, actor_id, sender_id, target_id, *, now=None, expected=None):
     now = now or utc_now()
     require_available(conn, actor_id)
     with transaction(conn):
@@ -39,6 +51,8 @@ def create(conn, actor_id, sender_id, target_id, *, now=None):
             raise BotError('Ця кнопка призначена для іншого студента.')
         if sender['session_id'] != target['session_id'] or sender_id == target_id:
             raise BotError('Оберіть іншого студента в цій самій черзі.')
+        if expected is not None and expected != snapshot(sender, target):
+            raise BotError('Склад або порядок черги змінився. Оберіть студента повторно.')
         _expire(conn, now)
         left, right = sorted((sender['user_id'], target['user_id']))
         existing = conn.execute("SELECT id FROM swap_requests WHERE session_id = ? AND pair_left = ? AND pair_right = ? AND status = 'pending'", (sender['session_id'], left, right)).fetchone()
@@ -80,7 +94,7 @@ def respond(conn, actor_id, token, *, accept, now=None):
         _expire(conn, now)
         if request['status'] == 'expired' or (request['status'] == 'pending' and request['expires_at'] <= now.isoformat()):
             error = 'Час на відповідь (10 хв) минув. Запит закрито; можна надіслати новий.'
-        elif request['status'] != 'pending' and not (accept and request['status'] == 'accepted'):
+        elif request['status'] != 'pending':
             error = 'Цей запит уже закрито. Для нового обміну надішліть новий запит.'
         else:
             try:
@@ -89,9 +103,7 @@ def respond(conn, actor_id, token, *, accept, now=None):
                                  (request['sender_entry_id'], request['target_entry_id'])).fetchall()
                 for role in ('sender', 'target'):
                     entry = queues._require_active_entry(conn, request[f'{role}_entry_id'])
-                    fields = [('user_id', 'user_id'), ('entry_revision', 'revision')]
-                    if request['status'] == 'pending':
-                        fields.append(('position', 'position'))
+                    fields = [('user_id', 'user_id'), ('entry_revision', 'revision'), ('position', 'position')]
                     if any(entry[key] != request[f'{role}_{field}'] for key, field in fields):
                         raise BotError('Чергу змінено. Надішліть новий запит на обмін.')
                 result = queues._swap_entries_in_transaction(conn, request['sender_entry_id'], request['target_entry_id']) if accept else None

@@ -14,6 +14,7 @@ from queue_bot import config
 from queue_bot.services import subjects as subjects_module
 from queue_bot.handlers.common import (
     categorize_sessions,
+    coursework_sessions,
     find_session_by_label,
     format_category_queues_overview,
     format_my_queues_overview,
@@ -184,9 +185,10 @@ async def show_queue_search(message, state, conn, subjects, query='', page=1, *,
     await state.update_data(queue_search=True, query=query, page=page, queue_scope=scope, ui_mode='student')
     page_sessions = sessions[(page-1)*5:page*5]
     rows = []
+    totals = queues.queue_totals(conn, page_sessions, uid) if scope == 'mine' else {}
     for item in page_sessions:
         label = queue_button_label(subjects, item)
-        if scope == 'mine' and (position := queues.get_user_position(conn, uid, item['id'])):
+        if scope == 'mine' and (position := totals[item['id']][1]):
             label += f' · №{position}'
         rows.append([InlineKeyboardButton(text=label, callback_data=f'findq:{item["id"]}')])
     nav = []
@@ -378,7 +380,8 @@ async def _personal_queue_page(message, state, conn, subjects, *, refresh):
         return
     if not refresh:
         page += -1 if message.text == "⬅️" else 1
-        await state.update_data(page=page)
+    _, page, _ = paginate(sessions, page)
+    await state.update_data(page=page)
     text = format_my_queues_overview(conn, sessions, subjects, message.from_user.id)
     await message.answer(
         text,
@@ -395,8 +398,9 @@ async def _coursework_page(message, state, conn, subjects, *, refresh):
         text = f"Список черг для «{html.escape(cw_name)}» оновлено 👇"
     else:
         page += -1 if message.text == "⬅️" else 1
-        await state.update_data(page=page)
         text = f"Черги для «{html.escape(cw_name)}». Оберіть викладача 👇"
+    _, page, _ = paginate(coursework_sessions(sessions, subjects, cw_name), page)
+    await state.update_data(page=page)
     await message.answer(text, reply_markup=get_coursework_queues_menu(sessions, subjects, cw_name, page=page))
 
 
@@ -453,10 +457,10 @@ async def open_coursework_group(message: Message, state: FSMContext, conn, subje
         return
 
     cw_lines = [f"📚 <b>{html.escape(cw_name)}</b>\n", "Список черг за керівниками:"]
+    totals = queues.queue_totals(conn, cw_sessions)
     for s in cw_sessions:
         _, teacher = session_names(subjects, s)
-        entries = queues.get_entries(conn, s["id"])
-        count = len(entries)
+        count, _ = totals[s["id"]]
         status_suffix = " · архів" if s["status"] == "archived" else ""
         cw_lines.append(f"• 👨‍🏫 <b>{html.escape(teacher)}</b> — у черзі: <b>{count}</b>{status_suffix}")
     cw_lines.append("\nОберіть керівника на кнопках внизу 👇")
@@ -799,12 +803,20 @@ router.message(F.text == TIME_BUTTON, not_admin_state_filter)(ask_planned_minute
 
 # ---------- Обмін місцями між студентами ----------
 
-def _swap_candidates(conn, session_id, telegram_id):
+def _swap_choices(conn, session_id, telegram_id):
     entries = queues.get_entries(conn, session_id)
-    return [
-        e for e in entries
-        if e["user_id"] and e["telegram_id"] and e["telegram_id"] > 0 and e["telegram_id"] != telegram_id
-    ]
+    own = next((e for e in entries if e["telegram_id"] == telegram_id), None)
+    if not own:
+        raise BotError("Ви не записані в цю чергу.")
+    candidates = [dict(e) for e in entries
+                  if e["user_id"] and (e["telegram_id"] or 0) > 0 and e["telegram_id"] != telegram_id]
+    return own, candidates
+
+
+def _swap_label(entry):
+    badge = {"higher": " ⬆️ [хоче вище]", "lower": " ⬇️ [хоче нижче]"}.get(
+        entry["swap_wish"], " 🟢 [готовий]" if entry["ready_to_swap"] else "")
+    return f"🔄 {entry['position']}. {entry['full_name']}{badge}"
 
 
 def _swap_page(candidates, my_pos, page):
@@ -821,44 +833,34 @@ def _swap_page(candidates, my_pos, page):
 
     candidates.sort(key=candidate_sort_key)
     page_candidates, cur_page, total_pages = paginate(candidates, page, per_page=8)
-    rows = []
-    for e in page_candidates:
-        wish = e.get("swap_wish")
-        if wish == "higher":
-            badge = " ⬆️ [хоче вище]"
-        elif wish == "lower":
-            badge = " ⬇️ [хоче нижче]"
-        elif bool(e.get("ready_to_swap")):
-            badge = " 🟢 [готовий]"
-        else:
-            badge = ""
-        rows.append([f"🔄 {e['position']}. {e['full_name']}{badge}"])
+    rows = [[_swap_label(entry)] for entry in page_candidates]
     markup = get_paginated_reply_keyboard(rows, cur_page, total_pages, back_text="🔙 Назад до черги")
     has_matches = any(candidate_sort_key(e)[0] == 0 for e in candidates)
     has_wishes = any(e.get("swap_wish") for e in candidates)
-    return markup, has_matches, has_wishes
+    return markup, has_matches, has_wishes, cur_page, page_candidates
 
 
-@router.message(F.text.in_({"🔁 Обмінятися місцями", "🔄 Помінятися місцем"}), not_admin_state_filter)
-async def start_swap_flow(message: Message, state: FSMContext, conn, subjects):
-    session_id = await ensure_session_id(message, state)
-    if not session_id:
-        return
-    my_pos = queues.get_user_position(conn, message.from_user.id, session_id)
-    if my_pos is None:
-        raise BotError("Ви не записані в цю чергу.")
-    candidates = _swap_candidates(conn, session_id, message.from_user.id)
+async def _show_swap_page(message, state, conn, subjects, session_id, page, *, initial):
+    try:
+        own, candidates = _swap_choices(conn, session_id, message.from_user.id)
+    except BotError:
+        await state.clear()
+        raise
     if not candidates:
-        await open_queue_screen(
-            message, conn, subjects, session_id,
-            note="У цій черзі немає інших студентів, з якими можна помінятися.",
-        )
+        await state.clear()
+        await state.update_data(session_id=session_id)
+        await open_queue_screen(message, conn, subjects, session_id,
+                                note="У цій черзі немає інших студентів, з якими можна помінятися.")
+        return
+    markup, has_matches, has_wishes, page, visible = _swap_page(candidates, own["position"], page)
+    choices = {_swap_label(e): [e["id"], swap_requests.snapshot(own, e)] for e in visible}
+    await state.set_state(StudentFlow.choosing_swap_target)
+    await state.update_data(session_id=session_id, swap_page=page, swap_choices=choices)
+    if not initial:
+        await message.answer("Оберіть студента для обміну місцями 👇", reply_markup=markup)
         return
 
-    await state.set_state(StudentFlow.choosing_swap_target)
-    await state.update_data(session_id=session_id, swap_page=1)
 
-    markup, has_matches, has_wishes = _swap_page(candidates, my_pos, 1)
     if has_matches:
         info_note = "\n\n🟢 <i>Студенти, чиї бажання («хочу вище/нижче») співпадають з вашим обміном, виділені першими!</i>"
     elif has_wishes:
@@ -868,18 +870,21 @@ async def start_swap_flow(message: Message, state: FSMContext, conn, subjects):
     await message.answer(f"🔁 <b>Обмін місцями</b>\n\nОберіть студента на кнопках внизу 👇{info_note}", reply_markup=markup)
 
 
+@router.message(F.text.in_({"🔁 Обмінятися місцями", "🔄 Помінятися місцем"}), not_admin_state_filter)
+async def start_swap_flow(message: Message, state: FSMContext, conn, subjects):
+    session_id = await ensure_session_id(message, state)
+    if not session_id:
+        return
+    await _show_swap_page(message, state, conn, subjects, session_id, 1, initial=True)
+
+
 @router.message(StudentFlow.choosing_swap_target, F.text.in_({"⬅️", "➡️"}))
-async def paginate_swap_targets(message: Message, state: FSMContext, conn):
+async def paginate_swap_targets(message: Message, state: FSMContext, conn, subjects):
     data = await state.get_data()
     session_id = data.get("session_id")
     page = data.get("swap_page", 1)
     page = (page - 1) if message.text == "⬅️" else (page + 1)
-    await state.update_data(swap_page=page)
-
-    my_pos = queues.get_user_position(conn, message.from_user.id, session_id) or 0
-    candidates = _swap_candidates(conn, session_id, message.from_user.id)
-    markup, _, _ = _swap_page(candidates, my_pos, page)
-    await message.answer("Оберіть студента для обміну місцями 👇", reply_markup=markup)
+    await _show_swap_page(message, state, conn, subjects, session_id, page, initial=False)
 
 
 @router.message(StudentFlow.choosing_swap_target, F.text)
@@ -892,40 +897,17 @@ async def swap_target_chosen(message: Message, state: FSMContext, conn, subjects
             await state.update_data(session_id=session_id)
             await open_queue_screen(message, conn, subjects, session_id)
         return
-    entries = queues.get_entries(conn, session_id)
-    cleaned = (
-        message.text.replace("🔄", "")
-        .replace("⬆️", "")
-        .replace("⬇️", "")
-        .replace("🟢", "")
-        .replace("[хоче вище]", "")
-        .replace("[хоче нижче]", "")
-        .replace("[готовий]", "")
-        .strip()
-    )
-    match = re.match(r"^(\d+)[\.\)\-\s]+(.+)$", cleaned)
-    target = None
-    if match:
-        pos = int(match.group(1))
-        for e in entries:
-            if e["position"] == pos:
-                target = e
-                break
-    if not target:
-        for e in entries:
-            if e["full_name"] and e["full_name"] in cleaned:
-                target = e
-                break
-    if not target or not target["telegram_id"] or target["telegram_id"] <= 0:
-        await message.answer("Не вдалося знайти цього студента. Оберіть зі списку на кнопках:")
+    choice = data.get("swap_choices", {}).get(message.text)
+    own, candidates = _swap_choices(conn, session_id, message.from_user.id)
+    target = next((e for e in candidates if choice and e["id"] == choice[0]), None)
+    if not target or swap_requests.snapshot(own, target) != choice[1]:
+        await message.answer("Список змінився. Оберіть студента з актуальних кнопок.")
+        await _show_swap_page(message, state, conn, subjects, session_id, data.get("swap_page", 1), initial=False)
         return
-
-    my_pos = queues.get_user_position(conn, message.from_user.id, session_id)
-    target_user = conn.execute("SELECT full_name FROM users WHERE id = ?", (target["user_id"],)).fetchone()
-    target_name = target_user["full_name"] if target_user else "Студент"
-
+    my_pos = own["position"]
+    target_name = target["full_name"]
     await state.set_state(StudentFlow.confirm_swap)
-    await state.update_data(session_id=session_id, target_entry_id=target["id"])
+    await state.update_data(session_id=session_id, target_entry_id=target["id"], swap_snapshot=choice[1])
     target_wish = target.get("swap_wish")
     if target_wish == "lower":
         ready_info = "\n🟢 <i>Студент зазначив, що хоче опуститися нижче в черзі («⬇️ Хочу нижче»)!</i>"
@@ -971,7 +953,8 @@ async def swap_confirm_action(message: Message, state: FSMContext, conn, subject
     sender_name = sender_user["full_name"] if sender_user else "Студент"
     subject, teacher = session_names(subjects, session)
 
-    request = swap_requests.create(conn, message.from_user.id, my_entry["id"], target["id"])
+    request = swap_requests.create(conn, message.from_user.id, my_entry["id"], target["id"],
+                                   expected=data.get("swap_snapshot") or "")
     invite_text = (
         f"🔁 <b>Пропозиція обміну місцями</b>\n\n"
         f"Студент <b>{html.escape(sender_name)}</b> (місце {my_entry['position']}) пропонує помінятися місцями:\n"
@@ -1047,8 +1030,8 @@ async def swap_decline(callback: CallbackQuery, conn, subjects):
 @router.callback_query(F.data.startswith("sw_req:"))
 async def swap_request_from_notification(callback: CallbackQuery, conn, subjects):
     parts = callback.data.split(":")
-    if len(parts) != 3:
-        raise BotError("Невірні дані запиту.")
+    if len(parts) != 4 or not all(v.isdecimal() for v in parts[1:3]):
+        raise BotError("Кнопка застаріла. Відкрийте обмін у черзі повторно.")
     initiator_entry_id = int(parts[1])
     receiver_entry_id = int(parts[2])
 
@@ -1071,7 +1054,7 @@ async def swap_request_from_notification(callback: CallbackQuery, conn, subjects
     session = get_session_or_fail(conn, initiator_entry["session_id"])
     subject, teacher = session_names(subjects, session)
 
-    request = swap_requests.create(conn, callback.from_user.id, initiator_entry_id, receiver_entry_id)
+    request = swap_requests.create(conn, callback.from_user.id, initiator_entry_id, receiver_entry_id, expected=parts[3])
     invite_text = (
         f"🔁 <b>Пропозиція обміну місцями</b>\n\n"
         f"Студент <b>{html.escape(initiator_user['full_name'])}</b> (місце {initiator_entry['position']}) пропонує помінятися місцями:\n"

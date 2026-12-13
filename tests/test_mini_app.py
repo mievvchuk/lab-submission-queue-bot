@@ -217,7 +217,8 @@ async def test_swap_created_and_answered_through_shared_service(client, conn):
     for uid in (1, 2):
         queues.join_queue(conn, uid, sid)
     a, b = queues.get_entries(conn, sid)
-    body = {'entry_id': a['id'], 'revision': a['entry_revision'], 'target_entry_id': b['id'], 'target_revision': b['entry_revision']}
+    body = {'entry_id': a['id'], 'revision': a['entry_revision'], 'target_entry_id': b['id'], 'target_revision': b['entry_revision'],
+        'sender_position': a['position'], 'target_position': b['position']}
     path = f'/api/miniapp/queues/{sid}/swap'
     assert (await client.post(path, headers=headers(), json=body)).status == 200
     assert (await client.post(path, headers=headers(), json=body)).status == 400
@@ -232,6 +233,10 @@ async def test_swap_created_and_answered_through_shared_service(client, conn):
     assert unrelated['swaps'] == [] and unrelated['outgoing_swaps'] == []
     assert (await client.post(f'/api/miniapp/swaps/{token}', headers=headers(), json={'accept': True})).status == 400
     assert (await client.post(f'/api/miniapp/swaps/{token}', headers=headers(2), json={'accept': True})).status == 200
+    for uid in (1, 2):
+        data = await (await client.get('/api/miniapp/bootstrap', headers=headers(uid))).json()
+        assert data['swaps'] == data['outgoing_swaps'] == []
+    assert (await client.post(f'/api/miniapp/swaps/{token}', headers=headers(2), json={'accept': True})).status == 400
     assert queues.get_user_position(conn, 1, sid) == 2
 
 
@@ -258,7 +263,8 @@ async def test_swap_rejects_target_changed_since_screen_loaded(client, conn):
     a, b = queues.get_entries(conn, sid)
     queues.set_own_planned_minutes(conn, 2, sid, 15)
     response = await client.post(f'/api/miniapp/queues/{sid}/swap', headers=headers(), json={
-        'entry_id': a['id'], 'revision': a['entry_revision'], 'target_entry_id': b['id'], 'target_revision': b['entry_revision']})
+        'entry_id': a['id'], 'revision': a['entry_revision'], 'target_entry_id': b['id'], 'target_revision': b['entry_revision'],
+        'sender_position': a['position'], 'target_position': b['position']})
     assert response.status == 400
     assert conn.execute('SELECT count(*) FROM swap_requests').fetchone()[0] == 0
 
@@ -449,3 +455,41 @@ async def test_consultation_can_select_edit_and_mark_labs(client, conn):
     assert (await client.post(path + '/complete', headers=headers(), json={**reference, 'labs': [2]})).status == 200
     entry = (await (await client.get(path, headers=headers())).json())['entries'][0]
     assert entry['labs'] == [3] and entry['passed_labs'] == [2] and entry['position'] == 1
+
+
+@pytest.mark.asyncio
+async def test_week_matches_seven_days_across_year_boundary(client):
+    url = '/api/miniapp/schedule?date='
+    response = await client.get(url+'2026-12-31&view=week', headers=headers())
+    assert response.status == 200
+    week = await response.json()
+    assert len(week) == 7
+    assert week[0]['date'] == '2026-12-28' and week[-1]['date'] == '2027-01-03'
+    for day in week:
+        assert day == await (await client.get(url+day['date'], headers=headers())).json()
+
+
+def test_card_query_count_does_not_grow_with_list(conn, make_user):
+    from queue_bot.mini_app.payloads import queue_cards, queue_view
+    from queue_bot.services import attendance
+    from tests.sample_catalog import sample_catalog
+    make_user(1, 'Student One')
+    subjects = sample_catalog()
+    for i in range(1, 11):
+        sid = queues.create_session(conn, 100, i, 1)
+        if i == 1:
+            queues.join_queue(conn, 1, sid, position=3)
+    sessions = queues.list_sessions(conn, ('open',))
+    assert len(sessions) == 10
+    for active in [False, True]:
+        if active:
+            attendance.start(conn, 100, sessions[-1]['id'])
+        queries = []
+        conn.set_trace_callback(queries.append)
+        try:
+            cards = queue_cards(conn, subjects, sessions, 1, {})
+        finally:
+            conn.set_trace_callback(None)
+        assert len(queries) == (3 if active else 2)
+        assert cards == [queue_view(conn, subjects, row, 1, pair_plans={}) for row in sessions]
+        assert cards[-1]['my_position'] == 3 and cards[-1]['count'] == 1
