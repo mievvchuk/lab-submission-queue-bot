@@ -35,10 +35,15 @@ def active_run(conn, sid, *, now=None):
 
 
 def members(conn, run_id):
-    return conn.execute('''SELECT a.*, e.position, u.telegram_id, u.full_name FROM lesson_attendance a
+    return _member_rows(conn, (run_id,))
+
+
+def _member_rows(conn, run_ids):
+    marks = ','.join('?' for _ in run_ids)
+    return conn.execute(f'''SELECT a.*, e.position, u.telegram_id, u.full_name FROM lesson_attendance a
         JOIN queue_entries e ON e.id = a.entry_id AND e.user_id = a.user_id AND e.status = 'active'
         JOIN users u ON u.id = a.user_id
-        WHERE a.run_id = ? ORDER BY e.position''', (run_id,)).fetchall()
+        WHERE a.run_id IN ({marks}) ORDER BY a.run_id, e.position''', run_ids).fetchall()
 
 
 def _event(conn, row, kind):
@@ -57,15 +62,14 @@ def _sync(conn, run):
     conn.execute('''DELETE FROM lesson_attendance WHERE run_id = ? AND NOT EXISTS
         (SELECT 1 FROM queue_entries e WHERE e.id = lesson_attendance.entry_id
          AND e.user_id = lesson_attendance.user_id AND e.status = 'active')''', (run['id'],))
-    for entry in queues.get_entries(conn, run['session_id']):
-        if entry['user_id'] is None:
-            continue
-        existing = conn.execute('SELECT id FROM lesson_attendance WHERE run_id = ? AND entry_id = ?',
-                                (run['id'], entry['id'])).fetchone()
-        if not existing:
-            aid = conn.execute('INSERT INTO lesson_attendance(run_id, entry_id, user_id, token) VALUES (?, ?, ?, ?)',
-                               (run['id'], entry['id'], entry['user_id'], secrets.token_hex(10))).lastrowid
-            _event(conn, conn.execute('SELECT * FROM lesson_attendance WHERE id = ?', (aid,)).fetchone(), 'presence')
+    missing = conn.execute("""SELECT e.id, e.user_id FROM queue_entries e
+        WHERE e.session_id = ? AND e.status = 'active' AND e.user_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM lesson_attendance a WHERE a.run_id = ? AND a.entry_id = e.id)
+        ORDER BY e.position""", (run['session_id'], run['id'])).fetchall()
+    for entry in missing:
+        aid = conn.execute('INSERT INTO lesson_attendance(run_id, entry_id, user_id, token) VALUES (?, ?, ?, ?)',
+                           (run['id'], entry['id'], entry['user_id'], secrets.token_hex(10))).lastrowid
+        _event(conn, conn.execute('SELECT * FROM lesson_attendance WHERE id = ?', (aid,)).fetchone(), 'presence')
 
 
 def _advance(conn, run, now):
@@ -170,11 +174,31 @@ def stop(conn, actor, sid):
         log_action(conn, actor, 'stop_lesson', str(sid))
 
 
+def views(conn, session_ids, uid):
+    ids = tuple(session_ids)
+    if not ids:
+        return {}
+    now = now_seconds()
+    marks = ','.join('?' for _ in ids)
+    runs = conn.execute(f"""SELECT r.*,
+        EXISTS(SELECT 1 FROM bot_state WHERE key = 'lesson_checkin:' || CAST(r.id AS TEXT))
+        OR EXISTS(SELECT 1 FROM lesson_messages m JOIN lesson_attendance a ON a.id = m.attendance_id
+                  WHERE a.run_id = r.id AND m.kind = 'call') AS checked_in
+        FROM lesson_runs r WHERE r.active = 1 AND r.ends_at > ? AND r.session_id IN ({marks})""",
+        (now, *ids)).fetchall()
+    if not runs:
+        return {}
+    grouped = {run['id']: [] for run in runs}
+    for row in _member_rows(conn, tuple(grouped)):
+        grouped[row['run_id']].append(row)
+    return {r['session_id']: _view(r, grouped[r['id']], uid, now) for r in runs}
+
+
 def view(conn, sid, uid):
-    run = active_run(conn, sid)
-    if not run:
-        return None
-    rows = members(conn, run['id'])
+    return views(conn, [sid], uid).get(sid)
+
+
+def _view(run, rows, uid, now):
     own = next((r for r in rows if r['telegram_id'] == uid), None)
     eligible = [r for r in rows if r['state'] in ('present', 'called', 'serving')]
     current = next((r for r in eligible if r['state'] in ('called', 'serving')), None)
@@ -183,7 +207,8 @@ def view(conn, sid, uid):
     deferred = [r for r in rows if r['state'] not in ('present', 'called', 'serving')]
     rank = next((i for i, r in enumerate(ordered) if own and r['id'] == own['id']), None)
     return dict(id=run['id'], ends_at=run['ends_at'], response_minutes=RESPONSE_SECONDS // 60,
-                collecting=_collecting(conn, run, rows, now_seconds()),
+                collecting=bool(not run['checked_in'] and now < run['started_at'] + RESPONSE_SECONDS
+                                and any(r['state'] == 'pending' for r in rows)),
                 check_in_until=run['started_at'] + RESPONSE_SECONDS,
                 current_name=current['full_name'] if current else None,
                 people_ahead=rank, own=dict(own) if own else None,

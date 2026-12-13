@@ -1,4 +1,6 @@
 """Admin schedule handlers."""
+from hashlib import sha256
+
 from .common import (
     AdminPanelState,
     CallbackQuery,
@@ -346,7 +348,7 @@ async def admin_back_working_saturday(callback: CallbackQuery, conn):
 
 async def _saturday_announcement(callback, conn):
     """Re-read the date and recipients for both preview and confirmed delivery."""
-    date_str = callback.data.split(":", 1)[1]
+    date_str = callback.data.split(":")[1]
     from queue_bot.services.working_days import get_working_saturday, DAY_NAMES_UK
     from queue_bot.services.updates import get_active_user_ids
     from queue_bot.services import schedule
@@ -381,17 +383,18 @@ async def _saturday_announcement(callback, conn):
     )
 
     uids = get_active_user_ids(conn)
-    return date_str, sat_date, announcement_text, uids
+    digest = sha256(announcement_text.encode()).hexdigest()[:24]
+    return date_str, sat_date, announcement_text, uids, digest
 
 
 async def admin_broadcast_working_saturday_prompt(callback: CallbackQuery, conn):
     announcement = await _saturday_announcement(callback, conn)
     if announcement is None:
         return
-    date_str, sat_date, announcement_text, uids = announcement
+    date_str, sat_date, announcement_text, uids, digest = announcement
     kb = [
         [
-            InlineKeyboardButton(text=f"✅ Надіслати всім ({len(uids)} студ.)", callback_data=f"ws_bc_send:{date_str}"),
+            InlineKeyboardButton(text=f"✅ Надіслати всім ({len(uids)} студ.)", callback_data=f"ws_bc_send:{date_str}:{digest}"),
         ],
         [
             InlineKeyboardButton(text="🔙 Скасувати", callback_data=f"ws_back:{date_str}"),
@@ -413,9 +416,29 @@ async def admin_broadcast_working_saturday_send(callback: CallbackQuery, conn):
     announcement = await _saturday_announcement(callback, conn)
     if announcement is None:
         return
-    date_str, sat_date, announcement_text, uids = announcement
-    await callback.message.edit_text(f"⏳ Розсилаю оголошення для {len(uids)} користувачів...")
+    date_str, sat_date, announcement_text, uids, digest = announcement
+    if callback.data != f"ws_bc_send:{date_str}:{digest}":
+        await callback.answer("Оголошення змінилося. Перегляньте його ще раз.", show_alert=True)
+        return
+    if not uids:
+        await callback.answer("Немає активних отримувачів.", show_alert=True)
+        return
+    # Persist the claim before any await. Never retry a possibly partial delivery automatically.
+    key = f"saturday_announcement:{date_str}:{digest}"
+    claimed = conn.execute(
+        "INSERT INTO bot_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING RETURNING key",
+        (key, "sending"),
+    ).fetchone()
+    if not claimed:
+        await callback.answer("Це оголошення вже надсилається або надіслано.", show_alert=True)
+        return
+    try:
+        await callback.message.edit_text(f"⏳ Розсилаю оголошення для {len(uids)} користувачів...")
+    except Exception:
+        conn.execute("DELETE FROM bot_state WHERE key = ?", (key,))
+        raise
     success, errors = await broadcast_message_to_users(callback.bot, uids, announcement_text)
+    conn.execute("UPDATE bot_state SET value = ? WHERE key = ?", (f"sent:{success}:errors:{errors}", key))
     admins.log_action(conn, callback.from_user.id, "broadcast_working_saturday", f"date={date_str} success={success} errors={errors}")
     await callback.answer("Оголошення надіслано!")
 

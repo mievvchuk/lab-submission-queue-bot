@@ -48,18 +48,20 @@ def test_request_survives_restart_and_expires_for_both_answers(conn, pair, db_pa
         reopened.close()
 
 
-def test_only_recipient_can_answer_and_accepted_exchange_remains_repeatable(conn, pair):
+def test_only_recipient_can_accept_once_and_a_fresh_request_allows_another_swap(conn, pair):
     a, b = pair
     request = swap_requests.create(conn, 1, a, b, now=NOW)
     with pytest.raises(BotError):
         swap_requests.respond(conn, 1, request['token'], accept=True, now=NOW)
     swap_requests.respond(conn, 2, request['token'], accept=True, now=NOW)
     assert queues.get_entry(conn, a)['position'] == 2
-    swap_requests.respond(conn, 2, request['token'], accept=True, now=NOW + timedelta(hours=1))
-    assert queues.get_entry(conn, a)['position'] == 1
+    for when in (NOW, NOW + timedelta(hours=1)):
+        with pytest.raises(BotError):
+            swap_requests.respond(conn, 2, request['token'], accept=True, now=when)
+        assert queues.get_entry(conn, a)['position'] == 2
     fresh = swap_requests.create(conn, 1, a, b, now=NOW)
     swap_requests.respond(conn, 2, fresh['token'], accept=True, now=NOW)
-    assert queues.get_entry(conn, a)['position'] == 2
+    assert queues.get_entry(conn, a)['position'] == 1
 
 
 def test_decline_and_failed_delivery_allow_retry(conn, pair):
@@ -119,9 +121,11 @@ async def test_both_send_paths_share_duplicate_guard_and_delivery_retry(conn, pa
     event.message = MagicMock(spec=Message)
     event.message.edit_text = AsyncMock()
     event.text = '✅ Підтвердити обмін'
-    event.data = f'sw_req:{a}:{b}'
+    sender, target = queues.get_entry(conn, a), queues.get_entry(conn, b)
+    event.data = swap_requests.notification_button(sender, target)
     state = AsyncMock()
-    state.get_data.return_value = {'session_id': queues.get_entry(conn, a)['session_id'], 'target_entry_id': b}
+    state.get_data.return_value = {'session_id': queues.get_entry(conn, a)['session_id'], 'target_entry_id': b,
+                                   'swap_snapshot': swap_requests.snapshot(sender, target)}
     subjects = [{'id': 1, 'name': 'Предмет', 'teachers': [{'id': 1, 'name': 'Викладач'}]}]
 
     async def send():
@@ -165,3 +169,64 @@ async def test_answer_handlers_reject_expired_and_preupgrade_buttons(conn, pair,
         await handler(event, conn, [])
     event.bot.send_message.assert_not_awaited()
     assert queues.get_entry(conn, a)['position'] == 1
+
+
+@pytest.mark.asyncio
+async def test_stale_choice_and_confirmation_never_invite_replacement(conn, pair, make_user, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+    from queue_bot.handlers import student
+    a, b = pair
+    sid = queues.get_entry(conn, a)['session_id']
+    data = {'session_id': sid}
+    state = AsyncMock()
+    state.get_data.return_value = data
+    state.update_data.side_effect = lambda **kw: data.update(kw)
+    message = MagicMock(answer=AsyncMock(), bot=AsyncMock())
+    message.from_user.id = 1
+    await student.start_swap_flow(message, state, conn, [])
+    label = next(iter(data['swap_choices']))
+    message.text = label
+    await student.swap_target_chosen(message, state, conn, [])
+    assert data['target_entry_id'] == b
+    old_button = swap_requests.notification_button(queues.get_entry(conn, a), queues.get_entry(conn, b))
+    queues.leave_queue(conn, 2, sid)
+    make_user(3, 'Student Three')
+    queues.join_queue(conn, 3, sid, position=2)
+    message.text = '✅ Підтвердити обмін'
+    with pytest.raises(BotError):
+        await student.swap_confirm_action(message, state, conn, [])
+    message.data = old_button
+    with pytest.raises(BotError):
+        await student.swap_request_from_notification(message, conn, [])
+    message.text = label
+    state.set_state.reset_mock()
+    await student.swap_target_chosen(message, state, conn, [])
+    state.set_state.assert_awaited_once_with(student.StudentFlow.choosing_swap_target)
+    assert label not in data['swap_choices']
+    message.bot.send_message.assert_not_awaited()
+    assert conn.execute('SELECT COUNT(*) FROM swap_requests').fetchone()[0] == 0
+
+
+@pytest.mark.asyncio
+async def test_swap_page_clamps_and_stops_when_sender_leaves(conn, pair):
+    from unittest.mock import AsyncMock, MagicMock
+    from queue_bot.handlers import student
+    sid = queues.get_entry(conn, pair[0])['session_id']
+    state = AsyncMock()
+    state.get_data.return_value = {'session_id': sid, 'swap_page': 3}
+    event = MagicMock(text='⬅️', answer=AsyncMock())
+    event.from_user.id = 1
+    await student.paginate_swap_targets(event, state, conn, [])
+    assert state.update_data.await_args.kwargs['swap_page'] == 1
+    queues.leave_queue(conn, 1, sid)
+    with pytest.raises(BotError):
+        await student.paginate_swap_targets(event, state, conn, [])
+    state.clear.assert_awaited_once()
+
+
+def test_move_between_selection_and_create_rejected(conn, pair):
+    a, b = pair
+    expected = swap_requests.snapshot(queues.get_entry(conn, a), queues.get_entry(conn, b))
+    queues.move_up(conn, 100, b)
+    with pytest.raises(BotError):
+        swap_requests.create(conn, 1, a, b, expected=expected)
