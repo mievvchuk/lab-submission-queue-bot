@@ -41,14 +41,25 @@ def wait_forecasts(rows, lesson, own):
     return viewer, forecasts
 
 
-def queue_view(conn, subjects, session, uid, *, detail=False, admin=False, pair_plans=None):
-    rows = queues.get_entries(conn, session['id'])
+def queue_cards(conn, subjects, sessions, uid, pair_plans):
+    from queue_bot.services import attendance
+    grouped = queues.entries_by_session(conn, (s['id'] for s in sessions))
+    lessons = attendance.views(conn, grouped, uid)
+    return [queue_view(conn, subjects, s, uid, pair_plans=pair_plans,
+                       rows=grouped[s['id']], lessons=lessons) for s in sessions]
+
+
+def queue_view(conn, subjects, session, uid, *, detail=False, admin=False, pair_plans=None,
+               rows=None, lessons=None):
+    if rows is None:
+        rows = queues.get_entries(conn, session['id'])
+    own = next((r for r in rows if r['telegram_id'] == uid), None)
     subject, teacher = names(subjects, session)
     result = dict(id=session['id'], subject=subject, teacher=teacher, status='archived' if session['status'] == 'archived' else 'open',
                   type=session['queue_type'], title=session['lesson_title'], count=sum(r['user_id'] is not None for r in rows),
-                  my_position=queues.get_user_position(conn, uid, session['id']))
+                  my_position=own['position'] if own else None)
     from queue_bot.services import attendance
-    lesson = attendance.view(conn, session['id'], uid)
+    lesson = attendance.view(conn, session['id'], uid) if lessons is None else lessons.get(session['id'])
     if lesson:
         lesson['states'] = {str(k): v for k, v in lesson['states'].items()}
         if lesson['own']:
@@ -58,7 +69,6 @@ def queue_view(conn, subjects, session, uid, *, detail=False, admin=False, pair_
     if pair_plans is None:
         pair_plans = schedule.read_queue_pair_plans(conn)
     result['pair_plan'] = schedule.queue_pair_plan(session, subject, pair_plans)
-    own = next((r for r in rows if r['telegram_id'] == uid), None)
     result['wait'], forecasts = wait_forecasts(rows, lesson, own) if session['status'] != 'archived' else (None, {})
     result['my_labs'] = lab_catalog.read_numbers(own['selected_labs']) if own else None
     result['my_planned_minutes'] = own['planned_minutes'] if own else None
@@ -75,7 +85,7 @@ def queue_view(conn, subjects, session, uid, *, detail=False, admin=False, pair_
             'yours' if number in by_position and by_position[number]['telegram_id'] == uid else
             'busy' if number in by_position and by_position[number]['user_id'] is not None else 'free'))
             for number in range(1, limit + 1)]
-        result['append_position'] = last + 1
+        result['append_position'] = last + 1 if last < queues.MAX_POSITION else None
     return result
 
 
@@ -92,6 +102,6 @@ def swap_views(conn, uid, *, outgoing=False):
             AND b.user_id = r.target_user_id AND b.entry_revision = r.target_revision
         JOIN queue_sessions s ON s.id = r.session_id
         WHERE {actor}.telegram_id = ? AND s.status IN ('open', 'closed')
-        AND (r.status = 'accepted' OR (r.status = 'pending' AND r.expires_at > ?))
+        AND r.status = 'pending' AND r.expires_at > ?
         ORDER BY r.id DESC LIMIT 30''', (uid, datetime.now(timezone.utc).isoformat())).fetchall()
     return [dict(row) for row in rows]

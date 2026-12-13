@@ -307,18 +307,29 @@ for (const design of [false, true]) test('exam shows start time without a pair n
   assert.match(root.textContent, /243а/);
 });
 
-test("week schedule uses seven real dates and five timed slots per loaded day", async () => {
+function weekResponse(url) {
+  const params = new URL(url, "https://offline.test").searchParams;
+  const monday = new Date(params.get("date") + "T12:00:00Z");
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  return result(Array.from({length: 7}, (_, i) => {
+    const day = new Date(monday);
+    day.setUTCDate(day.getUTCDate() + i);
+    return schedule(day.toISOString().slice(0, 10));
+  }));
+}
+
+test("week schedule uses one request and five timed slots per day", async () => {
   const { app, context, root } = setup();
   const requested = [];
   context.fetch = async (url) => {
-    const date = new URL(url, "https://offline.test").searchParams.get("date");
-    requested.push(date);
-    return result(schedule(date));
+    requested.push(url);
+    return weekResponse(url);
   };
   await app.loadWeek("2026-10-30");
-  assert.equal(requested.length, 7);
-  assert.equal(requested[0], "2026-10-26");
-  assert.equal(requested[6], "2026-11-01");
+  assert.equal(requested.length, 1);
+  assert.match(requested[0], /view=week&date=2026-10-30/);
+  assert.equal(app.S.weekSchedule[0].date, "2026-10-26");
+  assert.equal(app.S.weekSchedule[6].date, "2026-11-01");
   assert.equal(app.S.scheduleView, "week");
   assert.equal(app.S.weekSchedule.length, 7);
   const nodes = (node) =>
@@ -337,7 +348,7 @@ test('retrying a failed weekly schedule keeps the week view', async () => {
   context.fetch=async()=>result({error:'Тимчасова помилка'},500);
   await app.loadWeek('2026-10-30');
   const retry=allNodes(root).find(node=>node.tag==='button'&&node.textContent==='Спробувати знову');
-  context.fetch=async url=>result(schedule(new URL(url,'https://offline.test').searchParams.get('date')));
+  context.fetch=async url=>weekResponse(url);
   await retry.listeners.click();
   assert.equal(app.S.scheduleView,'week');
   assert.equal(app.S.weekSchedule.length,7);
@@ -454,6 +465,7 @@ test("an archived Saturday stays dated history and never carries into the next w
   };
   await app.loadSchedule("2026-10-31");
   assert.match(root.textContent, /Завершено/);
+  context.fetch = async url => weekResponse(url);
   await app.loadWeek("2026-11-03");
   assert.doesNotMatch(root.textContent, /За розкладом:|Завершено/);
 });

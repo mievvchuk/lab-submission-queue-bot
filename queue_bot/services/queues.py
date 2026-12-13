@@ -8,6 +8,7 @@ from queue_bot.services.restrictions import require_available
 from queue_bot.services.lab_estimates import validate_lab_count, validate_planned_minutes
 from queue_bot.services import coursework_priority, lab_catalog
 
+MAX_POSITION = 100
 UNFINISHED = ("open", "closed")
 
 
@@ -34,16 +35,47 @@ def list_student_sessions(conn, telegram_id, *, mine=False):
     return filter_sessions(conn, telegram_id, sessions)
 
 
-def get_entries(conn: sqlite3.Connection, session_id: int) -> list[sqlite3.Row]:
-    """Активні записи по порядку. full_name = NULL означає вільне місце."""
-    return conn.execute(
-        """SELECT e.id, e.user_id, e.position, e.ready_to_swap, e.swap_wish, e.lab_count, e.planned_minutes, e.labs_passed,
-                  e.selected_labs, e.passed_labs, e.entry_revision, e.coursework_priority, s.subject_id, s.queue_type, u.full_name, u.telegram_id, u.is_blocked
-           FROM queue_entries e LEFT JOIN users u ON u.id = e.user_id
-           JOIN queue_sessions s ON s.id = e.session_id
-           WHERE e.session_id = ? AND e.status = 'active' ORDER BY e.position""",
-        (session_id,),
+def entries_by_session(conn, session_ids):
+    """Load active rows once, preserving queue order including vacant slots."""
+    grouped = {sid: [] for sid in session_ids}
+    if not grouped:
+        return grouped
+    marks = ','.join('?' for _ in grouped)
+    rows = conn.execute(
+        f"""SELECT e.id, e.session_id, e.user_id, e.position, e.ready_to_swap, e.swap_wish,
+                   e.lab_count, e.planned_minutes, e.labs_passed, e.selected_labs, e.passed_labs,
+                   e.entry_revision, e.coursework_priority, s.subject_id, s.queue_type,
+                   u.full_name, u.telegram_id, u.is_blocked
+            FROM queue_entries e LEFT JOIN users u ON u.id = e.user_id
+            JOIN queue_sessions s ON s.id = e.session_id
+            WHERE e.session_id IN ({marks}) AND e.status = 'active'
+            ORDER BY e.session_id, e.position""", tuple(grouped),
     ).fetchall()
+    for row in rows:
+        grouped[row['session_id']].append(row)
+    return grouped
+
+
+def get_entries(conn: sqlite3.Connection, session_id: int) -> list[sqlite3.Row]:
+    return entries_by_session(conn, [session_id])[session_id]
+
+
+def queue_totals(conn, sessions, uid=None):
+    """Map session ids to occupied count and the viewer's position."""
+    ids = [s['id'] for s in sessions]
+    totals = dict.fromkeys(ids, (0, None))
+    if ids:
+        marks = ','.join('?' for _ in ids)
+        rows = conn.execute(
+            f"""SELECT e.session_id, COUNT(e.user_id) AS occupied,
+                       MAX(CASE WHEN u.telegram_id = ? THEN e.position END) AS my_position
+                FROM queue_entries e LEFT JOIN users u ON u.id = e.user_id
+                WHERE e.status = 'active' AND e.session_id IN ({marks}) GROUP BY e.session_id""",
+            (uid, *ids),
+        ).fetchall()
+        for row in rows:
+            totals[row['session_id']] = (row['occupied'], row['my_position'])
+    return totals
 
 
 def get_user_position(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> int | None:
@@ -180,6 +212,8 @@ def _place_user(conn, session_id: int, user_id: int) -> None:
         "WHERE session_id = ? AND status = 'active'",
         (session_id,),
     ).fetchone()[0]
+    if last >= MAX_POSITION:
+        raise BotError("У кінці черги немає місця. Оберіть вільний номер від 1 до 100.")
     conn.execute(
         "INSERT INTO queue_entries (session_id, user_id, position) VALUES (?, ?, ?)",
         (session_id, user_id, last + 1),
@@ -190,6 +224,8 @@ def _place_coursework_first(conn, session_id: int, user_id: int) -> None:
     """Ставить студента з курсовою після тих, хто вже біля викладача, і після інших курсовиків."""
     _require_roster_user(conn, user_id)
     entries = get_entries(conn, session_id)
+    if len(entries) >= MAX_POSITION:
+        raise BotError("У кінці черги немає місця. Оберіть вільний номер від 1 до 100.")
     at_teacher = _at_teacher_ids(conn)
     index = 0
     for i, e in enumerate(entries):
@@ -244,7 +280,7 @@ def _take_slot(conn, entry_id: int, user_id: int) -> None:
 def _place_user_at(conn, session_id: int, user_id: int, position: int, allow_shift: bool = False) -> None:
     """Students may take any free position from 1 to 100; only admins may shift."""
     _require_roster_user(conn, user_id)
-    if type(position) is not int or not 1 <= position <= 100:
+    if type(position) is not int or not 1 <= position <= MAX_POSITION:
         raise BotError('Оберіть вільний номер від 1 до 100.')
 
     entries = get_entries(conn, session_id)
@@ -257,6 +293,8 @@ def _place_user_at(conn, session_id: int, user_id: int, position: int, allow_shi
     if position <= len(entries):
         if not allow_shift:
             raise BotError(f"Місце №{position} уже зайняте. Оберіть інший вільний номер.")
+        if len(entries) >= MAX_POSITION:
+            raise BotError("Зсув перевищить 100 місць. Оберіть вільний номер.")
         ids = [e["id"] for e in entries]
         new_id = conn.execute(
             "INSERT INTO queue_entries (session_id, user_id, position) VALUES (?, ?, NULL)",
@@ -607,7 +645,7 @@ def move_entry(conn, actor_id: int, entry_id: int, new_position: int) -> None:
         require_admin(conn, actor_id)
         entry = _require_active_entry(conn, entry_id)
         session_id = entry["session_id"]
-        if not 1 <= new_position <= 100:
+        if not 1 <= new_position <= MAX_POSITION:
             raise BotError("Позиція має бути від 1 до 100.")
         
         entries = get_entries(conn, session_id)
@@ -731,8 +769,8 @@ def _validate_carry(conn, session_id: int, carry: dict[int, int]) -> dict[int, s
             raise BotError("Некоректний студент для перенесення.")
         entries[entry_id] = entry
     positions = list(carry.values())
-    if len(set(positions)) != len(positions) or any(p < 1 for p in positions):
-        raise BotError("Позиції мають бути унікальними й починатися з 1.")
+    if len(set(positions)) != len(positions) or any(type(p) is not int or not 1 <= p <= MAX_POSITION for p in positions):
+        raise BotError("Позиції мають бути унікальними числами від 1 до 100.")
     return entries
 
 

@@ -74,7 +74,7 @@ async def test_saturday_preview_does_not_send_and_confirmation_rechecks_archive(
     send.assert_not_awaited()
     keyboard = callback.message.edit_text.await_args.kwargs['reply_markup']
     callback.data = keyboard.inline_keyboard[0][0].callback_data
-    assert callback.data == f'ws_bc_send:{day}'
+    assert callback.data.startswith(f'ws_bc_send:{day}:')
     now = now.replace(hour=14)
     await handlers.admin_broadcast_working_saturday_send(callback, conn)
     assert 'архів' in callback.answer.await_args.args[0].lower()
@@ -102,3 +102,32 @@ def test_saturday_announcement_lists_pairs():
     ])
     assert text == ('⏰ <b>2 пара</b> (10:00–11:20) — Веб / Бази &lt;даних&gt;\n'
                     '⏰ <b>3 пара</b> — ООП\n')
+
+
+@pytest.mark.asyncio
+async def test_confirmation_cannot_repeat_broadcast_even_with_a_new_preview(conn, monkeypatch):
+    import asyncio
+    from queue_bot.handlers.admin import schedule as handlers
+    from queue_bot.services import updates
+
+    day = '2026-10-31'
+    working_days.set_working_saturday(conn, day, 'monday', 'denominator')
+    now = datetime(2026, 10, 31, 10, tzinfo=working_days.ARCHIVE_TZ)
+    monkeypatch.setattr(working_days, 'now_in_kyiv', lambda: now)
+    send = AsyncMock(return_value=(1, 0))
+    monkeypatch.setattr(updates, 'broadcast_message_to_users', send)
+    monkeypatch.setattr(updates, 'get_active_user_ids', lambda conn: [1])
+    monkeypatch.setattr(handlers, 'render_working_saturday_panel', AsyncMock())
+    cb = SimpleNamespace(data=f'ws_bc_prompt:{day}', from_user=SimpleNamespace(id=100),
+                         message=AsyncMock(), answer=AsyncMock(), bot=AsyncMock())
+    await handlers.admin_broadcast_working_saturday_prompt(cb, conn)
+    cb.data = cb.message.edit_text.await_args.kwargs['reply_markup'].inline_keyboard[0][0].callback_data
+    working_days.set_working_saturday(conn, day, 'tuesday', 'numerator')
+    await handlers.admin_broadcast_working_saturday_send(cb, conn)
+    send.assert_not_awaited()
+    cb.data = f'ws_bc_prompt:{day}'
+    await handlers.admin_broadcast_working_saturday_prompt(cb, conn)
+    cb.data = cb.message.edit_text.await_args.kwargs['reply_markup'].inline_keyboard[0][0].callback_data
+    await asyncio.gather(*(handlers.admin_broadcast_working_saturday_send(cb, conn) for _ in range(2)))
+    await handlers.admin_broadcast_working_saturday_send(cb, conn)
+    send.assert_awaited_once()

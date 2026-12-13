@@ -65,14 +65,14 @@ async def deliver(bot, conn, subjects, *, now=None):
         if air_alerts.blocked(conn, now if simulated else None):
             return
         with transaction(conn):
-            event = conn.execute('SELECT m.*, r.session_id FROM lesson_messages m JOIN lesson_attendance a ON a.id = m.attendance_id JOIN lesson_runs r ON r.id = a.run_id WHERE m.id = ?', (item['id'],)).fetchone()
+            event = conn.execute('SELECT r.session_id FROM lesson_messages m JOIN lesson_attendance a ON a.id = m.attendance_id JOIN lesson_runs r ON r.id = a.run_id WHERE m.id = ?', (item['id'],)).fetchone()
             if not event:
                 continue
             attendance._lock(conn, event['session_id'])
             event = conn.execute('SELECT * FROM lesson_messages WHERE id = ? AND sent = 0 AND retry_at <= ?', (item['id'], now)).fetchone()
             if not event:
                 continue
-            row = conn.execute('''SELECT a.*, u.telegram_id, r.session_id FROM lesson_attendance a
+            row = conn.execute('''SELECT a.*, u.telegram_id, r.session_id, s.subject_id, s.teacher_id, s.queue_type FROM lesson_attendance a
                 JOIN lesson_runs r ON r.id = a.run_id AND r.active = 1
                 JOIN queue_sessions s ON s.id = r.session_id AND s.status IN ('open', 'closed')
                 JOIN queue_entries e ON e.id = a.entry_id AND e.user_id = a.user_id AND e.status = 'active'
@@ -82,10 +82,9 @@ async def deliver(bot, conn, subjects, *, now=None):
                 conn.execute('UPDATE lesson_messages SET sent = 1 WHERE id = ?', (event['id'],))
                 continue
             conn.execute('UPDATE lesson_messages SET retry_at = ?, attempts = attempts + 1 WHERE id = ?', (now + 60, event['id']))
-        session = attendance.queues.get_session(conn, row['session_id'])
-        subject = find_subject(subjects, session['subject_id'])
-        teacher = find_teacher(subject, session['teacher_id']) if subject else None
-        title = html.escape((subject['name'] if subject else 'Черга') + ' — ' + (teacher['name'] if teacher else 'Викладач') + (' · консультація' if session['queue_type'] == 'consultation' else ''))
+        subject = find_subject(subjects, row['subject_id'])
+        teacher = find_teacher(subject, row['teacher_id']) if subject else None
+        title = html.escape((subject['name'] if subject else 'Черга') + ' — ' + (teacher['name'] if teacher else 'Викладач') + (' · консультація' if row['queue_type'] == 'consultation' else ''))
         try:
             if not row['telegram_id'] or row['telegram_id'] < 0:
                 raise ValueError('У студента ще немає Telegram-профілю')
