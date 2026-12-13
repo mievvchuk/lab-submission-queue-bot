@@ -102,27 +102,11 @@ def register_user(conn: sqlite3.Connection, telegram_id: int, full_name: str):
     return get_user(conn, telegram_id)
 
 
-def rename_user(conn: sqlite3.Connection, telegram_id: int, full_name: str):
-    name = validate_full_name(full_name)
-    conn.execute("UPDATE users SET full_name = ? WHERE telegram_id = ?", (name, telegram_id))
-    return get_user(conn, telegram_id)
-
-
 def admin_rename_user(conn, user_id: int, new_name: str):
     """Староста змінює ПІБ студенту."""
     name = validate_full_name(new_name)
     conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (name, user_id))
     return conn.execute("SELECT * FROM users WHERE id = ? AND deleted_at IS NULL", (user_id,)).fetchone()
-
-
-def toggle_block_user(conn, user_id: int) -> bool:
-    """Блокує / розблоковує студента."""
-    row = conn.execute("SELECT is_blocked FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not row:
-        raise BotError("Користувача не знайдено.")
-    new_state = not bool(row["is_blocked"])
-    conn.execute("UPDATE users SET is_blocked = ? WHERE id = ?", (new_state, user_id))
-    return new_state
 
 
 def list_blocked_users(conn):
@@ -224,18 +208,3 @@ def admin_delete_user(conn, actor_id: int, user_id: int) -> None:
         conn.execute('UPDATE users SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?', (user_id,))
         conn.execute('DELETE FROM browser_sessions WHERE uid = ?', (user['telegram_id'],))
         admins.log_action(conn, actor_id, 'admin_delete_user', f"{user_id}: {user['full_name']}")
-
-
-def admin_toggle_block_user(conn, actor_id: int, user_id: int) -> bool:
-    """Блокує / розблоковує користувача з фіксацією в аудит-лозі."""
-    admins.require_admin(conn, actor_id)
-    user = get_user_by_id(conn, user_id)
-    if not user:
-        raise BotError("Користувача не знайдено.")
-
-    from queue_bot.services import restrictions
-    if restrictions.restriction_message(conn, user['telegram_id']):
-        restrictions.clear_restriction(conn, actor_id, user_id)
-        return False
-    restrictions.set_restriction(conn, actor_id, user_id)
-    return True

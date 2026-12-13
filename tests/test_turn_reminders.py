@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from tests.test_attendance import lesson, own, answer
+from tests import queue_fixtures
 from queue_bot.services import attendance as a, queues
 from queue_bot.services.errors import BotError
 from queue_bot.services.lesson_notifier import deliver
@@ -44,7 +45,7 @@ async def test_student_duration_then_ten_minutes_releases_turn_without_passing_l
     entry = queues.get_entry(conn, own(conn, sid, 1)['entry_id'])
     assert entry['selected_labs'] == '[1, 2]' and entry['passed_labs'] == '[]'
     assert entry['labs_passed'] == 0 and entry['status'] == 'active'
-    assert not queues.get_history(conn, sid)
+    assert not queue_fixtures.get_history(conn, sid)
 
 
 @pytest.mark.asyncio

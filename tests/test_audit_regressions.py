@@ -15,7 +15,8 @@ def test_publication_does_not_archive_a_future_day(conn, monkeypatch):
     for day in ['2026-12-11', '2026-12-14', '2026-12-15']:
         replacements.save_replacement(conn, dict(date=day, lesson_number=1, new_subject='ТЕХ'))
     assert [r['date'] for r in replacements.get_replacements(conn)] == ['2026-12-14', '2026-12-15']
-    assert [r['date'] for r in replacements.get_archived_replacements(conn)] == ['2026-12-11']
+    rows = replacements.get_replacements(conn, from_date='2026-12-11', include_archived=True)
+    assert [r['date'] for r in rows if r['is_archived']] == ['2026-12-11']
 
 
 def test_single_unreadable_photo_cannot_produce_partial_draft():

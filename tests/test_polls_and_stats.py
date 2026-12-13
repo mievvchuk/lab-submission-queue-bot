@@ -10,9 +10,8 @@ from queue_bot.handlers.common import (
     get_admin_reply_menu,
     get_reply_menu,
 )
-from queue_bot.services import polls, queues
+from queue_bot.services import polls
 from queue_bot.services.errors import BotError
-from tests.sample_catalog import sample_catalog
 
 UK_TZ = ZoneInfo(config.TIMEZONE)
 
@@ -134,32 +133,6 @@ async def test_expired_poll_auto_closes(conn, make_user):
     assert bot.send_message.called
 
 
-def test_global_statistics_and_full_csv(conn, make_user):
-    subjects = sample_catalog()
-    make_user(201, "Коваленко Марія")
-    make_user(202, "Бондаренко Олег")
-
-    s1 = queues.create_session(conn, 100, 0, 0)
-    queues.join_queue(conn, 201, s1)
-    queues.join_queue(conn, 202, s1)
-    queues.finish_own_entry(conn, 201, s1, passed=True)
-    queues.finish_own_entry(conn, 202, s1, passed=False)
-    queues.finish_own_entry(conn, 202, s1, passed=True)
-
-    stats = queues.get_global_statistics(conn, subjects)
-    assert stats["registered_users"] == 2
-    assert stats["total_sessions"] == 1
-    assert stats["total_passed"] == 2
-    assert stats["pass_rate"] == 100
-    assert len(stats["top_students"]) == 2
-
-    csv_bytes = queues.export_global_statistics_csv(conn, subjects)
-    csv_text = csv_bytes.decode("utf-8-sig")
-    lines = [line for line in csv_text.splitlines() if line.strip()]
-    assert "Прізвище та ім'я;Усього здано" in lines[0]
-    assert len(lines) == 3  # header + 2 students
-
-
 def test_new_grouped_keyboards(conn):
     student_kb = get_reply_menu(conn, 999)
     student_texts = [btn.text for row in student_kb.keyboard for btn in row]
@@ -220,40 +193,11 @@ async def test_bug_reports_flow(conn, make_user):
     assert resolved["admin_reply"] == "Виправлено, спробуйте ще раз!"
 
 
-def test_chart_generators_produce_valid_png(conn, make_user):
+def test_poll_results_chart_produces_valid_png(conn):
     pytest.importorskip("PIL")
     from queue_bot.services import charts
-
-    subjects = sample_catalog()
-    make_user(401, "Мельник Софія")
-    make_user(402, "Шевченко Артем")
-
-    s1 = queues.create_session(conn, 100, 0, 0)
-    queues.join_queue(conn, 401, s1)
-    queues.join_queue(conn, 402, s1)
-    queues.finish_own_entry(conn, 401, s1, passed=True)
-
-    stats = queues.get_global_statistics(conn, subjects)
-
-    png_overview = charts.generate_overview_dashboard_png(stats)
-    assert png_overview.startswith(b"\x89PNG")
-
-    png_donut = charts.generate_donut_status_chart_png(stats)
-    assert png_donut.startswith(b"\x89PNG")
-
-    png_cols = charts.generate_subjects_column_chart_png(stats)
-    assert png_cols.startswith(b"\x89PNG")
-
-    png_bars = charts.generate_top_students_bar_chart_png(stats)
-    assert png_bars.startswith(b"\x89PNG")
-
-    sub_report = queues.get_subject_report(conn, subjects[0]["id"])
-    png_sub = charts.generate_subject_report_chart_png(subjects[0]["name"], "Викладач Т.Т.", sub_report)
-    assert png_sub.startswith(b"\x89PNG")
 
     poll_id = polls.create_poll(conn, 100, "Тестове опитування для графіка?", ["Так", "Ні"], is_anonymous=False)
     poll_data = polls.get_poll_results(conn, poll_id)
     png_poll = charts.generate_poll_results_chart_png(poll_data)
     assert png_poll.startswith(b"\x89PNG")
-
-

@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from queue_bot.storage import database as db
-from queue_bot.services import queues, users
+from queue_bot.services import queues, restrictions, users
 from queue_bot.services.errors import BotError
 from queue_bot.services.subgroups import prompt_missing_subgroups
 from tests.test_mini_app import client
@@ -64,7 +64,7 @@ def test_subgroup_persists_and_validates(conn, db_path, make_user):
     assert users.get_user(conn, 1)["subgroup"] == 1
     with pytest.raises(BotError):
         users.set_subgroup(conn, 999, 1)
-    users.toggle_block_user(conn, users.get_user(conn, 1)["id"])
+    restrictions.set_restriction(conn, 100, users.get_user(conn, 1)["id"])
     with pytest.raises(BotError):
         users.set_subgroup(conn, 1, 2)
 
@@ -74,7 +74,7 @@ async def test_startup_prompts_only_missing_subgroups_once(conn, make_user):
     for tid, name in [(1, "Петренко Іван"), (2, "Коваль Андрій"), (3, "Бойко Олег")]:
         make_user(tid, name)
     users.set_subgroup(conn, 2, 1)
-    users.toggle_block_user(conn, users.get_user(conn, 3)["id"])
+    restrictions.set_restriction(conn, 100, users.get_user(conn, 3)["id"])
     users.get_or_create_user_by_name(conn, "Мельник Олена")
     conn.execute("UPDATE users SET subgroup = NULL WHERE telegram_id = 1")
     bot = AsyncMock()

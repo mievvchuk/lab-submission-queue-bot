@@ -1,5 +1,4 @@
 import logging
-from contextlib import suppress
 
 from aiogram import Bot
 from aiogram.types import ReplyKeyboardRemove

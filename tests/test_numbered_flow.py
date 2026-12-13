@@ -6,6 +6,7 @@ import pytest
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
+from tests import queue_fixtures
 from queue_bot.routing import create_dispatcher, ordered_routers
 from queue_bot.services import queues, restrictions, users
 
@@ -98,7 +99,7 @@ async def test_partial_numbered_completion_keeps_place_and_updates_limit(conn, a
     assert row['planned_minutes'] == 10 and json.loads(row['passed_labs']) == [1]
     await send(app, '✅ Здав')
     assert queues.get_user_position(conn, 1, app[2]) is None
-    assert queues.get_history(conn, app[2])[0]['labs_passed'] == 2
+    assert queue_fixtures.get_history(conn, app[2])[0]['labs_passed'] == 2
 
 
 @pytest.mark.asyncio
@@ -163,7 +164,7 @@ async def test_unknown_labs_finish_without_questions_and_next_signup_asks(conn, 
     queues.join_queue(conn, 1, app[2], lab_count=count, planned_minutes=20)
     await send(app, '✅ Здав')
     assert queues.get_user_position(conn, 1, app[2]) is None
-    row = queues.get_history(conn, app[2])[0]
+    row = queue_fixtures.get_history(conn, app[2])[0]
     assert row['selected_labs'] is None and row['labs_passed'] == 0
     assert row['status'] == 'completed'
     assert await context(app) == {'session_id': app[2]}
@@ -188,7 +189,7 @@ async def test_single_known_lab_finishes_immediately_with_correct_history(conn, 
     else:
         await send(app, '✅ Здав')
     assert queues.get_user_position(conn, 1, app[2]) is None
-    history = queues.get_history(conn, app[2])[0]
+    history = queue_fixtures.get_history(conn, app[2])[0]
     assert json.loads(history['passed_labs']) == [2] and history['labs_passed'] == 1
     assert json.loads(history['selected_labs']) == []
     assert await context(app) == {'session_id': app[2]}

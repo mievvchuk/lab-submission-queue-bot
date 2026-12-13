@@ -1,4 +1,5 @@
 """Integration tests use a disposable schema in an explicitly supplied TEST database."""
+from tests import queue_fixtures
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -121,7 +122,7 @@ def test_postgres_free_slots_retirement_and_journal_survive_schema_restart(pg_co
     conn._init_schema()
     assert users.get_user(conn,1) is None
     assert queues.get_entries(conn,sid)[13]['user_id'] is None
-    assert queues.get_history(conn,sid)[0]['status'] == 'left'
+    assert queue_fixtures.get_history(conn,sid)[0]['status'] == 'left'
     assert conn.execute('SELECT COUNT(*) FROM journal_cell_events').fetchone()[0] == 2
     users.register_user(conn,1,'Петренко Іван')
     data = journal.view(conn,1,subjects,period='2026-2027:1')
@@ -229,7 +230,7 @@ def test_postgres_additive_migration_ban_and_restart(pg_conn):
     conn.raw = conn._connect_raw()
     conn._init_schema()
     assert restrictions.restriction_message(conn, 1, now=now)
-    assert queues.get_history(conn, sid)[0]['status'] == 'removed'
+    assert queue_fixtures.get_history(conn, sid)[0]['status'] == 'removed'
     assert restrictions.restriction_message(conn, 1, now=now + timedelta(days=1)) is None
     assert queues.get_user_position(conn, 1, sid) is None
 
@@ -271,7 +272,7 @@ async def test_postgres_mini_app_shares_bot_signup_completion_and_replacements(p
         assert (await client.post(path+'/complete', headers=auth,
             json={'entry_id':row['id'], 'revision':row['entry_revision']})).status == 200
         assert queues.get_user_position(pg_conn, 1, sid) is None
-        assert queues.get_history(pg_conn, sid)[0]['labs_passed'] == 1
+        assert queue_fixtures.get_history(pg_conn, sid)[0]['labs_passed'] == 1
         from queue_bot.services import replacements
         replacements.save_replacement(pg_conn, {'date':'2026-10-30', 'lesson_number':3,
             'new_subject':'Тестовий модуль Ета', 'teacher':'Прикладовий Л.М.', 'room':'138'})
@@ -356,7 +357,7 @@ def test_postgres_lab_count_migration_transfer_and_reconnect(pg_conn):
     pg_conn.close()
     assert [r['lab_count'] for r in queues.get_entries(pg_conn, new)] == [None, 2]
     assert [r['planned_minutes'] for r in queues.get_entries(pg_conn, new)] == [None, 17]
-    queues.set_own_lab_count(pg_conn, 1, new, 3)
+    queues.set_own_lab_selection(pg_conn, 1, new, [1, 2, 3])
     assert queues.get_entries(pg_conn, new)[1]['lab_count'] == 3
 
 
@@ -380,15 +381,15 @@ def test_postgres_existing_entry_upgrades_to_unknown_count(pg_conn):
 
 def test_postgres_partial_completion_survives_restart(pg_conn):
     sid = queues.create_session(pg_conn, 100, 1, 1)
-    queues.join_queue(pg_conn, 1, sid, lab_count=3, planned_minutes=15)
+    queues.join_queue(pg_conn, 1, sid, lab_numbers=[1, 2, 3], planned_minutes=15)
     entry = queues.get_entries(pg_conn, sid)[0]
-    assert queues.record_own_passed_labs(pg_conn, 1, sid, 1, entry_id=entry['id'], expected_count=3) == 2
+    assert queues.record_own_passed_lab_numbers(pg_conn, 1, sid, [1], entry_id=entry['id'], expected_revision=entry['entry_revision']) == [2, 3]
     pg_conn.close()
     current = queues.get_entries(pg_conn, sid)[0]
     assert current['position'] == 1 and current['labs_passed'] == 1
     assert current['lab_count'] == 2 and current['planned_minutes'] == 15
-    assert queues.record_own_passed_labs(pg_conn, 1, sid, 2, entry_id=current['id'], expected_count=2) == 0
-    assert queues.get_history(pg_conn, sid)[0]['labs_passed'] == 3
+    assert queues.record_own_passed_lab_numbers(pg_conn, 1, sid, [2, 3], entry_id=current['id'], expected_revision=current['entry_revision']) == []
+    assert queue_fixtures.get_history(pg_conn, sid)[0]['labs_passed'] == 3
 
 
 def test_postgres_numbered_labs_partial_transfer_and_restart(pg_conn):

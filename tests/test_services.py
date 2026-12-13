@@ -2,6 +2,7 @@ import threading
 
 import pytest
 
+from tests import queue_fixtures
 from queue_bot.storage import database as db
 from queue_bot.services import admins, queues, users
 from queue_bot.services.errors import BotError, PermissionDenied
@@ -88,7 +89,7 @@ def test_rejoin_after_leaving(conn, make_user, session):
 # 4. Закрита черга
 def test_legacy_closed_queue_accepts_permanent_signup(conn, make_user, session):
     make_user(1, "Петренко Іван")
-    queues.set_signup_open(conn, ADMIN, session, False)
+    queue_fixtures.close_signup(conn, session)
     queues.join_queue(conn, 1, session)
     assert queues.get_user_position(conn, 1, session) == 1
 
@@ -165,7 +166,7 @@ def test_leave_queue_at_tail_preserves_vacancy(conn, make_user, session):
 def test_mark_done_keeps_history(conn, filled):
     queues.mark_done(conn, ADMIN, entry_id(conn, filled, 1))
     assert positions(conn, filled) == [1, 2, 3, 4]
-    history = queues.get_history(conn, filled)
+    history = queue_fixtures.get_history(conn, filled)
     assert history[0]["status"] == "completed"
     assert history[0]["full_name"] == "Петренко Іван"
 

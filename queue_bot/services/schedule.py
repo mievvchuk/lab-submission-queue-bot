@@ -650,14 +650,3 @@ def _format_lesson(l: dict) -> str:
         lines.append(f"📝 <i>{html.escape(l['note'])}</i>")
 
     return "\n".join(lines).strip()
-
-
-def format_week_schedule(conn, schedule_data: dict, ref_date: date, group_name: str = "ПІ-231") -> list[str]:
-    """Повертає список відформатованих днів для поточного тижня (з Пн по Пт/Нд)."""
-    monday = ref_date - timedelta(days=ref_date.weekday())
-    result = []
-    for i in range(7):
-        day_date = monday + timedelta(days=i)
-        result.append(format_schedule_for_date(conn, schedule_data, day_date, group_name))
-    return result
-

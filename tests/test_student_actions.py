@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from tests import queue_fixtures
 from queue_bot.services import queues, users
 from queue_bot.services.errors import BotError
 from tests.test_services import ADMIN, entry_id, filled, names, positions, session  # noqa: F401
@@ -18,7 +19,7 @@ from tests.test_services import ADMIN, entry_id, filled, names, positions, sessi
 async def test_explicit_wish_buttons(conn, filled, monkeypatch, direction, label, current, expected):
     from queue_bot.handlers import student
 
-    queues.set_swap_wish(conn, 2, filled, current)
+    queues.apply_swap_wish(conn, 2, filled, current)
     message = MagicMock(text=label, from_user=MagicMock(id=2))
     state = MagicMock(get_data=AsyncMock(return_value={"session_id": filled}))
     monkeypatch.setattr(student, "open_queue_screen", AsyncMock())
@@ -57,7 +58,7 @@ def test_student_marks_passed(conn, filled):
     assert queues.finish_own_entry(conn, 2, filled, passed=True) is None
     assert queues.get_user_position(conn, 2, filled) is None
     assert positions(conn, filled) == [1, 2, 3, 4]
-    assert queues.get_history(conn, filled)[0]["status"] == "completed"
+    assert queue_fixtures.get_history(conn, filled)[0]["status"] == "completed"
 
 
 def test_student_marks_not_passed_moves_to_end(conn, filled):
@@ -67,7 +68,7 @@ def test_student_marks_not_passed_moves_to_end(conn, filled):
 
 
 def test_student_can_finish_in_closed_queue_but_only_own_entry(conn, make_user, filled):
-    queues.set_signup_open(conn, ADMIN, filled, False)
+    queue_fixtures.close_signup(conn, filled)
     queues.finish_own_entry(conn, 3, filled, passed=True)
     make_user(10, "Сторонній Студент")
     with pytest.raises(BotError):
@@ -99,7 +100,7 @@ def test_first_10_positions_and_overflow_flow(conn, make_user):
     # 1. Порожня черга
     make_user(1, "Тест Перший")
     s_id = queues.create_queue(conn, 1, 3, 4)
-    assert not queues.are_first_10_occupied(conn, s_id)
+    assert sum(e["user_id"] is not None for e in queues.get_entries(conn, s_id)[:10]) < 10
 
     # 2. Запис під номером 3
     queues.join_queue(conn, 1, s_id, position=3)
@@ -125,7 +126,7 @@ def test_first_10_positions_and_overflow_flow(conn, make_user):
         make_user(uid, f"Тест {names_list[idx]}")
         queues.join_queue(conn, uid, s_id, position=pos)
 
-    assert queues.are_first_10_occupied(conn, s_id)
+    assert (sum(e["user_id"] is not None for e in queues.get_entries(conn, s_id)[:10]) == 10)
 
     # 6. Коли перші 10 зайняті, вказувати номер заборонено
     make_user(20, "Тест Двадцятий")
@@ -264,8 +265,8 @@ def test_swap_wish_higher_and_lower(conn, filled):
 
     # 1. Встановлення "higher"
     assert queues.get_swap_wish(conn, 2, filled) is None
-    res = queues.set_swap_wish(conn, 2, filled, "higher")
-    assert res == "higher"
+    res = queues.apply_swap_wish(conn, 2, filled, "higher")
+    assert res is True
     assert queues.get_swap_wish(conn, 2, filled) == "higher"
     assert queues.is_ready_to_swap(conn, 2, filled) is True
 
@@ -281,8 +282,8 @@ def test_swap_wish_higher_and_lower(conn, filled):
     assert "⬇️ Хочу нижче" in flat_btns
 
     # 2. Зміна на "lower"
-    res2 = queues.set_swap_wish(conn, 2, filled, "lower")
-    assert res2 == "lower"
+    res2 = queues.apply_swap_wish(conn, 2, filled, "lower")
+    assert res2 is True
     assert queues.get_swap_wish(conn, 2, filled) == "lower"
     entries = queues.get_entries(conn, filled)
     e2 = next(e for e in entries if e["telegram_id"] == 2)
@@ -294,8 +295,8 @@ def test_swap_wish_higher_and_lower(conn, filled):
     assert "⏸ Зняти «Хочу нижче»" in flat_btns_l
 
     # 3. Повторне натискання "lower" вимикає його
-    res3 = queues.set_swap_wish(conn, 2, filled, "lower")
-    assert res3 is None
+    assert not queues.apply_swap_wish(conn, 2, filled, "lower")
+    assert queues.apply_swap_wish(conn, 2, filled, None, remove_only="lower")
     assert queues.get_swap_wish(conn, 2, filled) is None
     entries = queues.get_entries(conn, filled)
     e2 = next(e for e in entries if e["telegram_id"] == 2)
@@ -304,7 +305,7 @@ def test_swap_wish_higher_and_lower(conn, filled):
 
 def test_ready_to_swap_cleared_on_swap_and_leave(conn, filled):
     # Вмикаємо статус для студента 1
-    queues.set_swap_wish(conn, 1, filled, "lower")
+    queues.apply_swap_wish(conn, 1, filled, "lower")
     assert queues.get_swap_wish(conn, 1, filled) == "lower"
 
     # Знаходимо entry_id для 1 та 2
@@ -313,12 +314,12 @@ def test_ready_to_swap_cleared_on_swap_and_leave(conn, filled):
     e2 = next(e for e in entries if e["telegram_id"] == 2)
 
     # Обмін місцями скидає swap_wish
-    queues.swap_entries(conn, e1["id"], e2["id"])
+    queue_fixtures.swap_entries(conn, e1["id"], e2["id"])
     assert queues.get_swap_wish(conn, 1, filled) is None
     assert queues.get_swap_wish(conn, 2, filled) is None
 
     # Вмикаємо знову та перевіряємо скидання при виході
-    queues.set_swap_wish(conn, 1, filled, "higher")
+    queues.apply_swap_wish(conn, 1, filled, "higher")
     assert queues.get_swap_wish(conn, 1, filled) == "higher"
     queues.leave_queue(conn, 1, filled)
     assert queues.get_swap_wish(conn, 1, filled) is None
@@ -327,15 +328,15 @@ def test_ready_to_swap_cleared_on_swap_and_leave(conn, filled):
 @pytest.mark.asyncio
 async def test_notify_swap_wishes_and_smart_match(conn, filled):
     from unittest.mock import AsyncMock, MagicMock
-    from queue_bot.handlers.common import clear_swap_wish_cooldowns, notify_swap_wishes
+    from queue_bot.handlers.common import _swap_wish_cooldowns, notify_swap_wishes
 
     sample_subjects = [{"id": "sub1", "name": "ТЕХ", "teachers": [{"id": "teach1", "name": "Умовний Є.С."}]}]
-    clear_swap_wish_cooldowns()
+    _swap_wish_cooldowns.clear()
     bot = MagicMock()
     bot.send_message = AsyncMock()
 
     # Студент 2 (позиція 2) ставить "higher" -> студент 1 (позиція 1) отримує сповіщення
-    queues.set_swap_wish(conn, 2, filled, "higher")
+    queues.apply_swap_wish(conn, 2, filled, "higher")
     matches = await notify_swap_wishes(bot, conn, sample_subjects, filled, 2, "higher")
     assert matches == []
     assert bot.send_message.call_count == 1
@@ -355,8 +356,8 @@ async def test_notify_swap_wishes_and_smart_match(conn, filled):
 
     # Тепер студент 1 (позиція 1) вмикає "lower"
     # Оскільки студент 2 вже має "higher", для студента 2 спрацьовує Smart Match!
-    clear_swap_wish_cooldowns()
-    queues.set_swap_wish(conn, 1, filled, "lower")
+    _swap_wish_cooldowns.clear()
+    queues.apply_swap_wish(conn, 1, filled, "lower")
     matches2 = await notify_swap_wishes(bot, conn, sample_subjects, filled, 1, "lower")
     assert len(matches2) == 1
     assert matches2[0]["telegram_id"] == 2
@@ -403,16 +404,15 @@ async def test_swap_request_from_notification_callback(conn, filled):
 
 
 def test_format_queues_overview_and_filtering(conn, filled):
-    from queue_bot.handlers.common import format_queues_overview, format_my_queues_overview
+    from queue_bot.handlers.common import format_category_queues_overview, format_my_queues_overview
     from tests.sample_catalog import sample_catalog
     from queue_bot import config
     subjects = sample_catalog()
     sessions = queues.list_sessions(conn, ("open", "closed"))
 
     # 1. Перевірка форматування огляду черг
-    overview = format_queues_overview(conn, sessions, subjects)
-    assert "Активні черги групи ПІ-231" in overview
-    assert "Звичайні пари:" in overview
+    overview = format_category_queues_overview(conn, sessions, subjects, 'lessons')
+    assert "Черги на звичайні пари" in overview
     assert "у черзі:" in overview
 
     # 2. Перевірка огляду моїх черг
@@ -487,10 +487,3 @@ def test_queue_categories_option_1(conn, make_user):
     assert is_category_button(DummyMsg("📑 Курсова робота (3)"))
     assert not is_category_button(DummyMsg("📋 Комп'ютерні мережі"))
     assert not is_category_button(DummyMsg("🏠 Головне меню"))
-
-
-
-
-
-
-

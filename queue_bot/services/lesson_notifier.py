@@ -34,13 +34,6 @@ def keyboard(row, *, session_id=None):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def late_keyboard(token):
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f'{n} хв', callback_data=f'att:{token}:late{n}') for n in (5, 10, 15)],
-        [InlineKeyboardButton(text='30 хв', callback_data=f'att:{token}:late30'),
-         InlineKeyboardButton(text='Інший час', callback_data=f'att:{token}:custom')]])
-
-
 def message_content(row, kind, title):
     if kind == 'finish_reminder':
         return f'{title}\nЧас вашого підходу минув. Ви вже завершили чи ще здаєте? Якщо потрібно більше часу, вкажіть скільки. На відповідь є 10 хвилин. Без відповіді тимчасово пропустимо вас зі збереженням місця та робіт. Здачу автоматично не зараховуємо.'
