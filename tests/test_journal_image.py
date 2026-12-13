@@ -66,13 +66,18 @@ def test_overview_images_paginate_large_reports_and_preserve_privacy():
     subjects = [subject, *[{**subject, "key": f"s{n}", "name": f"Довга назва предмета номер {n}"}
                           for n in range(9)]]
     students = [{"id": i, "name": f"Студент {i}"} for i in range(51)]
-    names, rows = report.group_attestation_table(subjects, students, {"0": {"subject": {
+    averages = {"0": {"subject": {
         "1": {"average": 0}, "2": {"average": 4.25}, "all": {"average": 2},
-    }}})
-    assert names[0] == "Філософія" and len(rows) == 51
-    assert rows[0][1][0] == (0, 4.25) and rows[1][1][0] == (None, None)
-    group = report.render_group("2026-2027:1", names, rows)
-    assert len(group) == 6
+    }}}
+    names, first = report.group_attestation_table(subjects, students, averages, attestation=1)
+    names_again, second = report.group_attestation_table(subjects, students, averages, attestation=2)
+    assert names[0] == "Філософія" and names_again == names and len(first) == len(second) == 51
+    assert first[0][1][0] == 0 and second[0][1][0] == 4
+    assert first[1][1][0] is None and second[1][1][0] is None
+    first_pages = report.render_group("2026-2027:1", names, first, attestation=1)
+    second_pages = report.render_group("2026-2027:1", names, second, attestation=2)
+    assert len(first_pages) == len(second_pages) == 6
+    group = first_pages + second_pages
     for content in images + group:
         with Image.open(BytesIO(content)) as image:
             assert image.format == "PNG" and image.width + image.height < 10000

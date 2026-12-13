@@ -6,6 +6,7 @@ from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
 
 from queue_bot.services.journal_image import _ASSETS, _journal_rows, _shorten
+from queue_bot.services.journal_layout import attestation_grade
 from queue_bot.services.lesson_scheduler import subject_name
 
 _INK = "#18212e"
@@ -34,8 +35,9 @@ def personal_sections(subjects, records, viewer_id):
     ]
 
 
-def group_attestation_table(subjects, students, averages):
-    """Project only the two attestation cells for each student and subject."""
+def group_attestation_table(subjects, students, averages, *, attestation):
+    """Project exactly one rounded attestation mark per student and subject."""
+    key = str(attestation)
     subjects = sorted(
         (item for item in subjects if not item.get("coursework_for")),
         key=lambda item: subject_name(item["name"]) != subject_name("Філософія"),
@@ -47,7 +49,7 @@ def group_attestation_table(subjects, students, averages):
         cells = []
         for subject in subjects:
             detail = summaries.get(subject["key"], {})
-            cells.append(tuple(detail.get(str(n), {}).get("average") for n in (1, 2)))
+            cells.append(attestation_grade(detail.get(key, {})))
         rows.append((student["name"], cells))
     return names, rows
 
@@ -150,13 +152,13 @@ def _header_lines(draw, name, font, width):
     return [_shorten(draw, line, font, width) for line in lines]
 
 
-def render_group(period, subjects, rows):
+def render_group(period, subjects, rows, *, attestation):
     big, label, body, score = _fonts(30, 17, 19, 20)
     pages = [(c, subjects[c:c + _GROUP_SUBJECTS], rows[r:r + _GROUP_STUDENTS])
              for c in range(0, len(subjects) or 1, _GROUP_SUBJECTS)
              for r in range(0, len(rows) or 1, _GROUP_STUDENTS)]
     images = []
-    name_width, col_width, header_h, row_h = 298, 164, 94, 40
+    name_width, col_width, header_h, row_h = 298, 164, 72, 40
     for page, (start, columns, students) in enumerate(pages, 1):
         left = _PAD
         data_left = left + name_width
@@ -165,17 +167,14 @@ def render_group(period, subjects, rows):
         width = right + _PAD
         image = Image.new("RGB", (width, bottom + 38), "white")
         draw = ImageDraw.Draw(image)
-        _heading(draw, "Журнал групи", "Лише середні бали за атестації", period, (big, label), width)
+        _heading(draw, f"Атестація {attestation}", "Журнал групи", period, (big, label), width)
         draw.rectangle((left, _TOP, right, _TOP + header_h), fill=_HEADER)
-        draw.text((left + 12, _TOP + 33), "Студент", font=body, fill=_INK)
+        draw.text((left + 12, _TOP + 24), "Студент", font=body, fill=_INK)
         for i, subject in enumerate(columns):
             x = data_left + i * col_width
             center = x + col_width // 2
             for line, text in enumerate(_header_lines(draw, subject, label, col_width - 14)):
                 draw.text((center, _TOP + 7 + 19 * line), text, font=label, fill=_INK, anchor="ma")
-            for j in (0, 1):
-                draw.text((x + col_width * (2 * j + 1) // 4, _TOP + 69), f"Ат. {j + 1}",
-                          font=label, fill=_MUTED, anchor="ma")
         if not columns or not students:
             draw.text((left + 12, _TOP + header_h + 8),
                       "Предметів поки немає" if not columns else "Студентів поки немає",
@@ -187,16 +186,13 @@ def render_group(period, subjects, rows):
                     draw.rectangle((left, y, right, y + row_h), fill=_ALT)
                 draw.text((left + 12, y + 8), _shorten(draw, student, body, name_width - 24),
                           font=body, fill=_INK)
-                for i, pair in enumerate(cells[start:start + len(columns)]):
-                    for j, value in enumerate(pair):
-                        x = data_left + i * col_width + col_width * (2 * j + 1) // 4
-                        draw.text((x, y + row_h // 2), _label(value), font=score,
-                                  fill=_INK if value is not None else _MUTED, anchor="mm")
+                for i, value in enumerate(cells[start:start + len(columns)]):
+                    x = data_left + i * col_width + col_width // 2
+                    draw.text((x, y + row_h // 2), _label(value), font=score,
+                              fill=_INK if value is not None else _MUTED, anchor="mm")
             for i in range(len(columns) + 1):
                 x = data_left + i * col_width
                 draw.line((x, _TOP, x, bottom), fill=_GRID)
-                if i < len(columns):
-                    draw.line((x + col_width // 2, _TOP + 65, x + col_width // 2, bottom), fill=_GRID)
         if len(pages) > 1:
             draw.text((right, bottom + 10), f"{page} / {len(pages)}", font=label, fill=_MUTED, anchor="ra")
         images.append(_png(image))

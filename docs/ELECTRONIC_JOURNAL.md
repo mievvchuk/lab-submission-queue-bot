@@ -2,7 +2,7 @@
 
 ## Student view
 
-In the private Telegram chat, **Електронний журнал** immediately sends your own recorded grades across every subject. Open **Змінити оцінки** to select a subject in chat, or use the Mini App to record a grade directly in a work row. Use the decimal control for fractional grades. An empty cell means no grade has been entered; zero is a recorded grade.
+In the private Telegram chat, **Електронний журнал** immediately sends your own recorded grades across every subject. Open **Змінити оцінки** to select a subject in chat, or use the Mini App to record a grade directly in a work row. Use the decimal control for fractional grades. An empty cell means no grade has been entered; zero is a recorded grade. Attestation averages round to the nearest whole mark, with halves up (4.49 → 4; 4.5 → 5), without changing individual grades or the semester average.
 
 In a private bot chat, enter a subject name followed by a sequence of grades, such as `<subject> 4545544`. Use the subject name from your timetable. The bot writes one digit per cell in gradebook order for the selected semester, starting at the first cell. Later cells and existing notes are preserved. Use the individual editor for a fractional grade.
 
@@ -10,7 +10,7 @@ The personal Mini App view shows the student's own work. Back returns from a sub
 
 ## Group view
 
-In the private Telegram chat, administrators can open **Журнал групи** for a report with one row per student and only the two attestation averages per subject, without lab grades or notes. Larger reports arrive as an album without needing to select students or subjects first.
+In the private Telegram chat, administrators can open **Журнал групи** for two separate tables, one per attestation. Each table has one row per student and one rounded mark column per subject, without lab grades or notes. If an attestation needs several pages, the pages arrive together as an album.
 
 In the administrator Mini App, administrators can choose a subject and search for a student. The group table keeps names and headings visible when scrolling. Press Enter or leave an edited cell to save. On a desktop, use the arrow keys to move between cells. The owner can set or clear assessment dates.
 

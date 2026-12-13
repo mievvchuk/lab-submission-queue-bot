@@ -14,6 +14,7 @@ from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboar
 from queue_bot.handlers.common import journal_web_app, show
 from queue_bot.services import admins, journal, journal_overview_image
 from queue_bot.services.errors import BotError
+from queue_bot.services.journal_layout import attestation_grade
 
 
 log = logging.getLogger(__name__)
@@ -41,7 +42,11 @@ def _period_label(period):
 
 
 def _avg(data, student_id, subject_key, number):
-    average = data["averages"].get(str(student_id), {}).get(subject_key, {}).get(str(number), {}).get("average")
+    stats = data["averages"].get(str(student_id), {}).get(subject_key, {}).get(str(number), {})
+    if number in (1, 2):
+        mark = attestation_grade(stats)
+        return "—" if mark is None else str(mark)
+    average = stats.get("average")
     return f"{average:.2f}" if average is not None else "—"
 
 
@@ -95,7 +100,7 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
 
     if screen in ("overview", "group_overview"):
         group = screen == "group_overview"
-        lines.append("\n<b>Журнал групи</b> · лише атестації." if group else "\n<b>Мої оцінки</b>")
+        lines.append("\n<b>Журнал групи</b> · дві окремі таблиці за атестаціями." if group else "\n<b>Мої оцінки</b>")
         if group:
             rows.append([button("Мої оцінки", "overview")])
         else:
@@ -261,19 +266,19 @@ def _view(conn, uid, subjects, context, *, group=False):
     return journal.view(conn, uid, subjects, group=group, period=context.get("period"))
 
 
-async def _deliver_overview(message, pages, label, check_access):
-    # Telegram albums accept 2–10 images. A short report is one protected photo.
+async def _deliver_overview(message, pages, label, check_access, *, protect_content):
+    # Telegram albums accept 2–10 images. A short report is one photo.
     for start in range(0, len(pages), 10):
         check_access()
         batch = pages[start:start + 10]
         files = [BufferedInputFile(content, filename=f"journal-{start + i}.png")
                  for i, content in enumerate(batch, 1)]
         if len(files) == 1:
-            await _retry_send(message.answer_photo, files[0], caption=label, protect_content=True)
+            await _retry_send(message.answer_photo, files[0], caption=label, protect_content=protect_content)
         else:
             media = [InputMediaPhoto(media=file, caption=label if index == 0 else None)
                      for index, file in enumerate(files)]
-            await _retry_send(message.answer_media_group, media=media, protect_content=True)
+            await _retry_send(message.answer_media_group, media=media, protect_content=protect_content)
 
 
 async def _overview(event, state, conn, subjects, context, *, group=False):
@@ -284,11 +289,15 @@ async def _overview(event, state, conn, subjects, context, *, group=False):
     context["overview"] = screen = "group_overview" if group else "overview"
     message = event.message if hasattr(event, "message") else event
     if group:
-        columns, rows = journal_overview_image.group_attestation_table(
-            data["subjects"], data["students"], data["averages"],
-        )
-        pages = await asyncio.to_thread(journal_overview_image.render_group, data["period"], columns, rows)
-        label = "Журнал групи · атестації"
+        reports = []
+        for attestation in (1, 2):
+            columns, rows = journal_overview_image.group_attestation_table(
+                data["subjects"], data["students"], data["averages"], attestation=attestation,
+            )
+            pages = await asyncio.to_thread(
+                journal_overview_image.render_group, data["period"], columns, rows, attestation=attestation,
+            )
+            reports.append((f"Журнал групи · Атестація {attestation}", pages))
 
         def check_access():
             admins.require_admin(conn, uid)
@@ -298,17 +307,19 @@ async def _overview(event, state, conn, subjects, context, *, group=False):
         pages = await asyncio.to_thread(
             journal_overview_image.render_personal, student["name"], data["period"], sections,
         )
-        label = "Мої оцінки"
+        reports = [("Мої оцінки", pages)]
 
         def check_access():
             return None
 
     note = None
-    try:
-        await _deliver_overview(message, pages, label, check_access)
-    except _TEMPORARY_SEND_ERRORS as error:
-        log.warning("Could not deliver a journal overview after retry: %s", type(error).__name__)
-        note = "⚠️ Telegram тимчасово не надіслав усю відомість."
+    for label, pages in reports:
+        try:
+            await _deliver_overview(message, pages, label, check_access,
+                                    protect_content=group and not admins.is_owner(conn, uid))
+        except _TEMPORARY_SEND_ERRORS as error:
+            log.warning("Could not deliver a journal overview after retry: %s", type(error).__name__)
+            note = "⚠️ Telegram тимчасово не надіслав усю відомість."
     await _render(event, state, data, context, screen, note=note)
 
 
@@ -422,7 +433,7 @@ async def _send_image(callback, data, context):
         await _retry_send(
             callback.message.answer_photo, BufferedInputFile(content, filename=f"journal-{index}.png"),
             caption=f"📘 {html.escape(subject['name'])} · {index}/{len(images)}" if len(images) > 1 else None,
-            protect_content=True,
+            protect_content=False,
         )
 
 
