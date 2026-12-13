@@ -2,14 +2,24 @@
 import json
 import re
 import struct
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from scripts.narrate_help_videos import NARRATION as SCRIPT
+
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / 'queue_bot' / 'mini_app' / 'static'
-SCRIPT = json.loads((ROOT / 'scripts' / 'help_video_narration.json').read_text(encoding='utf-8'))
+
+
+def test_recorder_can_read_narration_without_speech_dependencies():
+    output = subprocess.check_output([
+        sys.executable, '-S', str(ROOT / 'scripts' / 'narrate_help_videos.py'), '--print-script'
+    ])
+    assert json.loads(output) == SCRIPT
 
 
 def boxes(data):

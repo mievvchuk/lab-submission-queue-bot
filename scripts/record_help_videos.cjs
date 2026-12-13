@@ -4,12 +4,21 @@
  */
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {execFileSync}=require('node:child_process');
-const {chromium}=require(process.argv[2]||'playwright');
 const assets=path.resolve(__dirname,'../queue_bot/mini_app/static');
 const out=path.resolve(process.argv[3]||assets),ffmpeg=process.argv[4]||'ffmpeg';
 const sandbox={window:{}};vm.runInNewContext(fs.readFileSync(path.join(assets,'help-videos.js'),'utf8'),sandbox);
 const guides=sandbox.window.PI231VideoGuides.filter(g=>!process.argv[5]||g.id===process.argv[5]);
-const narration=JSON.parse(fs.readFileSync(path.join(__dirname,'help_video_narration.json'),'utf8'));
+const narration = JSON.parse(execFileSync(process.env.PYTHON || 'python', [
+  path.join(__dirname, 'narrate_help_videos.py'), '--print-script'
+], {encoding: 'utf8'}));
+if (process.argv[2] === '--check-narration') {
+  for (const guide of guides) {
+    if (!narration.guides[guide.id]?.length) throw new Error('Missing narration for ' + guide.id);
+  }
+  console.log('Verified narration for ' + guides.length + ' guides');
+  process.exit(0);
+}
+const {chromium}=require(process.argv[2]||'playwright');
 const audioDir=path.resolve(process.argv[6]||path.join(__dirname,'../../../outputs/guide-audio'));
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,Math.max(0,ms)));
 function fixture(topic){

@@ -4,7 +4,7 @@ The published clips use text cards instead of live catalog screenshots. The Help
 
 ## Rebuilding a recording
 
-Use a local fixture with synthetic profiles. Keep production credentials, messages, and student records out of recordings. The narration script sends the tutorial text to the speech service. Review `scripts/help_video_narration.json` before generating audio.
+Use a local fixture with synthetic profiles. Keep production credentials, messages, and student records out of recordings. The narration script sends the tutorial text to the speech service. Review `NARRATION` in `scripts/narrate_help_videos.py` before generating audio. The recorder reads the same script through Python. Set `PYTHON` to the interpreter path if the command is unavailable as `python`. Run `node scripts/record_help_videos.cjs --check-narration` to check guide coverage offline.
 
 ```sh
 python -m pip install edge-tts
