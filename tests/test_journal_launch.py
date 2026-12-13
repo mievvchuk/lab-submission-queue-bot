@@ -59,13 +59,14 @@ async def test_journal_edit_works_without_mini_app_url_and_uses_shared_records(a
 
 
 @pytest.mark.asyncio
-async def test_group_button_sends_all_students_attestations_without_raw_grades(app, conn, monkeypatch):
+async def test_group_button_sends_two_separate_tables_without_raw_grades(app, conn, monkeypatch):
     from aiogram.methods import SendPhoto
     from queue_bot.services import journal_overview_image
 
     app[0]["subjects"].append({"id": 7, "name": "Філософія"})
     for uid, subject, number, grade in (
         (1, "Філософія", 1, 4.499), (1, "Предмет", 1, 0), (100, "Філософія", 1, 4.5),
+        (1, "Тестовий модуль Тета", 3, 3.5),
     ):
         journal.submit(conn, uid, app[0]["subjects"], {
             "subject_key": subject_name(subject), "kind": "lab", "number": number,
@@ -74,23 +75,26 @@ async def test_group_button_sends_all_students_attestations_without_raw_grades(a
     snapshots = []
     original = journal_overview_image.render_group
 
-    def render(period, names, by_student):
-        snapshots.append((names, by_student))
-        return original(period, names, by_student)
+    def render(period, names, by_student, *, attestation):
+        snapshots.append((attestation, names, by_student))
+        return original(period, names, by_student, attestation=attestation)
 
     monkeypatch.setattr(journal_overview_image, "render_group", render)
     await send(app, "Електронний журнал", uid=100)
     app[1].reset_mock()
     await choose_from_state(app, "group_overview", uid=100)
-    names, by_student = snapshots[0]
-    assert names[0] == "Філософія"
-    by_name = dict(by_student)
-    assert by_name["Петренко Іван"][0] == (4, None)
-    assert by_name["Петренко Іван"][names.index("Предмет")] == (0, None)
-    assert by_name["Адмін Власник"][0] == (5, None)
+    (first, names, rows_first), (second, names_second, rows_second) = snapshots
+    assert (first, second) == (1, 2)
+    assert names[0] == "Філософія" and names_second == names
+    assert dict(rows_first)["Петренко Іван"][0] == 4
+    assert dict(rows_first)["Петренко Іван"][names.index("Предмет")] == 0
+    assert dict(rows_first)["Адмін Власник"][0] == 5
+    assert dict(rows_second)["Петренко Іван"][0] is None
+    assert dict(rows_second)["Петренко Іван"][names.index("Тестовий модуль Тета")] == 4
     assert "Приватна примітка" not in str(snapshots)
-    photo = next(call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendPhoto))
-    assert photo.protect_content is False
+    photos = [call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendPhoto)]
+    assert [photo.caption for photo in photos] == ["Журнал групи · Атестація 1", "Журнал групи · Атестація 2"]
+    assert all(photo.protect_content is False for photo in photos)
     menu = app[1].call_args.args[0]
     assert not any("Петренко" in b.text for row in menu.reply_markup.inline_keyboard for b in row)
     assert len([b for row in menu.reply_markup.inline_keyboard for b in row]) <= 3

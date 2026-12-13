@@ -100,7 +100,7 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
 
     if screen in ("overview", "group_overview"):
         group = screen == "group_overview"
-        lines.append("\n<b>Журнал групи</b> · лише атестації." if group else "\n<b>Мої оцінки</b>")
+        lines.append("\n<b>Журнал групи</b> · дві окремі таблиці за атестаціями." if group else "\n<b>Мої оцінки</b>")
         if group:
             rows.append([button("Мої оцінки", "overview")])
         else:
@@ -289,11 +289,15 @@ async def _overview(event, state, conn, subjects, context, *, group=False):
     context["overview"] = screen = "group_overview" if group else "overview"
     message = event.message if hasattr(event, "message") else event
     if group:
-        columns, rows = journal_overview_image.group_attestation_table(
-            data["subjects"], data["students"], data["averages"],
-        )
-        pages = await asyncio.to_thread(journal_overview_image.render_group, data["period"], columns, rows)
-        label = "Журнал групи · атестації"
+        reports = []
+        for attestation in (1, 2):
+            columns, rows = journal_overview_image.group_attestation_table(
+                data["subjects"], data["students"], data["averages"], attestation=attestation,
+            )
+            pages = await asyncio.to_thread(
+                journal_overview_image.render_group, data["period"], columns, rows, attestation=attestation,
+            )
+            reports.append((f"Журнал групи · Атестація {attestation}", pages))
 
         def check_access():
             admins.require_admin(conn, uid)
@@ -303,18 +307,19 @@ async def _overview(event, state, conn, subjects, context, *, group=False):
         pages = await asyncio.to_thread(
             journal_overview_image.render_personal, student["name"], data["period"], sections,
         )
-        label = "Мої оцінки"
+        reports = [("Мої оцінки", pages)]
 
         def check_access():
             return None
 
     note = None
-    try:
-        await _deliver_overview(message, pages, label, check_access,
-                                protect_content=group and not admins.is_owner(conn, uid))
-    except _TEMPORARY_SEND_ERRORS as error:
-        log.warning("Could not deliver a journal overview after retry: %s", type(error).__name__)
-        note = "⚠️ Telegram тимчасово не надіслав усю відомість."
+    for label, pages in reports:
+        try:
+            await _deliver_overview(message, pages, label, check_access,
+                                    protect_content=group and not admins.is_owner(conn, uid))
+        except _TEMPORARY_SEND_ERRORS as error:
+            log.warning("Could not deliver a journal overview after retry: %s", type(error).__name__)
+            note = "⚠️ Telegram тимчасово не надіслав усю відомість."
     await _render(event, state, data, context, screen, note=note)
 
 
