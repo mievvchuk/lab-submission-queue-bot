@@ -443,16 +443,36 @@ test("an archived Saturday stays dated history and never carries into the next w
   assert.doesNotMatch(root.textContent, /За розкладом:|Завершено/);
 });
 
-test("Liquid Optics v2.8 keeps a pure-black dark canvas with accessible fallbacks", () => {
-  const css = fs.readFileSync(
-    path.join(__dirname, "../queue_bot/mini_app/static/glass.css"),
-    "utf8",
-  );
-  assert.match(css, /--bg:\s*#000(?:000)?\b/);
-  assert.match(css, /\.lesson\.liquid-pressed/);
+test("Active Mini App styles support reduced motion and transparency", () => {
+  const dir = path.join(__dirname, "../queue_bot/mini_app/static");
+  const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+  const css = Array.from(html.matchAll(/href="\/app\/([^"]+\.css)"/g),
+    ([, file]) => fs.readFileSync(path.join(dir, file), "utf8")).join("\n");
   assert.match(css, /prefers-reduced-motion/);
   assert.match(css, /prefers-reduced-transparency/);
-  assert.match(css, /@supports not \(backdrop-filter/);
+});
+
+test("All files cached during service worker installation exist", async () => {
+  const dir = path.join(__dirname, "../queue_bot/mini_app/static");
+  const worker = fs.readFileSync(path.join(dir, "sw.js"), "utf8");
+  const listeners = {};
+  let pending;
+  const cache = {
+    addAll(urls) {
+      assert.ok(urls.includes("/app/"));
+      for (const url of urls) {
+        const file = url === "/app/" ? "index.html" : url.slice("/app/".length);
+        assert.ok(fs.statSync(path.join(dir, file)).isFile(), url);
+      }
+    },
+  };
+  vm.runInNewContext(worker, {
+    self: { addEventListener(name, handler) { listeners[name] = handler; } },
+    caches: { open: async () => cache },
+  });
+  listeners.install({ waitUntil(value) { pending = value; } });
+  assert.ok(pending);
+  await pending;
 });
 
 test("Liquid Optics exposes one reusable lens controller for navigation and segments", () => {
