@@ -63,9 +63,9 @@ async def test_journal_privacy_forged_identity_and_admin_mode(client, conn):
     row = journal.view(conn,1,SUBJECTS,period='2026-2027:1')['records'][0]
     url = '/api/miniapp/journal'
     own = await (await client.get(url+'?period=2026-2027:1',headers=headers(2))).json()
-    assert len(own['records']) == 1 and len(own['students']) == 3
-    assert own['records'][0]['can_edit'] is False
-    assert 'note' not in own['records'][0] and 'review_note' not in own['records'][0]
+    assert own['records'] == []
+    assert [student['id'] for student in own['students']] == [target]
+    assert list(own['averages']) == [str(target)]
     assert (await client.get(url+'?scope=group',headers=headers(1))).status == 403
     assert (await client.get(url+'?scope=group',headers=headers(100))).status == 403
     assert (await client.post(url,headers=headers(1),json=payload(user_id=target))).status == 403

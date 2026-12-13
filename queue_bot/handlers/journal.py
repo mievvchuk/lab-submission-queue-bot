@@ -9,10 +9,10 @@ from uuid import uuid4
 
 from aiogram.exceptions import TelegramNetworkError, TelegramServerError
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
 
 from queue_bot.handlers.common import journal_web_app, show
-from queue_bot.services import admins, journal
+from queue_bot.services import admins, journal, journal_overview_image
 from queue_bot.services.errors import BotError
 
 
@@ -93,28 +93,32 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
         if navigation:
             rows.append(navigation)
 
-    if screen == "subjects":
-        lines.append(f"\n<b>{html.escape(student['name']) if student and data['group'] else 'Мої оцінки'}</b>\nОберіть предмет.")
-        if not data["group"]:
-            lines.append("Швидке введення: <code>Назва предмета 4545544</code>. Кожна цифра — окрема оцінка.")
-        paged([button(s["name"], "subject", s["key"]) for s in data["subjects"]], args[0] if args else 0, "subjects")
-        rows.append([button("Навчальний період", "periods")])
-        if context["admin"]:
-            rows.append([button("Журнал групи" if not data["group"] else "Інший студент", "students")])
-            if data["group"]:
-                rows.append([button("Мої оцінки", "personal")])
-        if target_app := journal_web_app():
-            rows.append([InlineKeyboardButton(text="Відкрити в Мініапці", web_app=target_app)])
+    if screen in ("overview", "group_overview"):
+        group = screen == "group_overview"
+        lines.append("\n<b>Журнал групи</b> · лише атестації." if group else "\n<b>Мої оцінки</b>")
+        if group:
+            rows.append([button("Мої оцінки", "overview")])
+        else:
+            if target_app := journal_web_app():
+                rows.append([InlineKeyboardButton(text="Відкрити в Мініапці", web_app=target_app)])
+            rows.append([button("Змінити оцінки", "subjects")])
+            if context["admin"]:
+                rows.append([button("Журнал групи", "group_overview")])
+        if len(data["periods"]) > 1 or not group:
+            rows.append([button("Навчальний період", "periods")])
+        if note:
+            rows.append([button("Повторити зображення", screen)])
 
-    elif screen == "students":
-        lines.append("\n<b>Журнал групи</b>\nОберіть студента.")
-        paged([button(s["name"], "student", s["id"]) for s in data["students"]], args[0] if args else 0, "students")
-        rows.append([button("‹ Мої оцінки", "personal")])
+    elif screen == "subjects":
+        lines.append("\n<b>Мої оцінки</b>\nОберіть предмет.")
+        lines.append("Швидке введення: <code>Назва предмета 4545544</code>. Кожна цифра — окрема оцінка.")
+        paged([button(s["name"], "subject", s["key"]) for s in data["subjects"]], args[0] if args else 0, "subjects")
+        rows.append([button("‹ До відомості", "overview")])
 
     elif screen == "periods":
         lines.append("\nОберіть навчальний період.")
         paged([button(_period_label(p), "period", p) for p in data["periods"]], args[0] if args else 0, "periods")
-        rows.append([button("‹ До предметів", "subjects")])
+        rows.append([button("‹ До відомості", context.get("overview", "overview"))])
 
     else:
         if not subject or not student:
@@ -254,15 +258,63 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
 
 def _view(conn, uid, subjects, context, *, group=False):
     context["admin"] = admins.is_admin(conn, uid)
-    mode = group or context.get("student") is not None
-    return journal.view(conn, uid, subjects, group=mode, period=context.get("period"))
+    return journal.view(conn, uid, subjects, group=group, period=context.get("period"))
+
+
+async def _deliver_overview(message, pages, label, check_access):
+    # Telegram albums accept 2–10 images. A short report is one protected photo.
+    for start in range(0, len(pages), 10):
+        check_access()
+        batch = pages[start:start + 10]
+        files = [BufferedInputFile(content, filename=f"journal-{start + i}.png")
+                 for i, content in enumerate(batch, 1)]
+        if len(files) == 1:
+            await _retry_send(message.answer_photo, files[0], caption=label, protect_content=True)
+        else:
+            media = [InputMediaPhoto(media=file, caption=label if index == 0 else None)
+                     for index, file in enumerate(files)]
+            await _retry_send(message.answer_media_group, media=media, protect_content=True)
+
+
+async def _overview(event, state, conn, subjects, context, *, group=False):
+    context.pop("student", None)
+    uid = event.from_user.id
+    data = _view(conn, uid, subjects, context, group=group)
+    context["period"] = data["period"]
+    context["overview"] = screen = "group_overview" if group else "overview"
+    message = event.message if hasattr(event, "message") else event
+    if group:
+        columns, rows = journal_overview_image.group_attestation_table(
+            data["subjects"], data["students"], data["averages"],
+        )
+        pages = await asyncio.to_thread(journal_overview_image.render_group, data["period"], columns, rows)
+        label = "Журнал групи · атестації"
+
+        def check_access():
+            admins.require_admin(conn, uid)
+    else:
+        student = next(row for row in data["students"] if row["id"] == data["viewer_id"])
+        sections = journal_overview_image.personal_sections(data["subjects"], data["records"], data["viewer_id"])
+        pages = await asyncio.to_thread(
+            journal_overview_image.render_personal, student["name"], data["period"], sections,
+        )
+        label = "Мої оцінки"
+
+        def check_access():
+            return None
+
+    note = None
+    try:
+        await _deliver_overview(message, pages, label, check_access)
+    except _TEMPORARY_SEND_ERRORS as error:
+        log.warning("Could not deliver a journal overview after retry: %s", type(error).__name__)
+        note = "⚠️ Telegram тимчасово не надіслав усю відомість."
+    await _render(event, state, data, context, screen, note=note)
 
 
 async def open_journal(message, state, conn, subjects):
-    context = {}
-    data = _view(conn, message.from_user.id, subjects, context)
     await state.clear()
-    await _render(message, state, data, context)
+    await _overview(message, state, conn, subjects, {})
 
 
 async def grade_series_input(message, conn, subjects, raw_state=None):
@@ -304,11 +356,22 @@ async def journal_action(callback, state, conn, subjects):
     action, *args = context["actions"][index]
     context = context.copy()
     uid = callback.from_user.id
+    if action in ("group_overview", "student", "students") or (
+        context.get("student") is not None and action not in ("personal", "overview")
+    ):
+        await _overview(callback, state, conn, subjects, context, group=True)
+        return
+    if action in ("overview", "personal", "period"):
+        if action == "period":
+            context["period"] = args[0]
+        await _overview(callback, state, conn, subjects, context,
+                        group=action == "period" and context.get("overview") == "group_overview")
+        return
     if action == "grade":
         await _save_grade(callback, state, conn, subjects, context, args[0])
         return
     if action == "delete_grade":
-        journal.delete_grade(conn, uid, context["draft"], admin_mode=context.get("student") is not None)
+        journal.delete_grade(conn, uid, context["draft"])
         data = _view(conn, uid, subjects, context)
         destination = context["return_to"]
         if not any(subject["key"] == context["subject"] for subject in data["subjects"]):
@@ -316,22 +379,17 @@ async def journal_action(callback, state, conn, subjects):
         await _render(callback, state, data, context, *destination, note="✅ Оцінку видалено.")
         return
     selecting_subject = action == "subject" and bool(args) and isinstance(args[0], str)
-    if action == "student":
-        context["student"] = args[0]
-    elif action == "personal":
-        context.pop("student", None)
-    elif action == "period":
-        context["period"] = args[0]
-    elif selecting_subject:
+    if selecting_subject:
         context["subject"] = args[0]
         context.pop("attestation", None)
         args = []
-    data = _view(conn, uid, subjects, context, group=action == "students")
+    data = _view(conn, uid, subjects, context,
+                 group=action == "periods" and context.get("overview") == "group_overview")
     context["period"] = data["period"]
     if action == "image" or selecting_subject:
         note = None
         try:
-            await _send_image(callback, conn, data, context)
+            await _send_image(callback, data, context)
         except _TEMPORARY_SEND_ERRORS as error:
             log.warning("Could not deliver a journal image after retry: %s", type(error).__name__)
             note = "⚠️ Telegram тимчасово не зміг надіслати таблицю. Натисніть «Зображення оцінок», щоб спробувати ще раз."
@@ -340,16 +398,13 @@ async def journal_action(callback, state, conn, subjects):
         elif note:
             await _retry_send(callback.message.answer, note)
         return
-    if action in ("student", "personal", "period"):
-        await _render(callback, state, data, context)
-    else:
-        await _render(callback, state, data, context, action, *args)
+    await _render(callback, state, data, context, action, *args)
 
 
-async def _send_image(callback, conn, data, context):
+async def _send_image(callback, data, context):
     from queue_bot.services import journal_image
 
-    target = context.get("student") or data["viewer_id"]
+    target = data["viewer_id"]
     student = next((row for row in data["students"] if row["id"] == target), None)
     subject = next((row for row in data["subjects"] if row["key"] == context.get("subject")), None)
     if not student or not subject:
@@ -363,18 +418,19 @@ async def _send_image(callback, conn, data, context):
     images = await asyncio.to_thread(
         journal_image.render_journal, subject, student, data["period"], records, averages, coursework,
     )
-    if data["group"]:
-        admins.require_admin(conn, callback.from_user.id)
     for index, content in enumerate(images, 1):
         await _retry_send(
             callback.message.answer_photo, BufferedInputFile(content, filename=f"journal-{index}.png"),
             caption=f"📘 {html.escape(subject['name'])} · {index}/{len(images)}" if len(images) > 1 else None,
+            protect_content=True,
         )
 
 
 async def _save_grade(event, state, conn, subjects, context, value):
     uid = event.from_user.id
-    journal.submit(conn, uid, subjects, {**context["draft"], "grade": value}, admin_mode=context.get("student") is not None)
+    if context.get("student") is not None:
+        raise BotError("Оберіть свої оцінки в електронному журналі.")
+    journal.submit(conn, uid, subjects, {**context["draft"], "grade": value})
     data = _view(conn, uid, subjects, context)
     await _render(event, state, data, context, *context["return_to"], note="✅ Оцінку збережено.")
 
