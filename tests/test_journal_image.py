@@ -70,7 +70,7 @@ def test_overview_images_paginate_large_reports_and_preserve_privacy():
         "1": {"average": 0}, "2": {"average": 4.25}, "all": {"average": 2},
     }}})
     assert names[0] == "Філософія" and len(rows) == 51
-    assert rows[0][1][0] == (0, 4.25) and rows[1][1][0] == (None, None)
+    assert rows[0][1][0] == (0, 4) and rows[1][1][0] == (None, None)
     group = report.render_group("2026-2027:1", names, rows)
     assert len(group) == 6
     for content in images + group:

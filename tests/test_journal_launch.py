@@ -65,7 +65,7 @@ async def test_group_button_sends_all_students_attestations_without_raw_grades(a
 
     app[0]["subjects"].append({"id": 7, "name": "Філософія"})
     for uid, subject, number, grade in (
-        (1, "Філософія", 1, 4), (1, "Предмет", 1, 0), (100, "Філософія", 1, 5),
+        (1, "Філософія", 1, 4.499), (1, "Предмет", 1, 0), (100, "Філософія", 1, 4.5),
     ):
         journal.submit(conn, uid, app[0]["subjects"], {
             "subject_key": subject_name(subject), "kind": "lab", "number": number,
@@ -90,7 +90,7 @@ async def test_group_button_sends_all_students_attestations_without_raw_grades(a
     assert by_name["Адмін Власник"][0] == (5, None)
     assert "Приватна примітка" not in str(snapshots)
     photo = next(call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendPhoto))
-    assert photo.protect_content is True
+    assert photo.protect_content is False
     menu = app[1].call_args.args[0]
     assert not any("Петренко" in b.text for row in menu.reply_markup.inline_keyboard for b in row)
     assert len([b for row in menu.reply_markup.inline_keyboard for b in row]) <= 3
@@ -128,6 +128,19 @@ async def test_group_callback_checks_admin_role_before_sending_any_report(app, m
 
 
 @pytest.mark.asyncio
+async def test_group_report_stays_protected_for_admin_who_does_not_own_the_bot(app, conn):
+    from aiogram.methods import SendPhoto
+    from queue_bot.services import admins
+
+    admins.add_admin(conn, 100, 1)
+    await send(app, "Електронний журнал", uid=1)
+    app[1].reset_mock()
+    await choose_from_state(app, "group_overview", uid=1)
+    photo = next(call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendPhoto))
+    assert photo.protect_content is True
+
+
+@pytest.mark.asyncio
 async def test_long_personal_report_is_delivered_as_one_private_album(app, monkeypatch):
     from aiogram.methods import SendMediaGroup
     from queue_bot.services import journal_overview_image
@@ -135,7 +148,7 @@ async def test_long_personal_report_is_delivered_as_one_private_album(app, monke
     monkeypatch.setattr(journal_overview_image, "render_personal", lambda *_: [b"first", b"second", b"third"])
     await send(app, "Електронний журнал", uid=1)
     album, = [call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendMediaGroup)]
-    assert album.chat_id == 1 and album.protect_content
+    assert album.chat_id == 1 and album.protect_content is False
     assert [item.media.data for item in album.media] == [b"first", b"second", b"third"]
 
 
@@ -163,7 +176,7 @@ async def test_personal_button_immediately_sends_all_subjects_but_only_own_grade
     assert "Мої оцінки" in app[1].call_args.args[0].text
     photo = next(call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendPhoto))
     assert photo.photo.data.startswith(b"\x89PNG")
-    assert photo.chat_id == uid
+    assert photo.chat_id == uid and photo.protect_content is False
     menu = app[1].call_args.args[0]
     buttons = [b.text for row in menu.reply_markup.inline_keyboard for b in row]
     assert "Предмет" not in buttons and "Філософія" not in buttons

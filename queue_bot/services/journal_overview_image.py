@@ -6,6 +6,7 @@ from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
 
 from queue_bot.services.journal_image import _ASSETS, _journal_rows, _shorten
+from queue_bot.services.journal_layout import attestation_grade
 from queue_bot.services.lesson_scheduler import subject_name
 
 _INK = "#18212e"
@@ -47,7 +48,7 @@ def group_attestation_table(subjects, students, averages):
         cells = []
         for subject in subjects:
             detail = summaries.get(subject["key"], {})
-            cells.append(tuple(detail.get(str(n), {}).get("average") for n in (1, 2)))
+            cells.append(tuple(attestation_grade(detail.get(str(n), {})) for n in (1, 2)))
         rows.append((student["name"], cells))
     return names, rows
 
@@ -165,7 +166,7 @@ def render_group(period, subjects, rows):
         width = right + _PAD
         image = Image.new("RGB", (width, bottom + 38), "white")
         draw = ImageDraw.Draw(image)
-        _heading(draw, "Журнал групи", "Лише середні бали за атестації", period, (big, label), width)
+        _heading(draw, "Журнал групи", "Лише атестаційні бали", period, (big, label), width)
         draw.rectangle((left, _TOP, right, _TOP + header_h), fill=_HEADER)
         draw.text((left + 12, _TOP + 33), "Студент", font=body, fill=_INK)
         for i, subject in enumerate(columns):
