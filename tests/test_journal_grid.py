@@ -121,11 +121,20 @@ def test_attestation_split(name,first,second):
 def test_summary_averages_only_filled_cells():
     subject = layout('Тестовий модуль Альфа')
     cell = lambda number, grade, kind='lab': {'kind':kind,'number':number,'grade':grade}
-    assert summary(subject, []) == {k:{'average':None,'filled':0,'total':t} for k,t in (('1',12),('2',9),('all',21))}
+    assert summary(subject, []) == {k:{'average':None,'filled':0,'total':t, **({'attestation_grade': None} if k != 'all' else {})} for k,t in (('1',12),('2',9),('all',21))}
     result = summary(subject, [cell(1,5), cell(1,4), cell(2,4), cell(5,3), cell(6,2), cell(1,1,kind='attestation'), cell(99,5)])
-    assert result['1'] == {'average':4.33,'filled':3,'total':12}
-    assert result['2'] == {'average':2.5,'filled':2,'total':9}
+    assert result['1'] == {'average':4.33,'filled':3,'total':12,'attestation_grade':5}
+    assert result['2'] == {'average':2.5,'filled':2,'total':9,'attestation_grade':3}
     assert result['all']['average'] == 3.6
+
+
+@pytest.mark.parametrize("values,expected", [([4.001], 5), ([4], 4), ([0], 0), ([], None)])
+def test_attestation_score_ceil_uses_unrounded_mean(values, expected):
+    subject = layout("Предмет")
+    cells = [{"kind": "lab", "number": 1, "grade": value} for value in values]
+    result = summary(subject, cells)
+    assert result["1"]["attestation_grade"] == expected
+    assert "attestation_grade" not in result["all"]
 
 
 def test_view_returns_averages_per_student(conn,make_user):

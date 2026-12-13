@@ -1174,6 +1174,9 @@ window.createPI231Features = function (H) {
   const compactJournal = () => Boolean(window.matchMedia?.('(max-width: 700px)').matches);
   const gradeValue = value => value == null ? 'Не внесено' : String(value);
   const gradeSummary = value => value == null ? '—' : Number(value).toLocaleString('uk-UA',{maximumFractionDigits:2});
+  const attestationSummary = stats => gradeSummary(
+    stats?.attestation_grade ?? (stats?.average == null ? null : Math.ceil(stats.average)),
+  );
   const journalDueDate = value => value ? value.split('-').reverse().join('.') : '';
   function gradeEditor(description, record, save, remove) {
     if(S.busy)return;
@@ -1420,7 +1423,7 @@ window.createPI231Features = function (H) {
       const averages=subject.coursework_for?null:el('div',{class:'personal-averages'},...[1,2,'all'].map(n=>{
         const average=summary?.[String(n)];
         const due=rows(data.dates).find(d=>d.subject_key===subject.key&&d.number===n)?.due_date;
-        return el('div',{},small(n==='all'?'Середній за семестр':'Атестація '+n),el('strong',{},gradeSummary(average?.average)),due?small('Дата: '+journalDueDate(due)):null);
+        return el('div',{},small(n==='all'?'Середній за семестр':'Атестація '+n),el('strong',{},n==='all'?gradeSummary(average?.average):attestationSummary(average)),due?small('Дата: '+journalDueDate(due)):null);
       }));
       const subjectNav=el('nav',{class:'personal-subject-nav','aria-label':'Мої предмети'},...subjects.map(s=>el('button',{type:'button','aria-current':s.key===selected?'page':null,onclick:()=>route(s.key)},s.name)));
       const workList=works(subject);
@@ -1586,7 +1589,7 @@ window.createPI231Features = function (H) {
       return el('section',{class:'mobile-group-journal','aria-label':'Оцінки студента'},
         field('Студент',chooser),
         subject.coursework_for?null:journalTabs(tabs,journalAttestation,value=>{journalAttestation=value;draw();},'Атестації'),
-        !subject.coursework_for&&journalAttestation?el('div',{class:'mobile-journal-summary'},small('Середній бал'),el('strong',{},summary?.average!=null?Number(summary.average).toFixed(2):'—'),due?small('Дата: '+journalDueDate(due)):null,semester!=null?small('Семестр: '+Number(semester).toFixed(2)):null):null,
+        !subject.coursework_for&&journalAttestation?el('div',{class:'mobile-journal-summary'},small('Атестаційний бал'),el('strong',{},attestationSummary(summary)),due?small('Дата: '+journalDueDate(due)):null,semester!=null?small('Семестр: '+Number(semester).toFixed(2)):null):null,
         el('div',{class:'mobile-grade-list'},...cards),
         cards.length?null:el('p',{class:'notice'},'У цьому розділі немає робіт.'));
     };
@@ -1610,10 +1613,10 @@ window.createPI231Features = function (H) {
           const due=rows(data.dates).find(d=>d.subject_key===subject.key&&d.number===g.number&&g.kind==='average')?.due_date;
           return el('th',{colspan:g.parts,scope:'colgroup',class:g.kind==='average'?'journal-average':null},g.title,due?el('small',{},due):null);
         })),
-          el('tr',{},columns.map(c=>el('th',{scope:'col',class:c.kind==='average'?'journal-average':null},c.optional_last&&c.part===3?'3*':c.kind==='average'?'Сер. бал':String(c.part)))));
+          el('tr',{},columns.map(c=>el('th',{scope:'col',class:c.kind==='average'?'journal-average':null},c.optional_last&&c.part===3?'3*':c.kind==='average'?(c.number==='all'?'Сер. бал':'Бал'):String(c.part)))));
         const recordIndex=new Map(rows(data.records).filter(r=>r.subject_key===subject.key).map(r=>[[r.user_id,r.kind,r.number,r.part||1].join(':'),r]));
         const body=el('tbody',{},students.map(student=>el('tr',{class:student.id===data.viewer_id?'journal-own-row':''},el('th',{scope:'row',class:'journal-name'},student.name),columns.map(column=>{
-          if(column.kind==='average'){const a=data.averages?.[student.id]?.[subject.key]?.[column.number];return el('td',{class:'journal-average'},a&&a.average!==null?a.average.toFixed(2):'—');}
+          if(column.kind==='average'){const a=data.averages?.[student.id]?.[subject.key]?.[column.number];return el('td',{class:'journal-average'},column.number==='all'?gradeSummary(a?.average):attestationSummary(a));}
           const record=recordIndex.get([student.id,column.kind,column.number,column.part].join(':'));
           const configured=subject.labs?.find(l=>l.number===column.number)?.parts||1;
           const editable=record?record.can_edit:((student.id===data.viewer_id||data.group)&&!column.legacy&&column.part<=configured);
