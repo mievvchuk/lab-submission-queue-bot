@@ -15,4 +15,4 @@ Check narrow screens, long subject names, keyboard focus, and reduced motion. Ve
 
 The exchange screen distinguishes incoming and outgoing requests. Only recipients can accept or decline. The server validates entry revisions and expiration.
 
-Run `node scripts/check_figma_design.cjs [path-to-playwright] [optional-output-directory]` with local fixtures. Review the generated screenshots and any overflow or interaction failures. Use the backend tests for competing reservations and authorization.
+Run `node --test tests/mini_app_frontend.test.cjs tests/mini_app_features.test.cjs tests/pwa_install.test.cjs` for automated interface checks. Use the backend tests for competing reservations and authorization.
