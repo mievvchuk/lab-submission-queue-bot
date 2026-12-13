@@ -1,6 +1,6 @@
 # Video guides
 
-The Help screen includes Ukrainian narration, captions, and written instructions for joining a queue, completing work, swapping places, appearance settings, and installation on a phone or computer. Browser installation prompts vary by platform. See the [Safari guide](https://support.apple.com/guide/iphone/iphea86e5236/ios) and [Chrome guide](https://support.google.com/chrome/answer/9658361).
+The published clips use text cards instead of live catalog screenshots. The Help screen includes Ukrainian narration, captions, and written instructions for joining a queue, completing work, swapping places, appearance settings, and installation on a phone or computer. Browser installation prompts vary by platform. See the [Safari guide](https://support.apple.com/guide/iphone/iphea86e5236/ios) and [Chrome guide](https://support.google.com/chrome/answer/9658361).
 
 ## Rebuilding a recording
 

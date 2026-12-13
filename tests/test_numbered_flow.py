@@ -198,7 +198,7 @@ async def test_single_known_lab_finishes_immediately_with_correct_history(conn, 
 @pytest.mark.asyncio
 async def test_full_first_ten_still_waits_for_numbered_selection(conn, app, make_user):
     for uid, surname in enumerate(['Мельник', 'Романюк', 'Кравчук', 'Савчук', 'Шевчук',
-                                   'Бойко', 'Ткачук', 'Поліщук', 'Ковальчук'], start=3):
+                                   'Бойко', 'Ткачук', 'Поліщук', 'Демонстраційний'], start=3):
         make_user(uid, surname + ' Іван')
     for uid in range(2, 12):
         queues.join_queue(conn, uid, app[2])

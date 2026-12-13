@@ -5,12 +5,12 @@ import pytest
 from queue_bot.services import coursework_priority, queues
 
 ADMIN = 100
-KONDRATIUK = 2  # teacher_id з data/subjects.json
+INSTRUCTOR_A = 2
 DATA = {
     "from": "2026-11-09",
     "to": "2026-11-13",
     "skip_subject_ids": [7],
-    "supervisors": [{"teacher_id": KONDRATIUK, "students": ["Петренко Іван", "Шевчук Марія"]}],
+    "supervisors": [{"teacher_id": INSTRUCTOR_A, "students": ["Петренко Іван", "Шевчук Марія"]}],
 }
 
 
@@ -29,7 +29,7 @@ def names(conn, session_id):
 def test_supervised_students_go_before_labs_in_order_of_signup(conn, make_user, week):
     for t, name in ((1, "Коваль Олена"), (2, "Бондар Олег"), (3, "Петренко Іван"), (4, "Шевчук Марія")):
         make_user(t, name)
-    s = queues.create_session(conn, ADMIN, 2, KONDRATIUK, "ЛМВ")
+    s = queues.create_session(conn, ADMIN, 2, INSTRUCTOR_A, "ТБМ")
     for t in (1, 2, 3, 4):
         queues.join_queue(conn, t, s)
 
@@ -42,7 +42,7 @@ def test_supervised_students_go_before_labs_in_order_of_signup(conn, make_user, 
 def test_other_teacher_queue_is_unchanged(conn, make_user, week):
     make_user(1, "Коваль Олена")
     make_user(3, "Петренко Іван")
-    s = queues.create_session(conn, ADMIN, 2, 3, "ЛМВ")  # Щуцький, не керівник Петренка
+    s = queues.create_session(conn, ADMIN, 2, 3, "ТБМ")  # Тестовий, не керівник Петренка
     queues.join_queue(conn, 1, s)
     queues.join_queue(conn, 3, s)
 
@@ -52,8 +52,8 @@ def test_other_teacher_queue_is_unchanged(conn, make_user, week):
 def test_outside_dates_and_skipped_subject_do_not_apply(conn, make_user, monkeypatch):
     monkeypatch.setattr(coursework_priority, "load", lambda path=None: DATA)
     make_user(3, "Петренко Іван")
-    lesson = queues.create_session(conn, ADMIN, 2, KONDRATIUK, "ЛМВ")
-    coursework = queues.create_session(conn, ADMIN, 7, KONDRATIUK, "Курсова")
+    lesson = queues.create_session(conn, ADMIN, 2, INSTRUCTOR_A, "ТБМ")
+    coursework = queues.create_session(conn, ADMIN, 7, INSTRUCTOR_A, "Курсова")
     user_id = conn.execute("SELECT id FROM users WHERE telegram_id = 3").fetchone()["id"]
 
     assert coursework_priority.applies(conn, queues.get_session(conn, lesson), user_id, today=date(2026, 11, 10))
@@ -62,32 +62,34 @@ def test_outside_dates_and_skipped_subject_do_not_apply(conn, make_user, monkeyp
     assert not coursework_priority.applies(conn, queues.get_session(conn, coursework), user_id, today=date(2026, 11, 10))
 
 
-def test_missing_file_disables_feature(conn, make_user, tmp_path):
+def test_missing_settings_disable_priority(conn, make_user, monkeypatch):
     make_user(3, "Петренко Іван")
-    s = queues.create_session(conn, ADMIN, 2, KONDRATIUK, "ЛМВ")
-    assert coursework_priority.load(str(tmp_path / "nope.json")) is None
+    s = queues.create_session(conn, ADMIN, 2, INSTRUCTOR_A, "ТБМ")
+    from queue_bot.services.catalog_settings import settings
+    monkeypatch.delitem(settings, "priority", raising=False)
+    assert coursework_priority.load() is None
     assert not coursework_priority.applies(conn, queues.get_session(conn, s), 1, data={})
 
 
-def test_shipped_data_file_is_valid():
+def test_database_priority_settings_are_valid():
     data = coursework_priority.load()
     date.fromisoformat(data["from"]), date.fromisoformat(data["to"])
     assert all(isinstance(t["teacher_id"], int) and isinstance(t["students"], list) for t in data["supervisors"])
 
 
 def test_apostrophe_variants_match(conn, make_user):
-    make_user(5, "Дар’єв Даниїл")
-    s = queues.create_session(conn, ADMIN, 2, KONDRATIUK, "ЛМВ")
+    make_user(5, "Зор’яний Марко")
+    s = queues.create_session(conn, ADMIN, 2, INSTRUCTOR_A, "ТБМ")
     user_id = conn.execute("SELECT id FROM users WHERE telegram_id = 5").fetchone()["id"]
-    data = dict(DATA, supervisors=[{"teacher_id": KONDRATIUK, "students": ["Дар`єв Даниїл"]}])
+    data = dict(DATA, supervisors=[{"teacher_id": INSTRUCTOR_A, "students": ["Зор`яний Марко"]}])
     assert coursework_priority.applies(conn, queues.get_session(conn, s), user_id, today=date(2026, 11, 10), data=data)
 
 
 def test_promote_existing_moves_already_queued_coursework_students_forward(conn, make_user):
     for t, name in ((1, "Коваль Олена"), (2, "Петренко Іван"), (3, "Бондар Олег"), (4, "Шевчук Марія")):
         make_user(t, name)
-    own = queues.create_session(conn, ADMIN, 2, KONDRATIUK, "ЛМВ")
-    other = queues.create_session(conn, ADMIN, 2, 3, "ЛМВ")  # Щуцький
+    own = queues.create_session(conn, ADMIN, 2, INSTRUCTOR_A, "ТБМ")
+    other = queues.create_session(conn, ADMIN, 2, 3, "ТБМ")  # Тестовий
     for t in (1, 2, 3, 4):
         queues.join_queue(conn, t, own)  # ще до тижня курсових — у звичайному порядку
     for t in (1, 2):
@@ -106,7 +108,7 @@ def test_promote_existing_moves_already_queued_coursework_students_forward(conn,
 def test_promote_existing_does_nothing_outside_dates(conn, make_user):
     make_user(1, "Коваль Олена")
     make_user(2, "Петренко Іван")
-    s = queues.create_session(conn, ADMIN, 2, KONDRATIUK, "ЛМВ")
+    s = queues.create_session(conn, ADMIN, 2, INSTRUCTOR_A, "ТБМ")
     queues.join_queue(conn, 1, s)
     queues.join_queue(conn, 2, s)
 

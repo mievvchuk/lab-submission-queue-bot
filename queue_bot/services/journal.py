@@ -6,18 +6,12 @@ import uuid
 from collections import defaultdict
 from datetime import date
 
+from queue_bot.services.catalog_settings import settings
 from queue_bot.services import admins, users, schedule
 from queue_bot.services.errors import BotError, PermissionDenied
 from queue_bot.services.lesson_scheduler import subject_name
 from queue_bot.services.journal_layout import layout, summary
 from queue_bot.storage.database import transaction, PGConnectionWrapper
-
-
-_PHYSICAL_EDUCATION = "Фізичне виховання"
-_SUBJECT_SHORTCUTS = {
-    **dict.fromkeys(("фв", "фіз", "фізра", "фізкультура", "фізвиховання"), _PHYSICAL_EDUCATION),
-    "пві": "Програмування в Інтернет",
-}
 
 
 def current_period():
@@ -36,7 +30,8 @@ def period_value(value):
 
 def catalog(subjects, schedule_data=None, *, conn=None):
     names = {subject_name(s['name']): s['name'] for s in subjects}
-    names.setdefault(subject_name(_PHYSICAL_EDUCATION), _PHYSICAL_EDUCATION)
+    for label in settings.get("extra", []):
+        names.setdefault(subject_name(label), label)
     data = schedule.read_schedule(conn) if schedule_data is None else schedule_data
     def walk(value):
         if isinstance(value, dict):
@@ -57,7 +52,7 @@ def match_subjects(subjects, label):
     key = subject_name(label)
     if not key:
         return []
-    key = subject_name(_SUBJECT_SHORTCUTS.get(key, key))
+    key = subject_name(settings.get("shortcuts", {}).get(key, key))
     exact = [subject for subject in subjects if subject["key"] == key]
     return exact or [subject for subject in subjects if subject["key"].startswith(key)]
 

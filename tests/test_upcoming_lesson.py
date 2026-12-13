@@ -10,7 +10,7 @@ def now(day, time):
 
 
 def test_upcoming_includes_current_pair_but_not_finished_or_empty_slots(conn):
-    data = {'monday': [{'pair': 1, 'subject': 'КПЗ'}, {'pair': 3, 'subject': 'МН'}]}
+    data = {'monday': [{'pair': 1, 'subject': 'ТЕХ'}, {'pair': 3, 'subject': 'МН'}]}
     first = schedule.get_upcoming_lesson(conn, data, now=now('2026-11-02', '09:49'))
     assert first['number'] == 1 and first['ongoing']
     next_pair = schedule.get_upcoming_lesson(conn, data, now=now('2026-11-02', '09:50'))

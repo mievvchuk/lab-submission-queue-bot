@@ -1328,7 +1328,7 @@ window.createPI231Features = function (H) {
     period.addEventListener('change',()=>open('journal',false,query(data.group,period.value)));
     const subjects=rows(data.subjects);
     const requested=new URLSearchParams(state.query||'').get('subject');
-    const initial=subjects.some(s=>s.key===requested)?requested:subjects.some(s=>s.key===journalSubject)?journalSubject:subjects.find(s=>/конструювання/i.test(s.name))?.key||subjects[0]?.key||'';
+    const initial=subjects.some(s=>s.key===requested)?requested:subjects.some(s=>s.key===journalSubject)?journalSubject:subjects[0]?.key||'';
     const subjectFilter={value:initial};
     const pick=key=>{
       subjectFilter.value=journalSubject=key;

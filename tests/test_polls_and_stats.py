@@ -12,7 +12,7 @@ from queue_bot.handlers.common import (
 )
 from queue_bot.services import polls, queues
 from queue_bot.services.errors import BotError
-from queue_bot.services.subjects import load_subjects
+from tests.sample_catalog import sample_catalog
 
 UK_TZ = ZoneInfo(config.TIMEZONE)
 
@@ -135,7 +135,7 @@ async def test_expired_poll_auto_closes(conn, make_user):
 
 
 def test_global_statistics_and_full_csv(conn, make_user):
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     make_user(201, "Коваленко Марія")
     make_user(202, "Бондаренко Олег")
 
@@ -224,7 +224,7 @@ def test_chart_generators_produce_valid_png(conn, make_user):
     pytest.importorskip("PIL")
     from queue_bot.services import charts
 
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     make_user(401, "Мельник Софія")
     make_user(402, "Шевченко Артем")
 

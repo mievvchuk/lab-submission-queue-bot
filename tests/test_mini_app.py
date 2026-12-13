@@ -58,7 +58,7 @@ async def client(conn, make_user):
 @pytest.mark.asyncio
 async def test_timetable_returns_five_slots_separately_from_real_lessons(client, monkeypatch, tmp_path):
     path = tmp_path / 'schedule.json'
-    path.write_text(json.dumps({'tuesday': [{'pair': 2, 'subject': 'Машинне навчання'}]}), encoding='utf-8')
+    path.write_text(json.dumps({'tuesday': [{'pair': 2, 'subject': 'Тестовий модуль Гама'}]}), encoding='utf-8')
     monkeypatch.setattr(config, 'SCHEDULE_PATH', str(path))
     for date in ('2026-11-03', '2026-11-08'):
         result = await client.get('/api/miniapp/schedule?date=' + date, headers=headers())

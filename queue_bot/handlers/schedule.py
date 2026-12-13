@@ -480,7 +480,7 @@ async def edit_replacement_draft(callback: CallbackQuery, state: FSMContext, con
                 "<b>Додати заміну</b>" if item is None else "<b>Виправити заміну</b>"
             ) + (
                 "\n\nНадішліть номер пари або час екзамену й предмет через <code>|</code>. "
-                "Наприклад, <code>8:30 | КПЗ екзамен | Шулькін | 243а</code>. За потреби додайте викладача, "
+                "Наприклад, <code>8:30 | Предмет екзамен | Прізвище | 101</code>. За потреби додайте викладача, "
                 "аудиторію та попередній предмет у цьому порядку. Щоб очистити поле, введіть тире.\n\n"
                 f"<code>{html.escape(example)}</code>"
             )
@@ -517,7 +517,7 @@ async def process_field_value_text(message: Message, state: FSMContext, conn):
                     raise BotError("Цю пару вже змінено. Відкрийте її знову.")
                 fields = [part.strip() for part in value.split("|")]
                 if not 2 <= len(fields) <= 5:
-                    raise BotError("Введіть номер пари від 1 до 10 і назву у форматі «2 | Архітектура».")
+                    raise BotError("Введіть номер пари від 1 до 10 і назву у форматі «2 | Назва предмета».")
                 number, subject = fields[:2]
                 if not subject or subject == "-" or any(len(part) > 200 for part in fields[1:]):
                     raise BotError("Вкажіть предмет. Кожне текстове поле має містити до 200 символів.")
@@ -528,7 +528,7 @@ async def process_field_value_text(message: Message, state: FSMContext, conn):
                 elif re.fullmatch(r"[1-9]|10", number):
                     item["lesson_number"] = int(number)
                 else:
-                    raise BotError("Введіть номер пари від 1 до 10 або час екзамену, наприклад «8:30 | КПЗ екзамен».")
+                    raise BotError("Введіть номер пари від 1 до 10 або час екзамену, наприклад «8:30 | Предмет екзамен».")
                 for field, part in zip(("teacher", "room", "old_subject"), fields[2:]):
                     value = "" if part == "-" else part
                     if field == "teacher":

@@ -30,7 +30,7 @@ def test_alphabetical_sorting_returns_the_complete_roster(conn):
 
 def test_ukrainian_special_letters_have_their_alphabetical_positions(conn):
     expected = ['Гнатюк Іван', 'Ґалаган Іван', 'Денисюк Іван', 'Емець Іван',
-                'Євчук Андрій', 'Євчук Михайло', 'Жук Іван', 'Зінченко Іван',
+                'Єдиний Андрій', 'Єдиний Максим', 'Жук Іван', 'Зінченко Іван',
                 'Иваненко Іван', 'Іваненко Іван', 'Їжакевич Іван', 'Йовенко Іван',
                 'Коваль Іван', 'Яремчук Іван']
     for name in reversed(expected):

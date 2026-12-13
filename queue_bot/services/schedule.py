@@ -58,7 +58,7 @@ DAY_NAMES_UK = {
 
 def load_schedule_data(path: str | None = None) -> dict:
     path = path or config.SCHEDULE_PATH
-    if not os.path.exists(path):
+    if not path or not os.path.exists(path):
         return {k: [] for k in DAY_KEYS}
     try:
         with open(path, encoding="utf-8") as f:
@@ -103,6 +103,8 @@ def import_legacy_schedule(conn, path: str) -> None:
         if claimed is None:
             return
 
+        if not path:
+            return
         source = Path(path)
         data = json.loads(source.read_text(encoding="utf-8-sig")) if source.exists() else {}
         _import_lessons(conn, data)

@@ -15,13 +15,13 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,Math.max(0,ms)));
 function fixture(topic){
  let joined=topic!=='join',completed=false,remaining=[1,2],accepted=false;
  const expires=new Date(Date.now()+600000).toISOString();
- const queue=()=>({id:1,subject:'Машинне навчання',teacher:'Викладач предмета',type:'lesson',status:'open',count:completed?2:joined?3:2,my_position:completed||!joined?null:accepted?3:2,my_labs:remaining,my_planned_minutes:remaining.length===2?15:10});
+ const queue=()=>({id:1,subject:'Тестовий модуль Гама',teacher:'Викладач предмета',type:'lesson',status:'open',count:completed?2:joined?3:2,my_position:completed||!joined?null:accepted?3:2,my_labs:remaining,my_planned_minutes:remaining.length===2?15:10});
  const request=()=>({token:'synthetic-tutorial-request',session_id:1,status:accepted?'accepted':'pending',expires_at:expires,sender_name:'Інший Студент',target_name:'Студент Приклад',sender_position:accepted?2:3,target_position:accepted?3:2});
  return async route=>{
   const u=new URL(route.request().url()),p=u.pathname;
   if(u.host==='telegram.org')return route.fulfill({contentType:'text/javascript',body:'window.Telegram={WebApp:{initData:"",colorScheme:"light",ready(){},expand(){},onEvent(){}}}'});
   if(p==='/auth/session')return route.fulfill({json:{authenticated:true,csrf:'synthetic-only',login_enabled:true}});
-  if(p==='/api/miniapp/bootstrap')return route.fulfill({json:{today:'2026-11-02',me:{name:'Студент Приклад',is_registered:true,is_admin:false,is_owner:false},queues:[queue()],swaps:topic==='swap'?[request()]:[],outgoing_swaps:[],next_lesson:{date:'2026-11-02',startTime:'11:50',endTime:'13:10',pair:3,lessons:[{subject:'Машинне навчання',room:'231'}]}}});
+  if(p==='/api/miniapp/bootstrap')return route.fulfill({json:{today:'2026-11-02',me:{name:'Студент Приклад',is_registered:true,is_admin:false,is_owner:false},queues:[queue()],swaps:topic==='swap'?[request()]:[],outgoing_swaps:[],next_lesson:{date:'2026-11-02',startTime:'11:50',endTime:'13:10',pair:3,lessons:[{subject:'Тестовий модуль Гама',room:'231'}]}}});
   if(p.startsWith('/api/miniapp/avatar/'))return route.fulfill({status:204});
   if(p==='/api/miniapp/queues/1')return route.fulfill({json:{...queue(),can_pick_position:true,append_position:4,labs:[{number:1,max_minutes:30,title:'Лабораторна 1'},{number:2,max_minutes:30,title:'Лабораторна 2'}],join_slots:Array.from({length:10},(_,i)=>({number:i+1,state:joined&&i===1&&!completed?'yours':i===0||i===2?'busy':'free'})),entries:[{id:1,name:'Перший Студент',position:1,is_me:false,labs:[1],planned_minutes:10,entry_revision:0},...(!completed&&joined?[{id:2,name:'Студент Приклад',position:accepted?3:2,is_me:true,labs:remaining,planned_minutes:remaining.length===2?15:10,entry_revision:0}]:[]),{id:3,name:'Інший Студент',position:accepted?2:3,is_me:false,labs:[1],planned_minutes:10,entry_revision:0}]}});
   if(p==='/api/miniapp/queues/1/join'){joined=true;return route.fulfill({json:{position:2,queue_id:1,message:'Ви записалися. Ваше місце: 2.'}});}

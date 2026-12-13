@@ -8,3 +8,10 @@ __pycache__/
 *.db-wal
 *.db-shm
 *.zip
+
+# Private catalog and timetable exports
+subjects.json
+schedule.json
+lab_catalog.json
+coursework_priority.json
+/data/

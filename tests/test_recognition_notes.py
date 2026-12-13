@@ -173,25 +173,25 @@ async def test_full_table_rows_pick_only_target_group_and_header_slot(vision, mo
     data['rows'] = [
         {'group': 'КІ-231', 'lessons': '1-2', 'subject': 'Системне програм', 'teacher': 'Задніпровський', 'room': '232'},
         {'group': '', 'lessons': '7-8', 'replaced': 'Шимків', 'subject': 'Немає пари'},
-        {'group': 'ПІ-231', 'lessons': '1-2', 'subject': 'ЛМВ', 'teacher': 'Кондратюк', 'room': '231'},
-        {'group': 'ПІ-232', 'lessons': '7-8', 'replaced': 'Багас', 'subject': 'Проект.інтерфейс', 'teacher': 'Атаман', 'room': '235'},
+        {'group': 'ПІ-231', 'lessons': '1-2', 'subject': 'ТБМ', 'teacher': 'Умовний', 'room': '231'},
+        {'group': 'ПІ-232', 'lessons': '7-8', 'replaced': 'Прикладовий', 'subject': 'Проект.інтерфейс', 'teacher': 'Навчальний', 'room': '235'},
     ]
     first, fourth = (await recognize())['replacements']
-    assert (first['lesson_number'], first['new_subject'], first['teacher'], first['room']) == (1, 'Людино-машинна взаємодія (ЛМВ)', 'Кондратюк Є.С.', '231')
+    assert (first['lesson_number'], first['new_subject'], first['teacher'], first['room']) == (1, 'Тестовий модуль Бета (ТБМ)', 'Умовний Є.С.', '231')
     assert (fourth['lesson_number'], fourth['new_subject']) == (4, 'Понеділок третя')
 
 
 @pytest.mark.asyncio
 async def test_truncated_as_scheduled_old_subject_and_split_teacher_room(vision, monkeypatch):
     data, recognize, source, client = vision
-    source['monday'] = [{'pair': 3, 'subject': 'Машинне навчання', 'teachers': [{'name': 'Барабаш Д.С.', 'room': '231а'}]}]
+    source['monday'] = [{'pair': 3, 'subject': 'Тестовий модуль Гама', 'teachers': [{'name': 'Зразковий Д.С.', 'room': '231а'}]}]
     monkeypatch.setattr(schedule, 'load_schedule_data', lambda: source)
     data.update(date='2026-10-30', scheduleOverrides=[], notes=['ЧЕТВЕРТІ ПАРИ ПРОВОДЯТЬСЯ ЗА РОЗКЛАДОМ 3-Ї пари ПОНЕДІЛКА (знаменник)'])
     data.pop('replacements')
     data['rows'] = [{'group': 'ПІ-231', 'lessons': '1-2', 'subject': 'По розклад', 'teacher': 'Новий', 'room': '241'}]
     first, fourth = (await recognize())['replacements']
     assert (first['new_subject'], first['old_subject'], first['teacher']) == ('Звичайна перша', 'Звичайна перша', 'Новий')
-    assert (fourth['teacher'], fourth['room'], fourth['old_subject']) == ('Барабаш Д.С.', '231а', 'Звичайна четверта')
+    assert (fourth['teacher'], fourth['room'], fourth['old_subject']) == ('Зразковий Д.С.', '231а', 'Звичайна четверта')
     prompt = client.post.call_args.kwargs['json']['messages'][0]['content'][0]['text']
     assert 'Задніпровський' not in prompt
 
@@ -263,7 +263,7 @@ async def test_admin_forwards_text_replacement_for_review_and_students_are_ignor
     monkeypatch.setattr(replacements, 'get_today_key', lambda: '2026-11-25')
     data = {
         'tuesday': [
-            {'pair': 1, 'subject': 'КПЗ', 'teacher': 'Кондратюк', 'room': '231', 'week_type': 'denominator'},
+            {'pair': 1, 'subject': 'ТЕХ', 'teacher': 'Умовний', 'room': '231', 'week_type': 'denominator'},
             {'pair': 1, 'subject': 'Інший предмет', 'week_type': 'numerator'},
         ],
         'wednesday': [{'pair': 4, 'subject': 'Стара пара'}],
@@ -293,7 +293,7 @@ async def test_admin_forwards_text_replacement_for_review_and_students_are_ignor
     bot.assert_not_awaited()
     await dispatcher.feed_update(bot, Update(update_id=3, message=notice(100)))
     preview = bot.call_args.args[0]
-    assert '25.11.2026' in preview.text and '4 пара</b> · КПЗ · Кондратюк · ауд. 231' in preview.text
+    assert '25.11.2026' in preview.text and '4 пара</b> · ТЕХ · Умовний · ауд. 231' in preview.text
     assert [r['new_subject'] for r in replacements.get_replacements(conn, date='2026-11-25')] == [
         'Інша заміна', 'Попередня заміна',
     ]
@@ -304,8 +304,8 @@ async def test_admin_forwards_text_replacement_for_review_and_students_are_ignor
                              chat_instance='private', message=notice(100), data=selected.callback_data)
     await dispatcher.feed_update(bot, Update(update_id=4, callback_query=callback))
     await asyncio.sleep(0)
-    assert [r['new_subject'] for r in replacements.get_replacements(conn, date='2026-11-25')] == ['Інша заміна', 'КПЗ']
+    assert [r['new_subject'] for r in replacements.get_replacements(conn, date='2026-11-25')] == ['Інша заміна', 'ТЕХ']
     assert replacements.get_replacements(conn, date='2026-11-24')[0]['new_subject'] == 'Вчорашня'
     day, _ = schedule.get_actual_schedule(conn, data, date(2026, 11, 25))
-    assert next(row for row in day if row['number'] == 4)['subject'] == 'КПЗ'
+    assert next(row for row in day if row['number'] == 4)['subject'] == 'ТЕХ'
     broadcast.assert_awaited_once()
