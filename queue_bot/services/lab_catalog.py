@@ -3,6 +3,7 @@ import json
 import re
 
 from queue_bot.services.catalog_settings import settings
+from queue_bot.storage import catalog
 from queue_bot.services.errors import BotError
 from queue_bot.services.lab_estimates import validate_planned_minutes
 
@@ -38,10 +39,7 @@ def labs_for_session(session, *, conn=None):
     subject = settings.get("labs", {}).get(str(session['subject_id']))
     labs = {lab['number']: dict(lab) for lab in subject['labs']} if subject else {}
     if conn is not None:
-        rows = conn.execute('SELECT value FROM bot_state WHERE key LIKE ?',
-                            (f'lab_definition:{session["subject_id"]}:%',)).fetchall()
-        for row in rows:
-            lab = json.loads(row['value'])
+        for _, lab in catalog.labs(conn, session["subject_id"]):
             labs[lab['number']] = lab
     result = sorted(labs.values(), key=lambda lab: lab['number'])
     if result:

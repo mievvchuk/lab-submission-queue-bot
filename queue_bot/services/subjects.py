@@ -1,26 +1,35 @@
-import json
 import uuid
+from copy import deepcopy
+from functools import wraps
+
 from queue_bot.services.errors import BotError
+from queue_bot.storage import catalog
+from queue_bot.storage.database import transaction, PGConnectionWrapper
 
 
 def load_subjects(conn) -> list[dict]:
-    """Read the authoritative catalog without merging stale local copies."""
-    row = conn.execute("SELECT value FROM bot_state WHERE key = 'subjects_data'").fetchone()
-    if row is None:
-        return []
-    subjects = json.loads(row["value"])
-    validate_subjects(subjects)
-    return subjects
+    items = catalog.subjects(conn)
+    validate_subjects(items)
+    return items
 
 
-def save_subjects(subjects: list[dict], *, conn) -> None:
-    validate_subjects(subjects)
-    conn.execute(
-        """INSERT INTO bot_state (key, value, updated_at)
-           VALUES ('subjects_data', ?, CURRENT_TIMESTAMP)
-           ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP""",
-        (json.dumps(subjects, ensure_ascii=False),),
-    )
+def _persist(change):
+    """Publish changes to the shared in-memory list only after a successful commit."""
+    @wraps(change)
+    def apply(conn, subjects, *args, **kwargs):
+        updated = deepcopy(subjects)
+        result = change(conn, updated, *args, **kwargs)
+        validate_subjects(updated)
+        with transaction(conn):
+            if isinstance(conn, PGConnectionWrapper):
+                conn.execute("LOCK TABLE catalog_subjects IN SHARE ROW EXCLUSIVE MODE")
+            current = catalog.subjects(conn)
+            if current and current != subjects:
+                raise BotError("Каталог змінився. Оновіть дані перед редагуванням.")
+            catalog.save_changes(conn, current, updated)
+        subjects[:] = updated
+        return result
+    return apply
 
 
 def validate_subjects(subjects: list[dict]) -> None:
@@ -71,6 +80,7 @@ def resolve_or_create_teacher(subjects: list[dict], teacher_name: str) -> dict:
     return {"id": max_id + 1, "name": clean}
 
 
+@_persist
 def add_teacher_to_subject(
     conn,
     subjects: list[dict],
@@ -85,10 +95,10 @@ def add_teacher_to_subject(
     if any(t["id"] == teacher["id"] or t["name"].lower() == teacher["name"].lower() for t in sub["teachers"]):
         raise BotError(f"Викладач «{teacher['name']}» вже прикріплений до предмета «{sub['name']}».")
     sub["teachers"].append(teacher)
-    save_subjects(subjects, conn=conn)
     return teacher
 
 
+@_persist
 def add_new_subject(
     conn,
     subjects: list[dict],
@@ -105,10 +115,10 @@ def add_new_subject(
     new_id = max((s["id"] for s in subjects), default=0) + 1
     new_sub = {"id": new_id, "name": clean_sub, "teachers": [teacher]}
     subjects.append(new_sub)
-    save_subjects(subjects, conn=conn)
     return new_sub
 
 
+@_persist
 def rename_subject(
     conn,
     subjects: list[dict],
@@ -125,10 +135,10 @@ def rename_subject(
     if any(s["id"] != subject_id and s["name"].lower() == clean_name.lower() for s in subjects):
         raise BotError(f"Предмет з назвою «{clean_name}» вже існує.")
     sub["name"] = clean_name
-    save_subjects(subjects, conn=conn)
     return sub
 
 
+@_persist
 def remove_teacher_from_subject(
     conn,
     subjects: list[dict],
@@ -145,10 +155,10 @@ def remove_teacher_from_subject(
     if not teacher:
         raise BotError("Викладача не знайдено у цьому предметі.")
     sub["teachers"] = [t for t in sub["teachers"] if t["id"] != teacher_id]
-    save_subjects(subjects, conn=conn)
     return teacher
 
 
+@_persist
 def delete_subject(
     conn,
     subjects: list[dict],
@@ -161,30 +171,11 @@ def delete_subject(
     if not sub:
         raise BotError("Предмет не знайдено.")
     subjects.remove(sub)
-    save_subjects(subjects, conn=conn)
     return sub
 
 
 def _load_requests(conn) -> dict:
-    try:
-        row = conn.execute("SELECT value FROM bot_state WHERE key = 'subject_requests'").fetchone()
-        if row and row["value"]:
-            data = json.loads(row["value"])
-            if isinstance(data, dict):
-                return data
-    except Exception:
-        pass
-    return {}
-
-
-def _save_requests(conn, data: dict) -> None:
-    raw = json.dumps(data, ensure_ascii=False)
-    conn.execute(
-        """INSERT INTO bot_state (key, value, updated_at)
-           VALUES ('subject_requests', ?, CURRENT_TIMESTAMP)
-           ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP""",
-        (raw,),
-    )
+    return catalog.requests(conn)
 
 
 def create_subject_request(
@@ -197,7 +188,6 @@ def create_subject_request(
     teacher_name: str,
 ) -> dict:
     """Створює заявку від студента на додавання викладача або предмета."""
-    requests = _load_requests(conn)
     req_id = str(uuid.uuid4())[:8]
     item = {
         "id": req_id,
@@ -209,21 +199,16 @@ def create_subject_request(
         "teacher_name": teacher_name.strip(),
         "status": "pending",
     }
-    requests[req_id] = item
-    _save_requests(conn, requests)
+    catalog.insert_requests(conn, [item])
     return item
 
 
 def get_subject_request(conn, req_id: str) -> dict | None:
-    return _load_requests(conn).get(req_id)
+    row = conn.execute("SELECT * FROM catalog_requests WHERE id=?", (req_id,)).fetchone()
+    return dict(row) if row else None
 
 
 def update_subject_request_status(conn, req_id: str, status: str) -> dict | None:
-    requests = _load_requests(conn)
-    item = requests.get(req_id)
-    if not item:
-        return None
-    item["status"] = status
-    _save_requests(conn, requests)
-    return item
-
+    row = conn.execute("UPDATE catalog_requests SET status=? WHERE id=? RETURNING *",
+                       (status, req_id)).fetchone()
+    return dict(row) if row else None
