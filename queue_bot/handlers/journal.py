@@ -14,6 +14,7 @@ from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboar
 from queue_bot.handlers.common import journal_web_app, show
 from queue_bot.services import admins, journal, journal_overview_image
 from queue_bot.services.errors import BotError
+from queue_bot.services.journal_layout import attestation_grade
 
 
 log = logging.getLogger(__name__)
@@ -41,7 +42,11 @@ def _period_label(period):
 
 
 def _avg(data, student_id, subject_key, number):
-    average = data["averages"].get(str(student_id), {}).get(subject_key, {}).get(str(number), {}).get("average")
+    stats = data["averages"].get(str(student_id), {}).get(subject_key, {}).get(str(number), {})
+    if number in (1, 2):
+        mark = attestation_grade(stats)
+        return "—" if mark is None else str(mark)
+    average = stats.get("average")
     return f"{average:.2f}" if average is not None else "—"
 
 
@@ -261,19 +266,19 @@ def _view(conn, uid, subjects, context, *, group=False):
     return journal.view(conn, uid, subjects, group=group, period=context.get("period"))
 
 
-async def _deliver_overview(message, pages, label, check_access):
-    # Telegram albums accept 2–10 images. A short report is one protected photo.
+async def _deliver_overview(message, pages, label, check_access, *, protect_content):
+    # Telegram albums accept 2–10 images. A short report is one photo.
     for start in range(0, len(pages), 10):
         check_access()
         batch = pages[start:start + 10]
         files = [BufferedInputFile(content, filename=f"journal-{start + i}.png")
                  for i, content in enumerate(batch, 1)]
         if len(files) == 1:
-            await _retry_send(message.answer_photo, files[0], caption=label, protect_content=True)
+            await _retry_send(message.answer_photo, files[0], caption=label, protect_content=protect_content)
         else:
             media = [InputMediaPhoto(media=file, caption=label if index == 0 else None)
                      for index, file in enumerate(files)]
-            await _retry_send(message.answer_media_group, media=media, protect_content=True)
+            await _retry_send(message.answer_media_group, media=media, protect_content=protect_content)
 
 
 async def _overview(event, state, conn, subjects, context, *, group=False):
@@ -305,7 +310,8 @@ async def _overview(event, state, conn, subjects, context, *, group=False):
 
     note = None
     try:
-        await _deliver_overview(message, pages, label, check_access)
+        await _deliver_overview(message, pages, label, check_access,
+                                protect_content=group and not admins.is_owner(conn, uid))
     except _TEMPORARY_SEND_ERRORS as error:
         log.warning("Could not deliver a journal overview after retry: %s", type(error).__name__)
         note = "⚠️ Telegram тимчасово не надіслав усю відомість."
@@ -422,7 +428,7 @@ async def _send_image(callback, data, context):
         await _retry_send(
             callback.message.answer_photo, BufferedInputFile(content, filename=f"journal-{index}.png"),
             caption=f"📘 {html.escape(subject['name'])} · {index}/{len(images)}" if len(images) > 1 else None,
-            protect_content=True,
+            protect_content=False,
         )
 
 

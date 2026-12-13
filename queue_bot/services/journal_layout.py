@@ -1,4 +1,6 @@
 """Single place for journal structure: columns per work and the attestation split."""
+from math import floor, fsum
+
 from queue_bot.services.catalog_settings import settings
 from queue_bot.services.lesson_scheduler import subject_name
 
@@ -29,11 +31,28 @@ def coursework_grade(cells):
                  if (cell["kind"], cell["number"], cell["part"]) == ("lab", 1, 1)), None)
 
 
+def _whole_mark(mean):
+    below = floor(mean)
+    return below + int(mean - below >= 0.5)
+
+
+def attestation_grade(stats):
+    """Read the rounded mark, including fallback for older summary payloads."""
+    average = stats.get("average")
+    if "attestation_grade" in stats:
+        return stats["attestation_grade"]
+    return _whole_mark(average) if average is not None else None
+
+
 def summary(subject, cells, *, coursework_cells=None):
-    """Averages per attestation and semester. An empty cell is separate from zero."""
-    def stats(values, required):
-        return {'average': round(sum(values) / len(values), 2) if values else None,
-                'filled': len(values), 'total': max(required, len(values))}
+    """Keep raw averages while deriving whole attestation marks from the unrounded mean."""
+    def stats(values, required, *, attestation=False):
+        mean = sum(values) / len(values) if values else None
+        result = {'average': round(mean, 2) if mean is not None else None,
+                  'filled': len(values), 'total': max(required, len(values))}
+        if attestation:
+            result["attestation_grade"] = _whole_mark(fsum(values) / len(values)) if values else None
+        return result
 
     if subject.get("coursework_for"):
         grade = coursework_grade(cells)
@@ -56,7 +75,7 @@ def summary(subject, cells, *, coursework_cells=None):
             grades[2].append(grade)
 
     return {
-        '1': stats(grades[1], totals[1]),
-        '2': stats(grades[2], totals[2]),
+        '1': stats(grades[1], totals[1], attestation=True),
+        '2': stats(grades[2], totals[2], attestation=True),
         'all': stats(grades[1] + grades[2], totals[1] + totals[2]),
     }

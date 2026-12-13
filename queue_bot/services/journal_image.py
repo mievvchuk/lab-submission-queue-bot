@@ -5,6 +5,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from queue_bot.services.journal_layout import attestation_grade, coursework_grade
+
 _ASSETS = Path(__file__).resolve().parents[1] / "assets"
 _WIDTH = 960
 _ROWS_PER_PAGE = 20
@@ -26,8 +28,6 @@ def _shorten(draw, text, font, width):
 
 
 def _journal_rows(subject, records, coursework_records=None):
-    from queue_bot.services.journal_layout import coursework_grade
-
     if subject.get("coursework_for"):
         return [(None, _COURSEWORK_ROW, (coursework_grade(records),))]
 
@@ -75,9 +75,10 @@ def render_journal(subject, student, period, records, averages, coursework_recor
         if show_summary:
             for index, (key, label) in enumerate((("1", "Атестація 1"), ("2", "Атестація 2"), ("all", "Семестр"))):
                 x = 44 + 296 * index
-                average = averages.get(key, {}).get("average")
-                draw.text((x, 138), f"{label}: " + ("—" if average is None else f"{average:.2f}"),
-                          font=label_font, fill="#18212e")
+                stats = averages.get(key, {})
+                average = stats.get("average") if key == "all" else attestation_grade(stats)
+                value = "—" if average is None else f"{average:.2f}" if key == "all" else str(average)
+                draw.text((x, 138), f"{label}: {value}", font=label_font, fill="#18212e")
 
         grid = "#b4bcc8"
         draw.rectangle((44, table_top, 916, table_bottom), outline=grid)

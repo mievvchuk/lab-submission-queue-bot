@@ -144,7 +144,7 @@ test('personal journal opens a subject overview without roster tables',async()=>
 
 test('personal overview aligns one semester average and progress per subject',async()=>{
   const data=journalData();
-  data.averages={1:{тех:{1:{average:4.5},2:{average:null},all:{average:4.25,filled:3,total:5}}}};
+  data.averages={1:{тех:{1:{average:4.5,attestation_grade:4},2:{average:3.49},all:{average:4.25,filled:3,total:5}}}};
   const {features}=setup(async()=>data);
   await features.open('journal');
   const page=features.page('journal');
@@ -153,7 +153,9 @@ test('personal overview aligns one semester average and progress per subject',as
   assert.match(subject.textContent,/3 із 5/);
   assert.doesNotMatch(subject.textContent,/Ат\. 1|Ат\. 2|Остання/);
   subject.events.click();
-  assert.match(page.textContent,/Атестація 1 4,5/);
+  assert.match(page.textContent,/Атестація 1 4/);
+  assert.match(page.textContent,/Атестація 2 3/);
+  assert.match(page.textContent,/Середній за семестр 4,25/);
 });
 
 test('admin edits another students grade inline in group mode without approval',async()=>{
