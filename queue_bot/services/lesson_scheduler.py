@@ -3,6 +3,7 @@ import logging
 import re
 from datetime import datetime
 
+from queue_bot.services.catalog_settings import settings
 from queue_bot import config
 from queue_bot.services import attendance, queues, schedule, air_alerts
 from queue_bot.services.subjects import find_subject, find_teacher
@@ -20,18 +21,9 @@ def subject_name(value):
     def key_for_name(name):
         return normalized(name).replace('проект', 'проєкт')
 
-    aliases = {
-        'кпз': normalized('Конструювання програмного забезпечення'),
-        'лмв': normalized('Людино-машинна взаємодія'),
-        'мн': normalized('Машинне навчання'),
-        'пі': normalized('Програмування в Інтернет'),
-        'атпз': normalized('Архітектура та проєкт ПЗ'),
-        'пікпс': normalized('Проєкт інтерфейсів користувача ПС'),
-        normalized('Проєкт інтерфейсів'): normalized('Проєкт інтерфейсів користувача ПС'),
-        normalized('Проєкт інтерфейсів користувача'): normalized('Проєкт інтерфейсів користувача ПС'),
-    }
+    aliases = settings.get("aliases", {})
     key = key_for_name(value)
-    # Recognition displays both the expanded name and its acronym, e.g. «… (ЛМВ)».
+    # Recognition displays both the expanded name and its acronym, in parentheses.
     # Ignore the suffix only when both parts identify the same known subject.
     decorated = re.fullmatch(r'(.*?)\s*\(([^()]*)\)\s*', str(value or ''))
     if decorated:

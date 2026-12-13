@@ -16,17 +16,17 @@ def sample_subjects():
     return [
         {
             "id": 1,
-            "name": "Програмування в Інтернет",
+            "name": "Тестовий модуль Альфа",
             "teachers": [
-                {"id": 1, "name": "Когут В.С."},
-                {"id": 4, "name": "Барабаш Д.С."},
+                {"id": 1, "name": "Макетний В.С."},
+                {"id": 4, "name": "Зразковий Д.С."},
             ],
         },
         {
             "id": 2,
-            "name": "Людино-машинна взаємодія",
+            "name": "Тестовий модуль Бета",
             "teachers": [
-                {"id": 2, "name": "Кондратюк Є.С."},
+                {"id": 2, "name": "Умовний Є.С."},
             ],
         },
     ]
@@ -34,9 +34,9 @@ def sample_subjects():
 
 def test_resolve_or_create_teacher_reuses_id(sample_subjects):
     # Existing teacher: reuses ID 4
-    t = subjects_module.resolve_or_create_teacher(sample_subjects, "барабаш д.с.")
+    t = subjects_module.resolve_or_create_teacher(sample_subjects, "зразковий д.с.")
     assert t["id"] == 4
-    assert t["name"] == "Барабаш Д.С."
+    assert t["name"] == "Зразковий Д.С."
 
     # New teacher: gets max_id + 1
     t_new = subjects_module.resolve_or_create_teacher(sample_subjects, "Новий В.В.")
@@ -46,7 +46,7 @@ def test_resolve_or_create_teacher_reuses_id(sample_subjects):
 
 def test_add_teacher_to_subject(conn, sample_subjects):
     # Attach existing teacher to subject 2
-    t = subjects_module.add_teacher_to_subject(conn, sample_subjects, 2, "Когут В.С.")
+    t = subjects_module.add_teacher_to_subject(conn, sample_subjects, 2, "Макетний В.С.")
     assert t["id"] == 1
     sub2 = subjects_module.find_subject(sample_subjects, 2)
     assert len(sub2["teachers"]) == 2
@@ -54,7 +54,7 @@ def test_add_teacher_to_subject(conn, sample_subjects):
 
     # Duplicate attachment rejected
     with pytest.raises(BotError, match="вже прикріплений"):
-        subjects_module.add_teacher_to_subject(conn, sample_subjects, 2, "Когут В.С.")
+        subjects_module.add_teacher_to_subject(conn, sample_subjects, 2, "Макетний В.С.")
 
 
 def test_add_new_subject(conn, sample_subjects):
@@ -100,8 +100,8 @@ def test_student_proposals_persistence_and_approval(conn, sample_subjects):
         user_name="Студент Тест",
         req_type="add_teacher",
         subject_id=2,
-        subject_name="Людино-машинна взаємодія",
-        teacher_name="Когут В.С.",
+        subject_name="Тестовий модуль Бета",
+        teacher_name="Макетний В.С.",
     )
     req_id = req["id"]
     loaded = subjects_module.get_subject_request(conn, req_id)
@@ -116,7 +116,7 @@ def test_student_proposals_persistence_and_approval(conn, sample_subjects):
     assert updated["status"] == "approved"
 
     sub2 = subjects_module.find_subject(sample_subjects, 2)
-    assert any(t["name"] == "Когут В.С." for t in sub2["teachers"])
+    assert any(t["name"] == "Макетний В.С." for t in sub2["teachers"])
 
 
 @pytest.mark.asyncio

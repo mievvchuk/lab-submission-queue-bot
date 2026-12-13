@@ -96,13 +96,16 @@ async def test_recognition_rejects_invalid_photo_batches_before_api(images):
 
 @pytest.mark.asyncio
 async def test_both_images_are_read_separately_and_share_header_context(monkeypatch):
+    monkeypatch.setattr(recognition.schedule, "read_schedule", lambda conn: {
+        "thursday": [{"pair": 1, "subject": "Тестовий модуль Бета"}],
+    })
     monkeypatch.setattr(config, 'RECOGNITION_API_KEY', 'nvapi-test')
     monkeypatch.setattr(config, 'RECOGNITION_PROVIDER', 'nvidia')
     header = {'date': '2026-10-30', 'confidence': .99, 'rows': [],
               'scheduleOverrides': [{'targetPair': 4, 'sourceDay': 'thursday', 'sourcePair': 1, 'weekType': 'denominator'}]}
     continuation = {'date': None, 'confidence': .98,
                     'rows': [{'group': 'КІ-231,233 ПІ-231,232', 'lessons': '5-6',
-                              'subject': 'Філософія', 'teacher': 'Багас', 'room': '138'}]}
+                              'subject': 'Тестовий модуль Ета', 'teacher': 'Прикладовий', 'room': '138'}]}
     response = MagicMock(status=200)
     response.json = AsyncMock(side_effect=[
         {'choices': [{'message': {'content': json.dumps(payload)}}]} for payload in (header, continuation)
@@ -115,7 +118,7 @@ async def test_both_images_are_read_separately_and_share_header_context(monkeypa
     session_context.__aenter__ = AsyncMock(return_value=session)
     monkeypatch.setattr(recognition.aiohttp, 'ClientSession', lambda: session_context)
     result = await recognition.recognize_replacements_from_images([b'header', b'continuation'])
-    assert [(x['lesson_number'], x['new_subject']) for x in result['replacements']] == [(3, 'Філософія'), (4, 'Людино-машинна взаємодія')]
+    assert [(x['lesson_number'], x['new_subject']) for x in result['replacements']] == [(3, 'Тестовий модуль Ета'), (4, 'Тестовий модуль Бета')]
     assert session.post.call_count == 2
     for request, image in zip(session.post.call_args_list, (b'header', b'continuation')):
         content = request.kwargs['json']['messages'][0]['content']
@@ -138,7 +141,7 @@ async def test_handler_album_downloads_both_and_creates_one_preview(conn, monkey
     monkeypatch.setattr(handlers, '_PHOTO_ALBUMS', PhotoAlbums(quiet_seconds=0.02))
     monkeypatch.setattr(handlers, '_PENDING_RECOGNITIONS', {})
     recognize = AsyncMock(return_value={'date': '2026-10-30', 'confidence': .99, 'replacements': [
-        {'date': '2026-10-30', 'group_name': 'ПІ-231', 'lesson_number': 3, 'new_subject': 'Філософія'}]})
+        {'date': '2026-10-30', 'group_name': 'ПІ-231', 'lesson_number': 3, 'new_subject': 'Тестовий модуль Ета'}]})
     monkeypatch.setattr(recognition, 'recognize_replacements_from_images', recognize)
     first, second = photo(1), photo(2)
     bot = MagicMock()
@@ -174,7 +177,7 @@ async def test_bad_photo_date_keeps_batch_editable_and_prevents_partial_publicat
     broadcast = AsyncMock()
     monkeypatch.setattr(updates, 'broadcast_message_to_users', broadcast)
     draft = handlers.ReplacementDraft('2020-11-24', [
-        dict(lesson_number=2, new_subject='Людино-машинна взаємодія'),
+        dict(lesson_number=2, new_subject='Тестовий модуль Бета'),
         dict(lesson_number=4, new_subject='Перездача заборгованостей'),
     ])
     monkeypatch.setattr(handlers, '_PENDING_RECOGNITIONS', {'photo': draft})
@@ -215,7 +218,7 @@ async def test_date_shortcut_and_pair_corrections_share_a_single_preview(conn, m
     monkeypatch.setattr(handlers.working_days, 'get_next_working_day', lambda _: date(2026, 11, 28))
     monkeypatch.setattr(handlers.replacements, 'get_today_key', lambda: '2026-11-23')
     draft = handlers.ReplacementDraft('2020-11-24', [
-        dict(lesson_number=2, new_subject='Архітектура', teacher='Кондратюк', room='231'),
+        dict(lesson_number=2, new_subject='Модуль Дельта', teacher='Умовний', room='231'),
     ])
     monkeypatch.setattr(handlers, '_PENDING_RECOGNITIONS', {'photo': draft})
     callback = MagicMock(data='rec_date:photo', from_user=MagicMock(id=100), answer=AsyncMock())
@@ -238,10 +241,10 @@ async def test_date_shortcut_and_pair_corrections_share_a_single_preview(conn, m
     callback.data = keyboard[0][0].callback_data
     await handlers.edit_replacement_draft(callback, state, conn)
     state.get_data = AsyncMock(return_value=state.update_data.call_args.kwargs)
-    message = MagicMock(text='3 | Машинне навчання', from_user=MagicMock(id=100))
+    message = MagicMock(text='3 | Тестовий модуль Гама', from_user=MagicMock(id=100))
     message.bot.edit_message_text = AsyncMock()
     await handlers.process_field_value_text(message, state, conn)
-    assert draft.items[0] == dict(lesson_number=3, new_subject='Машинне навчання', teacher='Кондратюк', room='231')
+    assert draft.items[0] == dict(lesson_number=3, new_subject='Тестовий модуль Гама', teacher='Умовний', room='231')
 
     callback.data = 'rec_it:photo:0'
     await handlers.edit_replacement_draft(callback, state, conn)
@@ -254,7 +257,7 @@ async def test_date_shortcut_and_pair_corrections_share_a_single_preview(conn, m
     callback.data = 'rec_add:photo'
     await handlers.edit_replacement_draft(callback, state, conn)
     state.get_data = AsyncMock(return_value=state.update_data.call_args.kwargs)
-    message.text = '1 | Філософія'
+    message.text = '1 | Тестовий модуль Ета'
     await handlers.process_field_value_text(message, state, conn)
-    assert draft.items == [dict(lesson_number=1, new_subject='Філософія')]
+    assert draft.items == [dict(lesson_number=1, new_subject='Тестовий модуль Ета')]
     assert conn.execute('SELECT COUNT(*) FROM replacements').fetchone()[0] == 0

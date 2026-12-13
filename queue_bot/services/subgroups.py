@@ -5,6 +5,7 @@ import logging
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from queue_bot.services.catalog_settings import settings
 from queue_bot.services.restrictions import restriction_message
 from queue_bot.services import users
 from queue_bot.services.errors import BotError
@@ -12,13 +13,9 @@ from queue_bot.services.errors import BotError
 PROMPT = "👥 Оберіть свою підгрупу. Бот збереже її у вашому профілі:"
 log = logging.getLogger(__name__)
 
-# Stable catalog IDs: КПЗ (5), Щуцький (3), Кондратюк (2).
-# Course work (7) and every other subject remain shared, for both queue types.
-KPZ_TEACHER_SUBGROUPS = {3: 1, 2: 2}
-
-
 def queue_subgroup(session):
-    return KPZ_TEACHER_SUBGROUPS.get(session['teacher_id']) if session['subject_id'] == 5 else None
+    rules = settings.get("subgroups", {}).get(str(session["subject_id"]), {})
+    return rules.get(str(session["teacher_id"]))
 
 
 def available_to(session, subgroup):
@@ -40,7 +37,7 @@ def require_queue_access(conn, telegram_id, session):
     if not available_to(session, subgroup):
         if subgroup is None:
             raise BotError('Спочатку оберіть свою підгрупу в боті: /subgroup')
-        raise BotError('Ця черга КПЗ призначена для іншої підгрупи.')
+        raise BotError('Ця черга призначена для іншої підгрупи.')
 
 
 def subgroup_keyboard():

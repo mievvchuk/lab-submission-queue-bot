@@ -159,7 +159,7 @@ def test_group_list_with_several_prefixes_and_a_wrapped_cell():
     rows = [
         {'group': 'КІ-231,233,', 'lessons': '9-10', 'subject': 'Осн.нац.спрот.', 'teacher': 'Матіяш', 'room': '111'},
         {'group': 'ПІ-231,232', 'lessons': '', 'subject': '(Законодавство)', 'teacher': '', 'room': ''},
-        {'group': 'ПІ-232', 'lessons': '1-2', 'subject': 'По розкладу', 'teacher': 'Барабаш', 'room': '234'},
+        {'group': 'ПІ-232', 'lessons': '1-2', 'subject': 'По розкладу', 'teacher': 'Зразковий', 'room': '234'},
     ]
     assert recognition.expand_groups('КІ-231,233, ПІ-231,232') == {'кi231', 'кi233', 'pi231', 'pi232'}
     picked = recognition.rows_to_replacements(rows, 'ПІ-231')
@@ -202,9 +202,9 @@ async def test_nvidia_copies_whole_table_and_code_picks_group_and_date(monkeypat
     monkeypatch.setattr(config, 'RECOGNITION_MAX_TOKENS', 900)  # an old explicit limit must not shrink the reply
     answer = {'dateText': 'Заміни в розкладі 17 листопада 2026 р. Вівторок – чисельник', 'date': '2026-10-17',
               'confidence': 0.95, 'scheduleOverrides': [], 'unparsedNotes': [], 'notes': [], 'tableReadable': True,
-              'rows': [['КІ-231', '8:30', '', 'Філософія екзамен', 'Багас', '147'],
-                       ['ПІ-231', '3-4', '', 'Машинне\nнавчання', 'Барабаш', '234'],
-                       ['', '11:50', '', 'Філософія екзамен', 'Багас', '143']]}
+              'rows': [['КІ-231', '8:30', '', 'Тестовий модуль Ета екзамен', 'Прикладовий', '147'],
+                       ['ПІ-231', '3-4', '', 'Тестовий модуль\nГама', 'Зразковий', '234'],
+                       ['', '11:50', '', 'Тестовий модуль Ета екзамен', 'Прикладовий', '143']]}
     response = MagicMock(status=200)
     response.json = AsyncMock(return_value={'choices': [{'message': {'content': json.dumps(answer, ensure_ascii=False)}}]})
     response_context = MagicMock()
@@ -217,10 +217,10 @@ async def test_nvidia_copies_whole_table_and_code_picks_group_and_date(monkeypat
     result = await recognition.recognize_replacements_from_images([b'offline-test'], 'ПІ-231', None, allow_empty=True)
     assert result['date'] == '2026-11-17'
     assert [(r['lesson_number'], r['new_subject']) for r in result['replacements']] == [
-        (2, 'Машинне навчання'), (3, 'Філософія екзамен'),
+        (2, 'Тестовий модуль Гама'), (3, 'Тестовий модуль Ета екзамен'),
     ]
     exam = result['replacements'][1]
-    assert (exam['teacher'], exam['room']) == ('Багас Л.М.', '143')
+    assert (exam['teacher'], exam['room']) == ('Прикладовий Л.М.', '143')
     sent = session.post.call_args.kwargs['json']
     assert sent['max_tokens'] == 4096
     assert 'ВСЮ таблицю' in sent['messages'][0]['content'][0]['text']
@@ -272,7 +272,7 @@ async def test_past_vision_date_is_reread_from_enlarged_header(monkeypatch, head
             "date": "2020-11-24",
             "dateText": "Заміни в розкладі 24 листопада 2020 р.\nВівторок – знаменник",
             "confidence": .95,
-            "rows": [["ПІ-231", "3-4", "", "ЛМВ", "Кондратюк", "231"],
+            "rows": [["ПІ-231", "3-4", "", "ТБМ", "Умовний", "231"],
                      ["", "7-8", "", "Перездача заборгованостей", "", ""]],
         },
         {"dateText": header},

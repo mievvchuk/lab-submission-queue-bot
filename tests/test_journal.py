@@ -109,8 +109,8 @@ def test_dates_are_explicit_owner_only_and_journal_covers_schedule_subjects(conn
     assert journal.view(conn,1,SUBJECTS,period='2026-2027:1')['dates'][0]['due_date'] is None
     with pytest.raises(BotError):
         journal.set_date(conn,100,SUBJECTS,{**values,'due_date':'2026-02-30'})
-    names = {s['name'] for s in journal.catalog(SUBJECTS)}
-    assert 'Філософія' in names  # comes from the timetable only, not from subjects.json
+    names = {s['name'] for s in journal.catalog(SUBJECTS, {'monday': [{'subject':'Тестовий модуль Ета'}]})}
+    assert 'Тестовий модуль Ета' in names  # comes from the timetable only
 
 
 def test_periods_are_separate_and_queue_completion_does_not_approve_grades(conn, make_user):
@@ -153,7 +153,7 @@ async def test_physical_education_grades_can_be_saved_without_timetable_entry(cl
     schedule.replace_schedule_from_backup(conn, {})
     url = '/api/miniapp/journal'
     data = await (await client.get(url + '?period=2026-2027:1', headers=headers(1))).json()
-    subject = next(s for s in data['subjects'] if s['name'] == 'Фізичне виховання')
+    subject = next(s for s in data['subjects'] if s['name'] == 'Тестовий модуль Тета')
     assert [work['title'] for work in subject['labs']] == ['Норматив 1', 'Норматив 2', 'Норматив 3', 'Норматив 4']
     response = await client.post(url, headers=headers(1), json=payload(subject_key=subject['key'], number=4, grade=5))
     assert response.status == 200
@@ -166,7 +166,7 @@ def test_kpz_coursework_is_one_grade_counted_only_in_second_attestation_and_seme
     from queue_bot.services.lesson_scheduler import subject_name
 
     make_user(1, 'Петренко Іван')
-    kpz, coursework = 'Конструювання програмного забезпечення', 'Курсова робота з КПЗ'
+    kpz, coursework = 'Тестовий модуль Епсилон', 'Курсова робота з ТЕХ'
     subjects = [{'id': 5, 'name': kpz}, {'id': 7, 'name': coursework}]
     first = payload(subject_key=subject_name(kpz), number=1, grade=5)
     second = payload(subject_key=subject_name(kpz), number=8, grade=3)

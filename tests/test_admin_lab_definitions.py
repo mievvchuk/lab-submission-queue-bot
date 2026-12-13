@@ -5,7 +5,7 @@ from aiogram.fsm.storage.base import StorageKey
 
 from queue_bot import config
 from queue_bot.services import lab_catalog, lab_definitions, queues
-from queue_bot.services.subjects import load_subjects
+from tests.sample_catalog import sample_catalog
 from queue_bot.services.errors import BotError
 from queue_bot.storage.database import connect
 from tests.test_mini_app import client, headers
@@ -14,7 +14,7 @@ from tests.test_navigation_bans import send
 
 @pytest.fixture
 def catalog():
-    return load_subjects(config.SUBJECTS_PATH)
+    return sample_catalog()
 
 
 def test_batch_updates_titles_adds_numbers_and_keeps_limits_and_other_labs(conn, catalog):
@@ -106,7 +106,7 @@ def labs_app(conn, make_user, catalog):
 async def test_admin_subject_batch_preview_confirmation_and_student_picker(conn, labs_app):
     app = labs_app
     await send(app, '🧪 Лабораторні')
-    await send(app, '🧪 Проєкт інтерфейсів користувача ПС')
+    await send(app, '🧪 Тестовий модуль Дзета ПС')
     await send(app, '➕ Додати / змінити лабораторні')
     await send(app, '1. Макет інтерфейсу\n2 | Інтерактивний прототип | 30')
     assert lab_catalog.labs_for_session({'subject_id':6}, conn=conn) == ()
@@ -130,7 +130,7 @@ async def test_admin_subject_batch_preview_confirmation_and_student_picker(conn,
 async def test_cancelling_preview_and_non_admin_cannot_save(conn, labs_app):
     app = labs_app
     await send(app, '🧪 Лабораторні')
-    await send(app, '🧪 Проєкт інтерфейсів користувача ПС')
+    await send(app, '🧪 Тестовий модуль Дзета ПС')
     await send(app, '➕ Додати / змінити лабораторні')
     await send(app, '1. Макет')
     await send(app, '🔙 До лабораторних')

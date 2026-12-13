@@ -9,39 +9,13 @@ from datetime import date
 
 import aiohttp
 
+from queue_bot.services.catalog_settings import settings
 from queue_bot import config
 from queue_bot.services import replacements, schedule
 from queue_bot.services.errors import BotError, UnreadableTable
 from queue_bot.services.schedule_notes import normalize_group, resolve_header_notes
 
 log = logging.getLogger(__name__)
-
-# Словник розшифрування скорочень предметів
-SUBJECT_ABBREVIATIONS = {
-    "лмв": "Людино-машинна взаємодія",
-    "кпз": "Конструювання програмного забезпечення",
-    "мн": "Машинне навчання",
-    "пі": "Програмування в Інтернет",
-    "атпз": "Архітектура та проєкт ПЗ",
-    "пікпс": "Проєкт інтерфейсів користувача ПС",
-    "фв": "Фізичне виховання",
-    "фіз": "Фізичне виховання",
-    "філософія": "Філософія",
-}
-
-# Словник стандартних викладачів
-TEACHER_EXPANSIONS = {
-    "когут": "Когут В.С.",
-    "барабаш": "Барабаш Д.С.",
-    "кондратюк": "Кондратюк Є.С.",
-    "щуцький": "Щуцький С.В.",
-    "ковальчук": "Ковальчук С.О.",
-    "атаман": "Атаман В.О.",
-    "багас": "Багас Л.М.",
-    "бельський": "Бельський А.В.",
-    "жереб": "Жереб Д.В.",
-}
-
 
 def _pair_from_start_time(text: str) -> int | None:
     match = re.fullmatch(r"(\d{1,2})\s*:\s*(\d{2})", text.strip())
@@ -247,8 +221,8 @@ def apply_parsed_notes(result: dict, date_str: str) -> None:
 def expand_subject(name: str) -> str:
     cleaned = name.strip()
     norm = cleaned.lower().replace(".", "").replace(" ", "")
-    if norm in SUBJECT_ABBREVIATIONS:
-        full = SUBJECT_ABBREVIATIONS[norm]
+    if norm in settings.get("subjects", {}):
+        full = settings["subjects"][norm]
         return f"{full} ({cleaned})" if cleaned.upper() == cleaned else full
     return cleaned
 
@@ -258,7 +232,7 @@ def expand_teacher(name: str | None) -> str | None:
         return None
     cleaned = name.strip()
     surname = cleaned.split()[0].lower()
-    for key, full in TEACHER_EXPANSIONS.items():
+    for key, full in settings.get("teachers", {}).items():
         if key in surname:
             return full
     return cleaned

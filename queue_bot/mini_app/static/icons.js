@@ -338,10 +338,10 @@
     if (/консультац/.test(name)) key = "chat-dots";
     else if (/курсова|курсовий|курсове/.test(name)) key = "mortarboard";
     else if (/інтернет|internet|веб|web/.test(name)) key = "globe2";
-    else if (/людин|взаємод|лмв|інтерфейс/.test(name)) key = "person-workspace";
-    else if (/машин|навчан|\bml\b|^мн$/.test(name)) key = "cpu";
+    else if (/людин|взаємод|інтерфейс/.test(name)) key = "person-workspace";
+    else if (/машин|навчан|\bml\b/.test(name)) key = "cpu";
     else if (/архітект|architecture/.test(name)) key = "diagram-3";
-    else if (/конструюван|кпз|програмн.*забезпеч/.test(name)) key = "braces";
+    else if (/конструюван|програмн.*забезпеч/.test(name)) key = "braces";
     return window.PI231Icon(key);
   };
 })();

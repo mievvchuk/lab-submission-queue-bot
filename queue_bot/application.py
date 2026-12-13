@@ -23,7 +23,9 @@ async def main():
     try:
         conn = connect(config.DATABASE_URL)
         init_admins(conn, config.get_initial_admin_ids())
-        subjects = load_subjects(config.SUBJECTS_PATH, conn=conn)
+        from queue_bot.services import catalog_settings
+        catalog_settings.initialize(conn)
+        subjects = load_subjects(conn)
         dp = create_dispatcher(conn, subjects)
         bot = Bot(config.get_bot_token(), default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         configure_mini_app(runner, conn=conn, subjects=subjects, bot=bot)

@@ -17,7 +17,7 @@ Never commit secrets, share connection strings in issues, or point `TEST_DATABAS
 - `INITIAL_ADMIN_IDS` seeds an empty administrator table from a comma-separated list. Existing administrators are preserved.
 - `GROUP_CHAT_ID` supplies the initial group chat. A saved database setting takes priority. Set `STUDENT_GROUP` to the exact group label used in timetable notices.
 - `TZ`, `NOTIFICATION_TIME`, and `SEMESTER_END_DATE` control local times, scheduled messages, and the semester boundary. Review the date each term.
-- `SUBJECTS_PATH`, `SCHEDULE_PATH`, and `LAB_CATALOG_PATH` select source files. Relative paths resolve from the project root. Bundled data lives in `data/`. Preserve custom imports on persistent storage and back them up before deployment.
+- Manage subjects and instructors through the administrator menu. The database stores the live catalog in bot_state under subjects_data and additional lab limits, recognition aliases, subgroup rules, and gradebook layouts under catalog_settings_v1. Reload the service after changing these settings directly. Back up the database before migrations. Keep all exports outside the repository.
 - `ALERTS_API_TOKEN` enables the [attendance pause](QUEUE_ATTENDANCE.md). The district filter is specific to Khmelnytskyi Raion.
 - See [Mini App](MINI_APP.md) for HTTPS, browser login, and callback settings.
 

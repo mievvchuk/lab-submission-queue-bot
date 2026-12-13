@@ -127,8 +127,8 @@ const deferred = () => {
 };
 
 const journalData = (group=false) => ({period:'2026-2027:1',periods:['2026-2027:1'],group,can_set_dates:group,
-  viewer_id:1,subjects:[{key:'кпз',name:'КПЗ',labs:[{number:1,parts:1},{number:2,parts:1},{number:3,parts:1}]}],students:[{id:1,name:'Петренко Іван'},{id:2,name:'Коваль Андрій'}],dates:[],
-  records:[5,2,3].map((grade,i)=>({id:i+1,user_id:1,subject_key:'кпз',subject_name:'КПЗ',student_name:'Петренко Іван',kind:'lab',number:i+1,part:1,can_edit:true,grade,revision:0,note:''}))});
+  viewer_id:1,subjects:[{key:'тех',name:'ТЕХ',labs:[{number:1,parts:1},{number:2,parts:1},{number:3,parts:1}]}],students:[{id:1,name:'Петренко Іван'},{id:2,name:'Коваль Андрій'}],dates:[],
+  records:[5,2,3].map((grade,i)=>({id:i+1,user_id:1,subject_key:'тех',subject_name:'ТЕХ',student_name:'Петренко Іван',kind:'lab',number:i+1,part:1,can_edit:true,grade,revision:0,note:''}))});
 
 test('personal journal opens a subject overview without roster tables',async()=>{
   const data=journalData();
@@ -144,7 +144,7 @@ test('personal journal opens a subject overview without roster tables',async()=>
 
 test('personal overview shows both attestation averages, semester and the latest grade',async()=>{
   const data=journalData();
-  data.averages={1:{кпз:{1:{average:4.5},2:{average:null},all:{average:4.25}}}};
+  data.averages={1:{тех:{1:{average:4.5},2:{average:null},all:{average:4.25}}}};
   data.records[1].updated_at='2026-11-02T12:00:00Z';
   const {features}=setup(async()=>data);
   await features.open('journal');
@@ -207,7 +207,7 @@ test('journal back returns to subjects before leaving for home', async () => {
   const targets = [];
   const { S, features } = setup(async () => journalData(), {navigate: tab => targets.push(tab)});
   S.tab = 'home';
-  await features.open('journal', false, '?subject='+encodeURIComponent('кпз'));
+  await features.open('journal', false, '?subject='+encodeURIComponent('тех'));
   features.page('journal');
   features.back();
   assert.equal(S.feature, 'journal');
@@ -220,7 +220,7 @@ test('personal work editor saves only viewer grades and retains selected subject
   data.subjects[0].labs=[{number:1,parts:5,attestation:1},{number:2,parts:1,attestation:2}];
   const calls=[];
   const {features,panels}=setup(async(path,body)=>{calls.push([path,body]);return body?{message:'Збережено'}:data;});
-  await features.open('journal',false,'?period=2026-2027:1&subject='+encodeURIComponent('кпз'));
+  await features.open('journal',false,'?period=2026-2027:1&subject='+encodeURIComponent('тех'));
   const page=features.page('journal');
   assert.equal(descendants(page).filter(n=>n.attrs.class==='personal-work').length,6);
   assert.equal(descendants(page).filter(n=>n.tag==='table').length,0);
@@ -242,7 +242,7 @@ test('personal work editor saves only viewer grades and retains selected subject
 test('personal journal excludes other students records from its work cards',async()=>{
   const data=journalData();data.records.forEach(r=>{r.user_id=2;r.can_edit=false;});
   const {features}=setup(async()=>data);
-  await features.open('journal',false,'?subject='+encodeURIComponent('кпз'));
+  await features.open('journal',false,'?subject='+encodeURIComponent('тех'));
   const page=features.page('journal');
   assert.doesNotMatch(page.textContent,/Коваль Андрій/);
   assert.equal(descendants(page).filter(n=>n.attrs.class==='personal-grade').length,0);
@@ -448,7 +448,7 @@ test("empty replacement lists never render a literal null action", async () => {
 
 test("admin session participants open a focused detail including an empty state", async () => {
   const sessions = [
-    { id: 11, subject: "Машинне навчання", status: "open" },
+    { id: 11, subject: "Тестовий модуль Гама", status: "open" },
     { id: 12, subject: "Інший предмет", status: "archived" },
   ];
   const { features, S } = setup(async (path) => ({
@@ -458,11 +458,11 @@ test("admin session participants open a focused detail including an empty state"
   }));
   S.mode = "admin";
   await features.open("admin-history");
-  const section = descendants(features.page("admin-history")).find(node => node.attrs.class === "history-subject" && node.textContent.includes("Машинне навчання"));
+  const section = descendants(features.page("admin-history")).find(node => node.attrs.class === "history-subject" && node.textContent.includes("Тестовий модуль Гама"));
   const button = descendants(section).find(node => node.tag === "button" && node.textContent === "Учасники сесії");
   await button.events.click();
   const page = features.page("admin-history");
-  assert.match(page.textContent, /Машинне навчання/);
+  assert.match(page.textContent, /Тестовий модуль Гама/);
   assert.match(page.textContent, /У цій сесії ще немає учасників/);
   assert.doesNotMatch(page.textContent, /Інший предмет/);
   const back = descendants(page).find(
@@ -524,7 +524,7 @@ test('open Saturday screen archives past 13:30 using server time without resetti
 });
 
 test("history groups attempts by stable student identity and renders Kyiv timestamps", async()=>{
- const {features,S}=setup(async()=>({session_id:5,sessions:[{id:5,subject:'КПЗ',date:'2026-10-31 21:37:45.651405+00:00',status:'archived'}],entries:[
+ const {features,S}=setup(async()=>({session_id:5,sessions:[{id:5,subject:'ТЕХ',date:'2026-10-31 21:37:45.651405+00:00',status:'archived'}],entries:[
  {id:1,user_id:7,full_name:'Один Студент',status:'completed',created_at:'2026-10-31 20:00:00',completed_at:'2026-10-31T21:38:09.602856+00:00'},
  {id:2,user_id:7,full_name:'Один Студент',status:'completed',created_at:'2026-10-31 21:00:00',completed_at:'2026-10-31T21:39:19Z'},
  {id:3,user_id:8,full_name:'Один Студент',status:'active',position:1,created_at:'2026-07-01 21:30:00'}]}));
@@ -570,8 +570,8 @@ test('arrow keys move focus between journal grade cells like a spreadsheet',asyn
 
 
 test('coursework remains editable inside its parent subject using its original key',async()=>{
-  const data=journalData();data.subjects[0].name='Конструювання програмного забезпечення';
-  data.subjects.push({key:'course',name:'Курсова робота з КПЗ',coursework_for:'кпз',labs:[{number:1,parts:1,title:'Курсова робота',attestation:null}]});
+  const data=journalData();data.subjects[0].name='Тестовий модуль Епсилон';
+  data.subjects.push({key:'course',name:'Курсова робота з ТЕХ',coursework_for:'тех',labs:[{number:1,parts:1,title:'Курсова робота',attestation:null}]});
   const calls=[];
   const {features,panels}=setup(async(path,body)=>{calls.push([path,body]);return body?{}:data;});
   await features.open('journal');
@@ -590,7 +590,7 @@ test('coursework remains editable inside its parent subject using its original k
 test('personal grade editing preserves revision and cancellation never writes',async()=>{
   const data=journalData(),calls=[];
   const {features,panels}=setup(async(path,body)=>{calls.push([path,body]);return body?{}:data;});
-  await features.open('journal',false,'?subject='+encodeURIComponent('кпз'));
+  await features.open('journal',false,'?subject='+encodeURIComponent('тех'));
   const page=features.page('journal');
   let work=descendants(page).find(n=>n.attrs.class==='personal-work');
   descendants(work).find(n=>n.tag==='button').events.click();
@@ -610,7 +610,7 @@ test('personal grade editing preserves revision and cancellation never writes',a
 
 test('admin subject selector keeps every student in the full grade table',async()=>{
   const data=journalData(true);
-  data.subjects.push({key:'ml',name:'Машинне навчання',labs:[{number:1,parts:2}]});
+  data.subjects.push({key:'ml',name:'Тестовий модуль Гама',labs:[{number:1,parts:2}]});
   data.students.push({id:3,name:'Новий Студент'});
   const {features,S}=setup(async()=>data);S.mode='admin';
   await features.open('journal',false,'?scope=group');
@@ -619,7 +619,7 @@ test('admin subject selector keeps every student in the full grade table',async(
   assert.ok(selector);selector.value='ml';selector.events.change();
   const rows=descendants(page).filter(n=>n.tag==='th'&&n.attrs.scope==='row').map(n=>n.textContent);
   assert.deepEqual(rows,['Петренко Іван','Коваль Андрій','Новий Студент']);
-  assert.match(page.textContent,/Машинне навчання/);
+  assert.match(page.textContent,/Тестовий модуль Гама/);
   assert.equal(descendants(page).filter(n=>n.tag==='input'&&String(n.attrs.class||'').includes('journal-input')).length,6);
 });
 
@@ -654,7 +654,7 @@ test('mobile personal journal limits the visible works to the selected attestati
   data.subjects[0].labs[2].attestation=2;
   const {features,context}=setup(async()=>data);
   context.window.matchMedia=()=>({matches:true});
-  await features.open('journal',false,'?subject='+encodeURIComponent('кпз'));
+  await features.open('journal',false,'?subject='+encodeURIComponent('тех'));
   const page=features.page('journal');
   assert.equal(descendants(page).filter(n=>n.attrs.class==='personal-work').length,2);
   descendants(page).find(n=>n.tag==='button'&&n.textContent==='Атестація 2').events.click();
@@ -664,7 +664,7 @@ test('mobile personal journal limits the visible works to the selected attestati
 
 for(const mobile of [false,true]) test('group coursework has only one grade and no attestation controls, mobile='+mobile,async()=>{
   const data=journalData(true);
-  data.subjects.push({key:'course',name:'Курсова робота з КПЗ',coursework_for:'кпз',
+  data.subjects.push({key:'course',name:'Курсова робота з ТЕХ',coursework_for:'тех',
     labs:[{number:1,parts:1,title:'Курсова робота',attestation:null}]});
   data.records.push({id:8,user_id:1,subject_key:'course',kind:'attestation',number:1,part:1,grade:5,can_edit:true});
   const {features,S,context}=setup(async()=>data);
@@ -693,7 +693,7 @@ for (const presentation of ['personal', 'table', 'cards']) {
     });
     if (group) S.mode = 'admin';
     context.window.matchMedia = () => ({ matches: presentation === 'cards' });
-    await features.open('journal', false, group ? '?scope=group' : '?subject=кпз');
+    await features.open('journal', false, group ? '?scope=group' : '?subject=тех');
     const page = features.page('journal');
     const button = (node, label) => descendants(node).find(n => n.tag === 'button' && n.textContent === label);
     if (presentation === 'table') {
@@ -720,7 +720,7 @@ for (const presentation of ['personal', 'table', 'cards']) {
 
 test("deleting a queue requires confirmation and reloads the active list", async () => {
   const writes = [];
-  const session = { id: 14, subject: "КПЗ", status: "open" };
+  const session = { id: 14, subject: "ТЕХ", status: "open" };
   const { features, S, panels } = setup(async (path, body) => {
     if (body) {
       writes.push(body);
@@ -741,13 +741,13 @@ test("deleting a queue requires confirmation and reloads the active list", async
   const form = descendants(panels[0]).find(n => n.tag === "form");
   await form.events.submit({ preventDefault() {} });
   assert.deepEqual(writes.map(body => [body.action, body.session_id]), [["delete", 14]]);
-  assert.doesNotMatch(features.page("admin-history").textContent, /КПЗ/);
+  assert.doesNotMatch(features.page("admin-history").textContent, /ТЕХ/);
   assert.deepEqual(Array.from(S.data.queues, queue => queue.id), [15]);
 });
 
 
 test("queue details delete only the confirmed queue and reload the admin list", async () => {
-  const session = { id: 14, subject: "КПЗ", teacher: "Викладач", status: "closed" };
+  const session = { id: 14, subject: "ТЕХ", teacher: "Викладач", status: "closed" };
   const survivor = { id: 15 };
   const writes = [];
   let reloads = 0;

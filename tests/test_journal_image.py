@@ -7,7 +7,7 @@ from queue_bot.services.journal_layout import layout
 
 
 def test_export_preserves_zero_missing_cells_history_and_pagination():
-    title = "Проєкт інтерфейсів користувача"
+    title = "Тестовий модуль Дзета"
     subject = {"name": title, **layout(title)}
     records = [
         {"kind": "lab", "number": 1, "part": 1, "grade": 0.0},
@@ -28,14 +28,14 @@ def test_export_preserves_zero_missing_cells_history_and_pagination():
 
 
 def test_coursework_image_has_only_one_grade_row_and_kpz_can_show_it_in_second_attestation():
-    title = "Курсова робота з КПЗ"
+    title = "Курсова робота з ТЕХ"
     course = {"name": title, **layout(title)}
     records = [
         {"kind": "lab", "number": 1, "part": 1, "grade": 4.5},
         {"kind": "attestation", "number": 1, "part": 1, "grade": 5},
     ]
     assert journal_image._journal_rows(course, records) == [(None, "Курсова робота", (4.5,))]
-    kpz = {"name": "КПЗ", **layout("КПЗ")}
+    kpz = {"name": "ТЕХ", **layout("ТЕХ")}
     assert journal_image._journal_rows(kpz, [], records)[-1] == (2, "Курсова робота", (4.5,))
     content, = journal_image.render_journal(course, {"name": "Студент"}, "2026-2027:1", records, {})
     with Image.open(BytesIO(content)) as image:

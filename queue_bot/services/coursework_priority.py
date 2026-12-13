@@ -1,23 +1,13 @@
-"""Тиждень показу курсових на звичайних парах.
-
-У вказані дати студент, якого викладач веде по курсовій, при записі в чергу на пару
-цього викладача стає перед тими, хто здає лабораторні. Дати й списки —
-у data/coursework_priority.json; немає файлу або дати минули — усе працює як завжди.
-"""
-import json
-import os
+"""Optional priority window and supervisor assignments from the database."""
+from queue_bot.services.catalog_settings import settings
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from queue_bot import config
 
 
-def load(path: str | None = None) -> dict | None:
-    path = path or config.COURSEWORK_PRIORITY_PATH
-    if not os.path.exists(path):
-        return None
-    with open(path, encoding="utf-8") as file:
-        return json.load(file)
+def load() -> dict | None:
+    return settings.get("priority")
 
 
 def applies(conn, session, user_id: int, *, today: date | None = None, data: dict | None = None) -> bool:
@@ -77,7 +67,7 @@ async def watch(conn, interval_sec: int = 60) -> None:
 
 
 def _norm(name: str) -> str:
-    # «Дар`єв», «Дар'єв» і «Дар’єв» — одне прізвище
+    # Normalize apostrophes before comparing surnames.
     for mark in "`’ʼ":
         name = name.replace(mark, "'")
     return " ".join(name.split()).lower()

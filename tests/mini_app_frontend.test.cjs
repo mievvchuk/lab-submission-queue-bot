@@ -104,14 +104,14 @@ const result = (data, status = 200) => ({
 test('cancelling a pending quick join prevents a late modal and duplicate fetches',async()=>{
   const {app,context}=setup(true);
   app.S.tab='queues';
-  app.S.data.queues=[{id:7,status:'open',subject:'КПЗ',teacher:'Викладач'}];
+  app.S.data.queues=[{id:7,status:'open',subject:'ТЕХ',teacher:'Викладач'}];
   let sheet, resolve, requests=0;
   context.document.getElementById=()=>sheet;
   context.document.body={append(node){sheet=node; node.remove=()=>{sheet=null;};}};
   context.requestAnimationFrame=()=>{};
   context.fetch=()=>{requests++;return new Promise(done=>{resolve=done;});};
   app.queuesPage().querySelectorAll('button').find(n=>n.textContent.includes('Стати в чергу')).listeners.click();
-  const action=sheet.querySelectorAll('button').find(n=>n.textContent.includes('КПЗ'));
+  const action=sheet.querySelectorAll('button').find(n=>n.textContent.includes('ТЕХ'));
   action.isConnected=true;
   const pending=action.listeners.click();
   await action.listeners.click();
@@ -278,17 +278,17 @@ test("leaving a pending schedule ignores its later failure", async () => {
 for (const design of [false, true]) test('exam shows start time without a pair number, design='+design, async () => {
   const {app, context, root} = setup(design);
   const slot = {number: 566, startTime: '09:15', endTime: '', exam_time: '09:15',
-    lessons: [{subject: 'КПЗ екзамен', teacher: 'Шулькін', room: '243а', is_replacement: true}]};
+    lessons: [{subject: 'ТЕХ екзамен', teacher: 'Уявний', room: '243а', is_replacement: true}]};
   app.S.data.next_lesson = {...slot, date: app.S.data.today};
   app.S.data.today_slots = [slot];
   context.fetch = async () => result({...schedule(app.S.data.today), slots: [slot]});
   await app.loadSchedule(app.S.data.today);
   for (const text of [root.textContent, app.homePage().textContent]) {
     assert.match(text, /09:15/);
-    assert.match(text, /КПЗ екзамен/);
+    assert.match(text, /ТЕХ екзамен/);
     assert.doesNotMatch(text, /566|09:15–|Найближча пара/i);
   }
-  assert.match(root.textContent, /Шулькін/);
+  assert.match(root.textContent, /Уявний/);
   assert.match(root.textContent, /243а/);
 });
 
@@ -345,7 +345,7 @@ test("day timetable renders five numbered timed slots without inventing lessons"
   context.fetch = async () =>
     result({
       ...schedule("2026-11-03"),
-      lessons: [{ number: 2, subject: "Машинне навчання" }],
+      lessons: [{ number: 2, subject: "Тестовий модуль Гама" }],
       slots: [
         ["08:30", "09:50"],
         ["10:00", "11:20"],
@@ -361,7 +361,7 @@ test("day timetable renders five numbered timed slots without inventing lessons"
             ? [
                 {
                   number: 2,
-                  subject: "Машинне навчання",
+                  subject: "Тестовий модуль Гама",
                   teachers_raw: [{ name: "Викладач", room: "231" }],
                 },
               ]
@@ -378,8 +378,8 @@ test("day timetable renders five numbered timed slots without inventing lessons"
   assert.ok(slots[4].textContent.includes("5"));
   assert.ok(slots[4].textContent.includes("14:50–16:10"));
   assert.ok(slots[4].textContent.includes("Заняття немає"));
-  assert.ok(!slots[4].textContent.includes("Машинне навчання"));
-  assert.ok(slots[1].textContent.includes("Машинне навчання"));
+  assert.ok(!slots[4].textContent.includes("Тестовий модуль Гама"));
+  assert.ok(slots[1].textContent.includes("Тестовий модуль Гама"));
   assert.ok(slots[1].textContent.includes("Викладач · ауд. 231"));
 });
 
@@ -494,17 +494,17 @@ test('bottom navigation exposes the main destinations for each role', () => {
 test('the admin landing page puts direct access to active queues first', () => {
   const {app} = setup(true);
   app.S.mode = 'admin';
-  app.S.data.queues = [{id: 1, subject: 'Машинне навчання', teacher: 'Викладач', status: 'open', count: 2}];
+  app.S.data.queues = [{id: 1, subject: 'Тестовий модуль Гама', teacher: 'Викладач', status: 'open', count: 2}];
   const page = app.adminPage();
   assert.match(page.textContent, /Створити чергу/);
-  assert.match(page.textContent, /Машинне навчання/);
+  assert.match(page.textContent, /Тестовий модуль Гама/);
   assert.doesNotMatch(page.textContent, /Поточні дані|Швидкі дії/);
 });
 
 for(const design of [false,true]) test('permanent queues have no signup toggles or whole-queue finish actions, design='+design,()=>{
   const {app}=setup(design);
   app.S.mode='admin';app.S.data.me.is_admin=true;app.S.data.me.is_owner=true;
-  app.S.queue={id:1,subject:'КПЗ',teacher:'Викладач',status:'open',count:0,labs:[],entries:[]};
+  app.S.queue={id:1,subject:'ТЕХ',teacher:'Викладач',status:'open',count:0,labs:[],entries:[]};
   const text=app.queuePage().textContent;
   assert.doesNotMatch(text,/Закрити запис|Відкрити запис|завершення черги|Завершити сесію|Почати здачу|Зупинити здачу/);
   assert.doesNotMatch(text,/Постійна черга|Запис доступний завжди/i);
@@ -526,9 +526,9 @@ test('fallback navigation opens the profile and keeps the journal reachable', ()
 });
 test('home shows real upcoming class and personal positions without invented waits', () => {
   const {app}=setup();
-  app.S.data.next_lesson={date:'2026-10-30',startTime:'11:50',endTime:'13:10',lessons:[{subject:'Машинне навчання',room:'231'}]};
-  app.S.data.queues=[{id:1,subject:'Машинне навчання',status:'open',my_position:8,my_labs:[4],my_planned_minutes:30},
-    {id:2,subject:'Людино-машинна взаємодія',status:'closed',my_position:15,my_labs:[3],my_planned_minutes:10}];
+  app.S.data.next_lesson={date:'2026-10-30',startTime:'11:50',endTime:'13:10',lessons:[{subject:'Тестовий модуль Гама',room:'231'}]};
+  app.S.data.queues=[{id:1,subject:'Тестовий модуль Гама',status:'open',my_position:8,my_labs:[4],my_planned_minutes:30},
+    {id:2,subject:'Тестовий модуль Бета',status:'closed',my_position:15,my_labs:[3],my_planned_minutes:10}];
   const page=app.homePage();
   for(const text of ['НАЙБЛИЖЧА ПАРА','11:50–13:10','231','ТВІЙ ЗАПИС','8','Інші записи','#15','≈ 30 хв']) assert.ok(page.textContent.includes(text),text);
   assert.ok(!page.textContent.includes('очікування'));
@@ -600,7 +600,7 @@ test('join refresh clears a taken place and handles a changed lab catalog', asyn
 
 test('queue detail puts participants before tools and preserves completion and retry actions', () => {
   const {app}=setup();
-  app.S.queue={id:1,subject:'Машинне навчання',teacher:'Викладач',status:'open',count:1,labs:[{number:4}],entries:[{id:1,name:'Тест Студент',position:8,is_me:true,labs:[4],planned_minutes:30}]};
+  app.S.queue={id:1,subject:'Тестовий модуль Гама',teacher:'Викладач',status:'open',count:1,labs:[{number:4}],entries:[{id:1,name:'Тест Студент',position:8,is_me:true,labs:[4],planned_minutes:30}]};
   const page=app.queuePage(), text=page.textContent;
   assert.ok(text.indexOf('Учасники')<text.indexOf('Лабораторні та час'));
   for(const value of ['Здав','Завершити підхід з рештою робіт','Хочу вище','Хочу нижче','Вийти з черги','Обмін місцями']) assert.ok(text.includes(value));
@@ -638,7 +638,7 @@ for(const design of [false,true]) test('secondary queue actions are grouped and 
 
 test('active lesson exposes readiness and actual completion even before a serving turn',()=>{
   const {app}=setup();
-  app.S.queue={id:1,subject:'КПЗ',status:'open',count:1,labs:[{number:1}],
+  app.S.queue={id:1,subject:'ТЕХ',status:'open',count:1,labs:[{number:1}],
     entries:[{id:1,name:'Тест Студент',position:5,is_me:true,labs:[1]}],
     lesson:{id:1,ends_at:1800000000,people_ahead:0,current_name:'Тест Студент',
       own:{state:'called',token:'test'},states:{'1':'Викликано'}}};
@@ -657,7 +657,7 @@ test('active lesson exposes readiness and actual completion even before a servin
 
 test('late student can confirm arrival without losing their queue position',()=>{
   const {app}=setup();
-  app.S.queue={id:1,subject:'КПЗ',status:'open',count:1,labs:[{number:1}],
+  app.S.queue={id:1,subject:'ТЕХ',status:'open',count:1,labs:[{number:1}],
     entries:[{id:1,name:'Тест Студент',position:2,is_me:true,labs:[1]}],
     lesson:{id:1,ends_at:1800000000,people_ahead:null,own:{state:'late',token:'test'},states:{'1':'Запізнюється'}}};
   const page=app.queuePage();
@@ -669,7 +669,7 @@ test('late student can confirm arrival without losing their queue position',()=>
 
 for (const enableDesign of [false,true]) test('live queue groups present students before not-ready and late students with saved numbers, design='+enableDesign,()=>{
   const {app}=setup(enableDesign);
-  app.S.queue={id:1,subject:'КПЗ',status:'open',count:3,labs:[{number:1}],
+  app.S.queue={id:1,subject:'ТЕХ',status:'open',count:3,labs:[{number:1}],
     entries:[{id:2,name:'Присутній Студент',position:2,labs:[1]},
       {id:1,name:'Неготовий Студент',position:1,is_me:true,labs:[1]},
       {id:3,name:'Запізнілий Студент',position:3,labs:[1]}],
@@ -692,7 +692,7 @@ for (const enableDesign of [false,true]) test('live queue groups present student
 
 test('serving student sees their reminder and a separate response deadline in Kyiv time',()=>{
   const {app}=setup();
-  app.S.queue={id:1,subject:'КПЗ',status:'open',count:1,labs:[{number:1}],
+  app.S.queue={id:1,subject:'ТЕХ',status:'open',count:1,labs:[{number:1}],
     entries:[{id:1,name:'Тест Студент',position:1,is_me:true,labs:[1],planned_minutes:20}],
     lesson:{id:1,ends_at:1800000000,people_ahead:0,own:{state:'serving',token:'test',turn_due:Date.parse('2026-11-03T07:00:00Z')/1000},states:{'1':'Зараз здає'}}};
   let page=app.queuePage();
@@ -708,10 +708,10 @@ test('serving student sees their reminder and a separate response deadline in Ky
 test('fallback queue search combines type and personal filters without losing the input',()=>{
   const {app,root}=setup();
   app.S.data.queues=[
-    {id:1,subject:'КПЗ',teacher:'Щуцький',type:'lesson',status:'open',count:5,my_position:2},
-    {id:2,subject:'КПЗ',teacher:'Щуцький',type:'consultation',status:'closed',count:3,my_position:null},
-    {id:3,subject:'ЛМВ',teacher:'Кондратюк',type:'lesson',status:'open',count:2,my_position:null},
-    {id:4,subject:'Курсова',teacher:'Кондратюк',type:'coursework',status:'open',count:1,my_position:null},
+    {id:1,subject:'ТЕХ',teacher:'Тестовий',type:'lesson',status:'open',count:5,my_position:2},
+    {id:2,subject:'ТЕХ',teacher:'Тестовий',type:'consultation',status:'closed',count:3,my_position:null},
+    {id:3,subject:'ТБМ',teacher:'Умовний',type:'lesson',status:'open',count:2,my_position:null},
+    {id:4,subject:'Курсова',teacher:'Умовний',type:'coursework',status:'open',count:1,my_position:null},
   ];
   const original=JSON.stringify(app.S.data.queues);
   let renders=0;
@@ -729,10 +729,10 @@ test('fallback queue search combines type and personal filters without losing th
     .find(n=>n.tag==='button'&&n.textContent.trim().startsWith(label));
   const search=value=>{const field=input(),before=renders;field.value=value;field.listeners.input();assert.equal(input(),field);assert.equal(renders,before);};
   assert.equal(results().length,4);
-  search('  кПз  ');
+  search('  тЕх  ');
   assert.equal(results().length,2);
   selectType('Консультації');
-  assert.equal(input().value,'  кПз  ');
+  assert.equal(input().value,'  тЕх  ');
   assert.equal(results().length,1);
   assert.ok(list().textContent.includes('Консультація'));
   scopeButton('Мої').listeners.click();
@@ -742,11 +742,11 @@ test('fallback queue search combines type and personal filters without losing th
   selectType('Звичайні пари');
   assert.equal(results().length,1);
   assert.equal(app.S.queueFilter,'mine');
-  search(' КОНДРАТЮК ');
+  search(' УМОВНИЙ ');
   assert.equal(results().length,0);
   scopeButton('Усі').listeners.click();
   assert.equal(results().length,1);
-  assert.ok(list().textContent.includes('ЛМВ'));
+  assert.ok(list().textContent.includes('ТБМ'));
   assert.ok(!list().textContent.includes('Курсова'));
   selectType('Усі типи');
   assert.equal(results().length,2);
@@ -762,28 +762,28 @@ test('fallback queue search combines type and personal filters without losing th
 test('student queues show personal places first and retain search while changing type', () => {
   const {app} = setup(true);
   app.S.data.queues = [
-    {id: 1, subject: 'КПЗ', teacher: 'Щуцький', type: 'consultation', status: 'open', count: 3},
-    {id: 2, subject: 'КПЗ', teacher: 'Щуцький', type: 'lesson', status: 'open', count: 5, my_position: 2},
-    {id: 3, subject: 'ЛМВ', teacher: 'Кондратюк', type: 'lesson', status: 'open', count: 2},
+    {id: 1, subject: 'ТЕХ', teacher: 'Тестовий', type: 'consultation', status: 'open', count: 3},
+    {id: 2, subject: 'ТЕХ', teacher: 'Тестовий', type: 'lesson', status: 'open', count: 5, my_position: 2},
+    {id: 3, subject: 'ТБМ', teacher: 'Умовний', type: 'lesson', status: 'open', count: 2},
   ];
   const page = app.queuesPage();
   assert.ok(page.textContent.indexOf('Мої записи') < page.textContent.indexOf('Доступні черги'));
   assert.match(page.textContent, /Місце №2/);
   const search = page.querySelector('input');
-  search.value = 'кПз';
+  search.value = 'тЕх';
   search.listeners.input();
   assert.equal(page.querySelectorAll('.queue-row').length, 2);
   const type = page.querySelector('select');
   type.value = 'consultation';
   type.listeners.change();
-  assert.equal(search.value, 'кПз');
+  assert.equal(search.value, 'тЕх');
   assert.equal(page.querySelectorAll('.queue-row').length, 1);
   assert.match(page.querySelector('.queue-row').textContent, /Консультація/);
 });
 
 test('profile keeps learning and support without the app settings block', () => {
   const {app} = setup(true);
-  app.S.data.queues = [{id: 1, subject: 'КПЗ', status: 'open', my_position: 2}];
+  app.S.data.queues = [{id: 1, subject: 'ТЕХ', status: 'open', my_position: 2}];
   const tabs = allNodes(app.bottomnav()).filter(n => n.tag === 'button');
   assert.equal(tabs.some(n => n.attrs['data-page'] === 'more'), false);
   assert.equal(tabs.find(n => n.attrs['data-page'] === 'profile')?.textContent.trim(), 'Профіль');
@@ -822,7 +822,7 @@ test('admin journal entry requests full group scope',()=>{
 
 for (const design of [false, true]) test('remaining subject pairs appear in queue lists and details, design='+design, () => {
   const {app} = setup(design);
-  const queue = {id:1,subject:'КПЗ',teacher:'Щуцький',type:'lesson',status:'open',count:0,my_position:null,labs:[],entries:[],
+  const queue = {id:1,subject:'ТЕХ',teacher:'Тестовий',type:'lesson',status:'open',count:0,my_position:null,labs:[],entries:[],
     pair_plan:{remaining:2,finish_date:'2026-12-03'}};
   app.S.data.queues = [queue];
   app.S.queue = queue;
@@ -835,7 +835,7 @@ for (const design of [false, true]) test('remaining subject pairs appear in queu
 
 for (const design of [false, true]) test('consultation queues display selected labs and planned time, design='+design, () => {
   const {app} = setup(design);
-  app.S.queue = {id:1,subject:'КПЗ',teacher:'Щуцький',type:'consultation',status:'open',count:1,my_position:1,
+  app.S.queue = {id:1,subject:'ТЕХ',teacher:'Тестовий',type:'consultation',status:'open',count:1,my_position:1,
     labs:[{number:1,max_minutes:40}],entries:[{id:1,name:'Студент',is_me:true,position:1,labs:[1],planned_minutes:30}]};
   const text = app.queuePage().textContent;
   assert.match(text, /№1/);

@@ -22,11 +22,11 @@ const assets = path.join(__dirname, '../queue_bot/mini_app/static');
       const url = new URL(route.request().url());
       if (url.pathname === '/api/miniapp/bootstrap') return route.fulfill({ json: {
         today: '2026-11-01', swaps: [],
-        queues: ['Машинне навчання', 'Людино-машинна взаємодія', 'Конструювання програмного забезпечення', 'Програмування в Інтернет', 'Курсова робота'].map((subject, i) => ({
+        queues: ['Тестовий модуль Гама', 'Тестовий модуль Бета', 'Тестовий модуль Епсилон', 'Тестовий модуль Альфа', 'Курсова робота'].map((subject, i) => ({
           id: i + 1, subject, teacher: 'Викладач', type: 'lesson', status: 'open', count: 18,
           my_position: i + 1, my_labs: [1, 2], my_planned_minutes: 30,
         })),
-        next_lesson: { date: '2026-11-02', startTime: '10:00', endTime: '11:20', lessons: [{ subject: 'Машинне навчання', room: '231' }] },
+        next_lesson: { date: '2026-11-02', startTime: '10:00', endTime: '11:20', lessons: [{ subject: 'Тестовий модуль Гама', room: '231' }] },
         me: { name: 'Тест Адміністратор', is_registered: true, is_admin: true, is_owner: owner },
       } });
       if (url.pathname.startsWith('/api/miniapp/avatar/')) return route.fulfill({ status: 204 });

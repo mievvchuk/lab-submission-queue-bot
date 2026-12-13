@@ -5,7 +5,7 @@ import pytest
 from queue_bot import config
 from queue_bot.services import queues, users, schedule
 from queue_bot.services.errors import BotError
-from queue_bot.services.subjects import load_subjects
+from tests.sample_catalog import sample_catalog
 from tests.test_mini_app import client, headers
 from tests.test_navigation_bans import app, send
 
@@ -50,7 +50,7 @@ def test_missing_subgroup_and_creation_cannot_bypass_rule(conn, make_user):
 @pytest.mark.asyncio
 async def test_miniapp_filters_lists_catalog_and_direct_access_but_preserves_admin_view(conn, client):
     from queue_bot.mini_app import api
-    client.server.app[api.CONTEXT]['subjects'] = load_subjects(config.SUBJECTS_PATH)
+    client.server.app[api.CONTEXT]['subjects'] = sample_catalog()
     users.set_subgroup(conn, 2, 2)
     first = queues.create_session(conn, 100, 5, 3)
     second = queues.create_session(conn, 100, 5, 2, queue_type='consultation')
@@ -95,9 +95,9 @@ async def test_telegram_all_queues_show_own_subgroup_and_shared(conn, app):
 def test_remaining_pairs_decrement_at_start_once_and_survive_restart(conn, db_path):
     from queue_bot.storage.database import connect
     schedule.replace_schedule_from_backup(conn, {'thursday': [
-        {'pair': 1, 'subject': 'КПЗ'}, {'pair': 1, 'subject': 'Конструювання програмного забезпечення'}]})
+        {'pair': 1, 'subject': 'ТЕХ'}, {'pair': 1, 'subject': 'Тестовий модуль Епсилон'}]})
     begin = datetime(2026, 11, 26, 8, 30, tzinfo=schedule.UK_TZ)
-    schedule.save_subject_pair_plan(conn, 'КПЗ', 2, now=begin - timedelta(hours=1))
+    schedule.save_subject_pair_plan(conn, 'ТЕХ', 2, now=begin - timedelta(hours=1))
     def remaining(connection, now):
         return next(iter(schedule.get_remaining_pairs(connection, now=now, project_finish=False).values()))['remaining']
     assert remaining(conn, begin - timedelta(seconds=1)) == 2
@@ -109,27 +109,27 @@ def test_remaining_pairs_decrement_at_start_once_and_survive_restart(conn, db_pa
     finally:
         reopened.close()
     # A manual reset during a class describes the count remaining from that moment.
-    schedule.save_subject_pair_plan(conn, 'КПЗ', 3, now=begin + timedelta(minutes=10))
+    schedule.save_subject_pair_plan(conn, 'ТЕХ', 3, now=begin + timedelta(minutes=10))
     assert remaining(conn, begin + timedelta(hours=2)) == 3
 
 
 @pytest.mark.parametrize('replacement, expected', [('Пару скасовано', 2), ('МН', 1)])
 def test_remaining_pairs_at_start_respect_cancellation_and_replacement(conn, replacement, expected):
     from queue_bot.services import replacements
-    schedule.replace_schedule_from_backup(conn, {'thursday': [{'pair': 2, 'subject': 'КПЗ'}]})
+    schedule.replace_schedule_from_backup(conn, {'thursday': [{'pair': 2, 'subject': 'ТЕХ'}]})
     begin = datetime(2026, 11, 26, 10, 0, tzinfo=schedule.UK_TZ)
     schedule.save_subject_pair_plan(conn, 'МН', 2, now=begin - timedelta(hours=1))
-    schedule.save_subject_pair_plan(conn, 'КПЗ', 2, now=begin - timedelta(hours=1))
+    schedule.save_subject_pair_plan(conn, 'ТЕХ', 2, now=begin - timedelta(hours=1))
     replacements.save_replacement(conn, {'date': '2026-11-26', 'lesson_number': 2, 'new_subject': replacement})
     plans = schedule.get_remaining_pairs(conn, now=begin, project_finish=False)
-    assert {p['subject_name']: p['remaining'] for p in plans.values()} == {'МН': expected, 'КПЗ': 2}
+    assert {p['subject_name']: p['remaining'] for p in plans.values()} == {'МН': expected, 'ТЕХ': 2}
 
 
 def test_working_saturday_consumes_pair_at_start(conn):
     from queue_bot.services import working_days
-    schedule.replace_schedule_from_backup(conn, {'thursday': [{'pair': 1, 'subject': 'КПЗ'}]})
+    schedule.replace_schedule_from_backup(conn, {'thursday': [{'pair': 1, 'subject': 'ТЕХ'}]})
     working_days.set_working_saturday(conn, '2026-11-21', 'thursday', 'denominator')
     begin = datetime(2026, 11, 21, 8, 30, tzinfo=schedule.UK_TZ)
-    schedule.save_subject_pair_plan(conn, 'КПЗ', 1, now=begin - timedelta(hours=1))
+    schedule.save_subject_pair_plan(conn, 'ТЕХ', 1, now=begin - timedelta(hours=1))
     plan, = schedule.get_remaining_pairs(conn, now=begin).values()
     assert (plan['remaining'], plan['finish_date']) == (0, '2026-11-21')
