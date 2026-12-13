@@ -13,9 +13,9 @@ from queue_bot.services import swap_requests
 def test_postgres_administrator_lab_titles_persist_and_students_can_select_new_numbers(pg_conn):
     from queue_bot import config
     from queue_bot.services import lab_catalog, lab_definitions
-    from queue_bot.services.subjects import load_subjects
+    from tests.sample_catalog import sample_catalog
     conn = pg_conn
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     lab_definitions.save_batch(conn, 100, subjects, 6, '1. Дизайн\n2 | Прототип | 30')
     conn._init_schema()
     assert [lab['title'] for lab in lab_catalog.labs_for_session({'subject_id':6}, conn=conn)] == ['Дизайн', 'Прототип']
@@ -87,11 +87,11 @@ def test_postgres_completion_survives_schema_restart_and_timetable_edit(pg_conn)
 def test_postgres_grid_imports_v1_grades_and_keeps_independent_components(pg_conn):
     from queue_bot.services import journal
     conn=pg_conn
-    key='конструюванняпрограмногозабезпечення'
-    subjects=[{'id':5,'name':'Конструювання програмного забезпечення','teachers':[]}]
+    key='тестовиймодульепсилон'
+    subjects=[{'id':5,'name':'Тестовий модуль Епсилон','teachers':[]}]
     uid=users.get_user(conn,1)['id']
     old=conn.execute('''INSERT INTO journal_records(user_id,period,subject_key,subject_name,kind,number,grade,status)
-        VALUES (?,'2026-2027:1',?,'Конструювання програмного забезпечення','lab',1,4,'approved')''',(uid,key)).lastrowid
+        VALUES (?,'2026-2027:1',?,'Тестовий модуль Епсилон','lab',1,4,'approved')''',(uid,key)).lastrowid
     conn.execute("INSERT INTO journal_events(record_id,actor_id,action,snapshot) VALUES (?,100,'approved','{}')",(old,))
     conn._init_schema()
     values={'period':'2026-2027:1','subject_key':key,'kind':'lab','number':1,'grade':5}
@@ -160,8 +160,8 @@ def test_postgres_scheduled_attendance_is_durable_and_keeps_priority(pg_conn):
     from queue_bot.services import attendance, lesson_scheduler, schedule
     sid = queues.create_session(pg_conn, 100, 1, 1)
     queues.join_queue(pg_conn, 1, sid)
-    subjects = [{'id':1,'name':'КПЗ','teachers':[{'id':1,'name':'Щуцький С.В.'}]}]
-    data = {'tuesday':[{'pair':1,'subject':'КПЗ','teacher':'Щуцький С.В.'}]}
+    subjects = [{'id':1,'name':'ТЕХ','teachers':[{'id':1,'name':'Тестовий С.В.'}]}]
+    data = {'tuesday':[{'pair':1,'subject':'ТЕХ','teacher':'Тестовий С.В.'}]}
     now = int(datetime(2026, 11, 3, 8, 35, tzinfo=schedule.UK_TZ).timestamp())
     lesson_scheduler.sync_schedule(pg_conn, subjects, now=now, schedule_data=data)
     first = attendance.active_run(pg_conn, sid, now=now)
@@ -261,7 +261,7 @@ async def test_postgres_mini_app_shares_bot_signup_completion_and_replacements(p
     from queue_bot import config
     monkeypatch.setattr(config, 'MINI_APP_URL', 'https://offline.example/app/')
     users.register_user(pg_conn, 100, 'Адмін Власник')
-    catalog = [{'id':1, 'name':'Програмування в Інтернет', 'teachers':[{'id':1, 'name':'Викладач'}]}]
+    catalog = [{'id':1, 'name':'Тестовий модуль Альфа', 'teachers':[{'id':1, 'name':'Викладач'}]}]
     app = create_web_app(conn=pg_conn, subjects=catalog, bot=AsyncMock(), bot_token=token)
     async with TestClient(TestServer(app)) as client:
         path = f'/api/miniapp/queues/{sid}'
@@ -274,13 +274,13 @@ async def test_postgres_mini_app_shares_bot_signup_completion_and_replacements(p
         assert queues.get_history(pg_conn, sid)[0]['labs_passed'] == 1
         from queue_bot.services import replacements
         replacements.save_replacement(pg_conn, {'date':'2026-10-30', 'lesson_number':3,
-            'new_subject':'Філософія', 'teacher':'Багас Л.М.', 'room':'138'})
+            'new_subject':'Тестовий модуль Ета', 'teacher':'Прикладовий Л.М.', 'room':'138'})
         response = await client.get('/api/miniapp/schedule?date=2026-10-30', headers=auth)
         assert response.status == 200
         data = await response.json()
         lesson = next(item for item in data['lessons'] if item['number'] == 3)
-        assert lesson['subject'] == 'Філософія' and lesson['is_replacement']
-        assert data['replacements'][0]['new_subject'] == 'Філософія'
+        assert lesson['subject'] == 'Тестовий модуль Ета' and lesson['is_replacement']
+        assert data['replacements'][0]['new_subject'] == 'Тестовий модуль Ета'
         assert 'created_at' not in data['replacements'][0]
         owner_fields = {'auth_date':str(int(time.time())), 'user':json.dumps({'id':100})}
         owner_fields['hash'] = hmac.new(secret, '\n'.join(f'{k}={v}' for k,v in sorted(owner_fields.items())).encode(), hashlib.sha256).hexdigest()
@@ -292,7 +292,7 @@ async def test_postgres_mini_app_shares_bot_signup_completion_and_replacements(p
         assert len([r for r in history['entries'] if r['status']=='active']) == 2
         response = await client.get('/api/miniapp/admin/manage/reports?mode=admin',headers=owner_auth)
         assert response.status == 410 and 'прибрано' in (await response.json())['error']
-        expected = ['Гнатюк Іван', 'Ґалаган Іван', 'Денисюк Іван', 'Емець Іван', 'Євчук Михайло',
+        expected = ['Гнатюк Іван', 'Ґалаган Іван', 'Денисюк Іван', 'Емець Іван', 'Єдиний Максим',
                     'Жук Іван', 'Зінченко Іван', 'Иваненко Іван', 'Іваненко Іван', 'Їжакевич Іван', 'Йовенко Іван']
         for name in reversed(expected):
             users.admin_create_placeholder(pg_conn, 100, name)

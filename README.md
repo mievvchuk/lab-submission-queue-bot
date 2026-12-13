@@ -5,7 +5,7 @@ A Telegram bot and Mini App for students to reserve a place in line, choose the 
 ## Joining a queue
 
 1. Register with your full name and choose your subgroup.
-2. Find a queue by subject or instructor. Choose a class or a consultation.
+2. Search for an available queue and choose a class or a consultation.
 3. Select the labs you plan to submit and estimate how much time you need.
 4. Pick an available position or join at the end. The bot checks availability before confirming your entry.
 
@@ -21,13 +21,13 @@ Your entry shows your position and the number of people ahead. When participants
 
 ## Timetable and substitutions
 
-View today's classes, tomorrow's schedule, or the full week. The timetable accounts for alternating weeks, working Saturdays, and substitutions. Exams show their assigned start time, instructor, and room when available.
+View today's classes, tomorrow's schedule, or the full week. The timetable accounts for alternating weeks, working Saturdays, and substitutions. Exams show their assigned start time and room when available.
 
 The bot can read substitution notices from a Telegram channel, including tables split across multiple images. Administrators can review and correct the extracted entries before publishing them.
 
 ## Grades and communication
 
-Students can record grades by subject, add notes, and review their progress across assessment periods. They can also vote in Telegram polls, suggest subjects or instructors, and report problems to administrators.
+Students can record grades, add notes, and review their progress across assessment periods. They can also vote in Telegram polls, suggest changes, and report problems to administrators.
 
 ## Administration
 

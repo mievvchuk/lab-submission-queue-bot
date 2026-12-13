@@ -593,15 +593,8 @@ def queue_button_label(subjects: list[dict], session) -> str:
     from queue_bot.services.subgroups import queue_subgroup
 
     subject, teacher = session_names(subjects, session)
-    short_names = {
-        subject_name('Програмування в Інтернет'): 'ПІ',
-        subject_name('Людино-машинна взаємодія'): 'ЛМВ',
-        subject_name('Машинне навчання'): 'МН',
-        subject_name('Архітектура та проєкт ПЗ'): 'АТПЗ',
-        subject_name('Конструювання програмного забезпечення'): 'КПЗ',
-        subject_name('Проєкт інтерфейсів користувача ПС'): 'ПІКПС',
-        subject_name('Курсова робота з КПЗ'): 'Курсова КПЗ',
-    }
+    from queue_bot.services.catalog_settings import settings
+    short_names = settings.get("short", {})
     short = short_names.get(subject_name(subject), subject)
     if len(short) > 18:
         short = short[:17].rstrip() + '…'

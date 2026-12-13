@@ -202,13 +202,12 @@ async def manage(request):
             elif action == 'unban': restrictions.clear_restriction(conn, uid, target)
             else: raise BotError('Невідома дія.')
     elif section == 'subjects':
-        path = ctx.get('subjects_path', config.SUBJECTS_PATH)
         if action in ('rename', 'remove_teacher', 'delete'): checked(request, True)
-        if action == 'add': subjects.add_new_subject(conn, catalog, text(data.get('name'), 80, 2), text(data.get('teacher_name'), 60, 3), path=path)
-        elif action == 'add_teacher': subjects.add_teacher_to_subject(conn, catalog, api.integer(data.get('subject_id')), text(data.get('teacher_name'), 60, 3), path=path)
-        elif action == 'rename': subjects.rename_subject(conn, catalog, api.integer(data.get('subject_id')), text(data.get('name'), 80, 2), path=path)
-        elif action == 'remove_teacher': subjects.remove_teacher_from_subject(conn, catalog, api.integer(data.get('subject_id')), api.integer(data.get('teacher_id')), path=path)
-        elif action == 'delete': subjects.delete_subject(conn, catalog, api.integer(data.get('subject_id')), path=path)
+        if action == 'add': subjects.add_new_subject(conn, catalog, text(data.get('name'), 80, 2), text(data.get('teacher_name'), 60, 3))
+        elif action == 'add_teacher': subjects.add_teacher_to_subject(conn, catalog, api.integer(data.get('subject_id')), text(data.get('teacher_name'), 60, 3))
+        elif action == 'rename': subjects.rename_subject(conn, catalog, api.integer(data.get('subject_id')), text(data.get('name'), 80, 2))
+        elif action == 'remove_teacher': subjects.remove_teacher_from_subject(conn, catalog, api.integer(data.get('subject_id')), api.integer(data.get('teacher_id')))
+        elif action == 'delete': subjects.delete_subject(conn, catalog, api.integer(data.get('subject_id')))
         else: raise BotError('Невідома дія.')
         admins.log_action(conn, uid, 'miniapp_subjects', action)
     elif section == 'replacements':
@@ -310,8 +309,8 @@ async def manage(request):
         if not item or item['status'] != 'pending': raise BotError('Заявку вже оброблено або не знайдено.')
         if action not in ('approve', 'reject'): raise BotError('Невідома дія.')
         if action == 'approve':
-            if item['type'] == 'add_teacher': subjects.add_teacher_to_subject(conn, catalog, item['subject_id'], item['teacher_name'], path=ctx.get('subjects_path', config.SUBJECTS_PATH))
-            else: subjects.add_new_subject(conn, catalog, item['subject_name'], item['teacher_name'], path=ctx.get('subjects_path', config.SUBJECTS_PATH))
+            if item['type'] == 'add_teacher': subjects.add_teacher_to_subject(conn, catalog, item['subject_id'], item['teacher_name'])
+            else: subjects.add_new_subject(conn, catalog, item['subject_name'], item['teacher_name'])
         subjects.update_subject_request_status(conn, rid, 'approved' if action == 'approve' else 'rejected')
         try:
             await ctx['bot'].send_message(item['user_telegram_id'], 'Вашу заявку схвалено.' if action == 'approve' else 'Вашу заявку відхилено.')

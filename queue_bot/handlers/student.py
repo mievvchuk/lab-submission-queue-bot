@@ -203,7 +203,7 @@ async def show_queue_search(message, state, conn, subjects, query='', page=1, *,
     lines = [f'<b>{title}</b>']
     profile = users.get_user(conn, uid)
     if profile and profile['subgroup']:
-        lines.append(f'👥 Ваша підгрупа: {profile["subgroup"]} · КПЗ-{profile["subgroup"]}')
+        lines.append(f'👥 Ваша підгрупа: {profile["subgroup"]}')
     if query:
         lines.append(f'Пошук · {html.escape(query)}')
     if sessions:
@@ -478,7 +478,7 @@ async def open_coursework_group(message: Message, state: FSMContext, conn, subje
 @router.message(StudentFlow.browsing_coursework_queues, F.text.in_({"⬅️", "➡️"}))
 async def paginate_coursework_queues(message: Message, state: FSMContext, conn, subjects):
     data = await state.get_data()
-    cw_name = data.get("coursework_name", "Курсова робота з КПЗ")
+    cw_name = data.get("coursework_name", "Курсова робота")
     sessions = queues.list_student_sessions(conn, message.from_user.id)
     page = data.get("page", 1)
     page = (page - 1) if message.text == "⬅️" else (page + 1)
@@ -492,7 +492,7 @@ async def paginate_coursework_queues(message: Message, state: FSMContext, conn, 
 @router.message(F.text.in_({"🔄 Оновити список", "🔄 Оновити"}), StudentFlow.browsing_coursework_queues)
 async def refresh_coursework_queues_list(message: Message, state: FSMContext, conn, subjects):
     data = await state.get_data()
-    cw_name = data.get("coursework_name", "Курсова робота з КПЗ")
+    cw_name = data.get("coursework_name", "Курсова робота")
     sessions = queues.list_student_sessions(conn, message.from_user.id)
     page = data.get("page", 1)
     await message.answer(
@@ -1246,7 +1246,7 @@ async def student_suggest_teacher_subject_selected(message: Message, state: FSMC
 
     await message.answer(
         f"👨‍🏫 <b>Додавання викладача до предмета «{matched_sub['name']}»</b>\n\n"
-        "Оберіть викладача на кнопках нижче або <b>напишіть ПІБ текстом</b> (наприклад: <code>Барабаш Д.С.</code>) 👇",
+        "Оберіть викладача на кнопках нижче або <b>напишіть ПІБ текстом</b> 👇",
         reply_markup=make_reply_keyboard(rows),
     )
 
@@ -1260,7 +1260,7 @@ async def student_suggest_teacher_name_received(message: Message, state: FSMCont
 
     teacher_name = message.text.strip()
     if len(teacher_name) < 3 or len(teacher_name) > 60:
-        await message.answer("ПІБ викладача має бути від 3 до 60 символів (наприклад: Барабаш Д.С.). Спробуйте ще раз:")
+        await message.answer("ПІБ викладача має бути від 3 до 60 символів. Спробуйте ще раз:")
         return
 
     data = await state.get_data()
@@ -1433,12 +1433,12 @@ async def owner_approve_subject_request(callback: CallbackQuery, conn, subjects)
     try:
         if req["type"] == "add_teacher":
             subjects_module.add_teacher_to_subject(
-                conn, subjects, req["subject_id"], req["teacher_name"], path=config.SUBJECTS_PATH
+                conn, subjects, req["subject_id"], req["teacher_name"]
             )
             item_desc = f"викладача <b>{html.escape(req['teacher_name'])}</b> до предмета <b>{html.escape(req['subject_name'])}</b>"
         else:
             subjects_module.add_new_subject(
-                conn, subjects, req["subject_name"], req["teacher_name"], path=config.SUBJECTS_PATH
+                conn, subjects, req["subject_name"], req["teacher_name"]
             )
             item_desc = f"предмет <b>«{html.escape(req['subject_name'])}»</b> ({html.escape(req['teacher_name'])})"
     except Exception as e:

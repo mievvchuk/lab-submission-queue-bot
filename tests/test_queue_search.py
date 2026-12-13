@@ -8,11 +8,11 @@ from tests.test_queue_navigation import app, send, state
 
 
 def test_search_matches_abbreviations_teachers_and_queue_types(conn):
-    subjects = [{'id': 1, 'name': 'Людино-машинна взаємодія',
-                 'teachers': [{'id': 1, 'name': 'Ковальчук Іван'}]}]
+    subjects = [{'id': 1, 'name': 'Тестовий модуль Бета',
+                 'teachers': [{'id': 1, 'name': 'Демонстраційний Іван'}]}]
     sid = queues.create_session(conn, 100, 1, 1)
     sessions = queues.list_sessions(conn, ('open', 'closed'))
-    for query in ('ЛМВ', 'людино', 'МАШИННА', 'ковальчук', ''):
+    for query in ('ТМБ', 'тестовий', 'БЕТА', 'демонстраційний', ''):
         assert [r['id'] for r in search_sessions(sessions, subjects, query)] == [sid]
     assert search_sessions(sessions, subjects, 'неіснуючий') == []
 

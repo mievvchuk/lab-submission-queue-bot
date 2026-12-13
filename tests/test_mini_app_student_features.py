@@ -11,8 +11,8 @@ async def feature_client(conn, make_user):
     make_user(1, 'Петренко Іван')
     make_user(2, 'Коваль Андрій')
     make_user(100, 'Адмін Власник')
-    catalog=[{'id':1,'name':'Програмування в Інтернет','teachers':[{'id':1,'name':'Викладач'}]},
-             {'id':7,'name':'Курсова робота з КПЗ','teachers':[{'id':1,'name':'Викладач'}]}]
+    catalog=[{'id':1,'name':'Тестовий модуль Альфа','teachers':[{'id':1,'name':'Викладач'}]},
+             {'id':7,'name':'Курсова робота з ТЕХ','teachers':[{'id':1,'name':'Викладач'}]}]
     app=create_web_app(conn=conn, subjects=catalog, bot=AsyncMock(), bot_token='123456:offline-test-token')
     async with TestClient(TestServer(app)) as client:
         yield client

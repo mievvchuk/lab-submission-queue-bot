@@ -21,7 +21,6 @@ async def admin_client(conn, make_user, monkeypatch, tmp_path):
     for uid, name in [(1, 'Студент Тестовий'), (100, 'Власник Тестовий'), (101, 'Адмін Тестовий')]:
         make_user(uid, name)
     admins.add_admin(conn, 100, 101)
-    monkeypatch.setattr(config, 'SUBJECTS_PATH', str(tmp_path / 'subjects.json'))
     monkeypatch.setattr(config, 'SCHEDULE_PATH', str(tmp_path / 'schedule.json'))
     monkeypatch.setattr(config, 'MINI_APP_URL', 'https://example.test/app/')
     catalog = [{'id': 1, 'name': 'Програмування', 'teachers': [{'id': 1, 'name': 'Викладач'}]}]
@@ -41,7 +40,7 @@ async def post(client, section, data, uid=100):
 
 @pytest.mark.asyncio
 async def test_group_returns_every_user_in_ukrainian_alphabetical_order(admin_client, conn):
-    expected = ['Гнатюк Іван', 'Ґалаган Іван', 'Денисюк Іван', 'Емець Іван', 'Євчук Михайло',
+    expected = ['Гнатюк Іван', 'Ґалаган Іван', 'Денисюк Іван', 'Емець Іван', 'Єдиний Максим',
                 'Жук Іван', 'Зінченко Іван', 'Іваненко Іван', 'Їжакевич Іван', 'Йовенко Іван']
     for name in reversed(expected):
         users.admin_create_placeholder(conn, 100, name)

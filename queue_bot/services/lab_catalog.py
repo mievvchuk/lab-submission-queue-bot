@@ -1,24 +1,15 @@
 """Subject lab identities and summed limits. Loading never creates subjects or queues."""
-from functools import lru_cache
 import json
-from pathlib import Path
 import re
 
-from queue_bot import config
+from queue_bot.services.catalog_settings import settings
 from queue_bot.services.errors import BotError
 from queue_bot.services.lab_estimates import validate_planned_minutes
 
 
-@lru_cache(maxsize=8)
-def load_catalog(path):
-    data = json.loads(Path(path).read_text(encoding='utf-8-sig'))
-    validate_catalog(data)
-    return data
-
-
 def validate_catalog(data):
     if not isinstance(data, dict):
-        raise RuntimeError('LAB_CATALOG_PATH must contain a subject map')
+        raise RuntimeError('Lab catalog must contain a subject map')
     for sid, subject in data.items():
         if not sid.isdigit() or int(sid) <= 0 or not isinstance(subject, dict):
             raise RuntimeError('Invalid laboratory subject ID')
@@ -44,7 +35,7 @@ def validate_catalog(data):
 def labs_for_session(session, *, conn=None):
     if not session:
         return ()
-    subject = load_catalog(config.LAB_CATALOG_PATH).get(str(session['subject_id']))
+    subject = settings.get("labs", {}).get(str(session['subject_id']))
     labs = {lab['number']: dict(lab) for lab in subject['labs']} if subject else {}
     if conn is not None:
         rows = conn.execute('SELECT value FROM bot_state WHERE key LIKE ?',

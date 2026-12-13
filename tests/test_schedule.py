@@ -4,14 +4,14 @@ import pytest
 from queue_bot.services import replacements, schedule
 
 
-def test_committed_schedule_has_no_fifth_pair_and_monday_starts_with_hci():
-    from pathlib import Path
-    data = schedule.load_schedule_data(str(Path(__file__).resolve().parents[1] / 'data/schedule.json'))
+def test_synthetic_week_preserves_empty_slots():
+    data = {'monday': [{'pair': 2, 'subject': 'Тестовий модуль Бета'}],
+            'thursday': [{'pair': 3, 'subject': 'Тестовий модуль Альфа', 'note': 'Остання пара'}]}
     for parity in ('numerator', 'denominator'):
         for day in schedule.DAY_KEYS:
             assert all(item['number'] != 5 for item in schedule.get_base_schedule_for_day(data, day, parity))
         first = schedule.get_base_schedule_for_day(data, 'monday', parity)[0]
-        assert (first['number'], first['subject']) == (2, 'Людино-машинна взаємодія')
+        assert (first['number'], first['subject']) == (2, 'Тестовий модуль Бета')
 
 
 def test_five_slots_preserve_gaps_and_have_exact_bell_times(conn):
@@ -77,21 +77,21 @@ def test_replacements_crud(conn):
         "date": "2026-10-15",
         "group_name": "ПІ-231",
         "lesson_number": 2,
-        "old_subject": "Людино-машинна взаємодія",
-        "new_subject": "Машинне навчання (Заміна)",
-        "teacher": "Барабаш Д.С.",
+        "old_subject": "Тестовий модуль Бета",
+        "new_subject": "Тестовий модуль Гама (Заміна)",
+        "teacher": "Зразковий Д.С.",
         "room": "305",
     }
     replacements.save_replacement(conn, item1)
 
     loaded = replacements.get_replacements(conn, date="2026-10-15", group_name="ПІ-231")
     assert len(loaded) == 1
-    assert loaded[0]["new_subject"] == "Машинне навчання (Заміна)"
+    assert loaded[0]["new_subject"] == "Тестовий модуль Гама (Заміна)"
     assert loaded[0]["lesson_number"] == 2
 
     # Formatting
     formatted = replacements.format_replacement(loaded[0])
-    assert "Машинне навчання (Заміна)" in formatted
+    assert "Тестовий модуль Гама (Заміна)" in formatted
     assert "2026-10-15" in formatted
 
     # Clear replacements
@@ -155,13 +155,13 @@ def test_lesson_number_and_expansions():
     assert normalize_lesson_pair("7-8") == 4
 
     # Subject abbreviations expansion
-    assert "Людино-машинна взаємодія" in expand_subject("ЛМВ")
-    assert "Конструювання програмного забезпечення" in expand_subject("КПЗ")
-    assert "Машинне навчання" in expand_subject("МН")
+    assert "Тестовий модуль Бета" in expand_subject("ТБМ")
+    assert "Тестовий модуль Епсилон" in expand_subject("ТЕХ")
+    assert "Тестовий модуль Гама" in expand_subject("МН")
 
     # Teacher expansion
-    assert expand_teacher("Кондратюк") == "Кондратюк Є.С."
-    assert expand_teacher("Когут") == "Когут В.С."
+    assert expand_teacher("Умовний") == "Умовний Є.С."
+    assert expand_teacher("Макетний") == "Макетний В.С."
 
 
 def test_admin_schedule_keyboards():
@@ -197,12 +197,12 @@ def test_replacement_review_has_four_actions_and_one_shared_date(monkeypatch):
     assert normalize_date_input("5.2").endswith("-02-05")
 
     draft = ReplacementDraft("2026-11-24", [
-        {"lesson_number": 2, "new_subject": "Людино-машинна взаємодія", "teacher": "Кондратюк Є.С.", "room": "231"},
+        {"lesson_number": 2, "new_subject": "Тестовий модуль Бета", "teacher": "Умовний Є.С.", "room": "231"},
         {"lesson_number": 4, "new_subject": "Перездача заборгованостей"},
     ])
     text, keyboard = render_main_preview("photo", draft)
     assert text.count("24.11.2026") == 1
-    assert "<b>2 пара</b> · Людино-машинна взаємодія · Кондратюк Є.С. · ауд. 231" in text
+    assert "<b>2 пара</b> · Тестовий модуль Бета · Умовний Є.С. · ауд. 231" in text
     assert "<b>4 пара</b> · Перездача заборгованостей" in text
     actions = [button.callback_data for row in keyboard.inline_keyboard for button in row]
     assert actions == ["rec_cf:photo", "rec_date:photo", "rec_ed:photo", "rec_rj:photo"]
@@ -232,7 +232,7 @@ def test_working_saturdays_flow(conn):
     sch_data = {
         "monday": [
             {"number": 1, "subject": "Математичний аналіз", "teacher": "Т1", "room": "101"},
-            {"number": 2, "subject": "КПЗ", "teacher": "Т2", "room": "102"},
+            {"number": 2, "subject": "ТЕХ", "teacher": "Т2", "room": "102"},
         ],
         "saturday": [],
     }
@@ -241,29 +241,29 @@ def test_working_saturdays_flow(conn):
     actual, reps = schedule.get_actual_schedule(conn, sch_data, sat_date, "ПІ-231")
     assert len(actual) == 2
     assert actual[0]["subject"] == "Математичний аналіз"
-    assert actual[1]["subject"] == "КПЗ"
+    assert actual[1]["subject"] == "ТЕХ"
 
     # Add a replacement specifically on that Saturday!
     replacements.save_replacement(conn, {
         "date": sat_str,
         "group_name": "ПІ-231",
         "lesson_number": 2,
-        "old_subject": "КПЗ",
-        "new_subject": "Машинне навчання (Заміна)",
-        "teacher": "Барабаш Д.С.",
+        "old_subject": "ТЕХ",
+        "new_subject": "Тестовий модуль Гама (Заміна)",
+        "teacher": "Зразковий Д.С.",
         "room": "305",
     })
 
     # After replacement: lesson 2 is replaced on Saturday!
     actual_after, reps_after = schedule.get_actual_schedule(conn, sch_data, sat_date, "ПІ-231")
     assert len(actual_after) == 2
-    assert actual_after[1]["subject"] == "Машинне навчання (Заміна)"
+    assert actual_after[1]["subject"] == "Тестовий модуль Гама (Заміна)"
     assert actual_after[1]["is_replacement"] is True
 
     # Formatting shows Saturday as working day with replaced day info
     text = schedule.format_schedule_for_date(conn, sch_data, sat_date, "ПІ-231")
     assert "Робоча субота за розкладом: Понеділок" in text
-    assert "Машинне навчання (Заміна)" in text
+    assert "Тестовий модуль Гама (Заміна)" in text
     assert "ЗАМІНА" in text
 
     # Change day: Monday -> Tuesday
@@ -353,8 +353,8 @@ def test_format_replacements_broadcast():
             "date": "2026-10-17",
             "lesson_number": 2,
             "old_subject": "Фізика",
-            "new_subject": "КПЗ",
-            "teacher": "Кондратюк Є.С.",
+            "new_subject": "ТЕХ",
+            "teacher": "Умовний Є.С.",
             "room": "231",
         },
         {
@@ -362,7 +362,7 @@ def test_format_replacements_broadcast():
             "lesson_number": 1,
             "old_subject": None,
             "new_subject": "Математика",
-            "teacher": "Ковальчук С.О.",
+            "teacher": "Демонстраційний С.О.",
             "room": None,
         },
     ]
@@ -371,8 +371,8 @@ def test_format_replacements_broadcast():
     assert "2026-10-17" in text
     assert "1 пара:" in text
     assert "2 пара:" in text
-    assert "КПЗ" in text
-    assert "Кондратюк Є.С." in text
+    assert "ТЕХ" in text
+    assert "Умовний Є.С." in text
     assert "ауд. 231" in text
     assert "замість: Фізика" in text
 
@@ -422,11 +422,11 @@ async def test_open_schedule_menu_time_of_day_switch(conn):
 
 
 def test_lesson_note_from_schedule_json_reaches_text_and_mini_app(conn):
-    from pathlib import Path
-    data = schedule.load_schedule_data(str(Path(__file__).resolve().parents[1] / 'data/schedule.json'))
+    data = {'monday': [{'pair': 2, 'subject': 'Тестовий модуль Бета'}],
+            'thursday': [{'pair': 3, 'subject': 'Тестовий модуль Альфа', 'note': 'Остання пара'}]}
     thursday = datetime.date(2026, 11, 19)
     lessons, _ = schedule.get_actual_schedule(conn, data, thursday)
-    web = next(item for item in lessons if item['subject'] == 'Програмування в Інтернет')
+    web = next(item for item in lessons if item['subject'] == 'Тестовий модуль Альфа')
     assert web['note'] == 'Остання пара'
     assert '📝 <i>Остання пара</i>' in schedule.format_schedule_for_date(conn, data, thursday)
     assert all(not item['note'] for item in lessons if item is not web)
@@ -497,7 +497,7 @@ async def test_edit_schedule_pair_from_telegram(conn, week):
         ]
     message = MagicMock()
     message.from_user.id = 100
-    message.text = "Новий предмет\nКогут В.С. | 235\nБарабаш Д.С."
+    message.text = "Новий предмет\nМакетний В.С. | 235\nЗразковий Д.С."
     message.answer = AsyncMock()
     await handler.save_schedule_pair(message, state, conn)
 
@@ -508,8 +508,8 @@ async def test_edit_schedule_pair_from_telegram(conn, week):
     assert "2 пара</b> (10:00–11:20)" in text
     assert "Новий предмет" in text
     assert "Примітка" in text
-    assert "Когут В.С. (ауд. 235)" in text
-    assert "Барабаш Д.С." in text
+    assert "Макетний В.С. (ауд. 235)" in text
+    assert "Зразковий Д.С." in text
     assert "4 пара — немає заняття" in text
     assert "5 пара — немає заняття" in text
 
@@ -534,9 +534,9 @@ async def test_schedule_editor_groups_only_matching_pairs(conn):
     from queue_bot.handlers import schedule as handler
 
     schedule.replace_schedule_from_backup(conn, {
-        "monday": [{"pair": 1, "subject": "Філософія"}],
+        "monday": [{"pair": 1, "subject": "Тестовий модуль Ета"}],
         "wednesday": [
-            {"pair": 2, "subject": "Архітектура", "week_type": "denominator"},
+            {"pair": 2, "subject": "Модуль Дельта", "week_type": "denominator"},
             {"pair": 3, "subject": "Спільний предмет"},
             {"pair": 4, "subject": "Програмування", "room": "231", "week_type": "numerator"},
             {"pair": 4, "subject": "Програмування", "room": "235", "week_type": "denominator"},
@@ -555,7 +555,7 @@ async def test_schedule_editor_groups_only_matching_pairs(conn):
     keyboard = view.kwargs["reply_markup"].inline_keyboard
     assert text.count("1 пара — немає заняття") == 1
     assert text.count("3 пара — Спільний предмет") == 1
-    assert "Чисельник — немає заняття\nЗнаменник — Архітектура" in text
+    assert "Чисельник — немає заняття\nЗнаменник — Модуль Дельта" in text
     assert "Чисельник — Програмування · 231\nЗнаменник — Програмування · 235" in text
     assert [button.callback_data for button in keyboard[1]] == [
         "base_pair:wednesday:numerator:2", "base_pair:wednesday:denominator:2",
@@ -575,15 +575,15 @@ def test_remaining_pairs_project_from_count_and_consume_started_replacements(con
     schedule.replace_schedule_from_backup(conn, {
         "thursday": [
             {"pair": 1, "subject": "МН"},
-            {"pair": 2, "subject": "ЛМВ"},
-            {"pair": 2, "subject": "Людино-машинна взаємодія"},
+            {"pair": 2, "subject": "ТБМ"},
+            {"pair": 2, "subject": "Тестовий модуль Бета"},
         ],
         "friday": [
-            {"pair": 1, "subject": "Філософія"},
+            {"pair": 1, "subject": "Тестовий модуль Ета"},
             {"pair": 2, "subject": "МН"},
         ],
         "monday": [
-            {"pair": 1, "subject": "ЛМВ", "week_type": "denominator"},
+            {"pair": 1, "subject": "ТБМ", "week_type": "denominator"},
             {"pair": 2, "subject": "Інший предмет", "week_type": "numerator"},
         ],
         "tuesday": [{"pair": 1, "subject": "Після семестру"}],
@@ -592,13 +592,13 @@ def test_remaining_pairs_project_from_count_and_consume_started_replacements(con
         "date": "2026-11-20", "lesson_number": 1, "new_subject": "Пару скасовано",
     })
     replacements.save_replacement(conn, {
-        "date": "2026-11-20", "lesson_number": 2, "new_subject": "КПЗ",
+        "date": "2026-11-20", "lesson_number": 2, "new_subject": "ТЕХ",
     })
     working_days.set_working_saturday(conn, "2026-11-21", "thursday", "denominator")
     working_days.set_working_saturday_pairs(conn, "2026-11-21", 1)
 
     saved_at = datetime.datetime(2026, 11, 19, 9, 50, tzinfo=schedule.UK_TZ)
-    for name, baseline in {"ЛМВ": 2, "КПЗ": 1, "МН": 2, "Філософія": 1, "Вручну": 3}.items():
+    for name, baseline in {"ТБМ": 2, "ТЕХ": 1, "МН": 2, "Тестовий модуль Ета": 1, "Вручну": 3}.items():
         schedule.save_subject_pair_plan(conn, name, baseline, now=saved_at)
 
     def progress(at):
@@ -607,16 +607,16 @@ def test_remaining_pairs_project_from_count_and_consume_started_replacements(con
                 for row in schedule.get_remaining_pairs(conn, now=now).values()}
 
     assert progress("2026-11-19T09:50") == {
-        "ЛМВ": (2, "2026-11-23"), "КПЗ": (1, "2026-11-20"), "МН": (2, "2026-11-26"),
-        "Філософія": (1, "2026-11-27"), "Вручну": (3, None),
+        "ТБМ": (2, "2026-11-23"), "ТЕХ": (1, "2026-11-20"), "МН": (2, "2026-11-26"),
+        "Тестовий модуль Ета": (1, "2026-11-27"), "Вручну": (3, None),
     }
-    assert progress("2026-11-19T11:20")["ЛМВ"] == (1, "2026-11-23")
-    assert progress("2026-11-20T11:20")["КПЗ"] == (0, "2026-11-20")
+    assert progress("2026-11-19T11:20")["ТБМ"] == (1, "2026-11-23")
+    assert progress("2026-11-20T11:20")["ТЕХ"] == (0, "2026-11-20")
     replacements.archive_previous_replacements(conn, "2026-11-21")
     later = progress("2026-11-23T09:50")
     assert later == {
-        "ЛМВ": (0, "2026-11-23"), "КПЗ": (0, "2026-11-20"), "МН": (1, "2026-11-26"),
-        "Філософія": (1, "2026-11-27"), "Вручну": (3, None),
+        "ТБМ": (0, "2026-11-23"), "ТЕХ": (0, "2026-11-20"), "МН": (1, "2026-11-26"),
+        "Тестовий модуль Ета": (1, "2026-11-27"), "Вручну": (3, None),
     }
 
 
@@ -638,7 +638,7 @@ def test_remaining_pairs_recalculate_last_date_after_a_replacement(conn, monkeyp
     })
     assert forecast() == (2, None)
     replacements.save_replacement(conn, {
-        "date": "2026-11-19", "lesson_number": 3, "new_subject": "Машинне навчання",
+        "date": "2026-11-19", "lesson_number": 3, "new_subject": "Тестовий модуль Гама",
     }, auto_archive_previous=False)
     assert forecast() == (2, "2026-11-27")
     replacements.save_replacement(conn, {
@@ -653,7 +653,7 @@ async def test_remaining_pairs_list_uses_catalog_names(conn, monkeypatch):
     from queue_bot.handlers.schedule import show_remaining_pairs
     from queue_bot.services.lesson_scheduler import subject_name
 
-    title = "Машинне навчання"
+    title = "Тестовий модуль Гама"
     monkeypatch.setattr(schedule, "get_remaining_pairs", lambda conn: {
         subject_name(title): {"subject_name": "МН", "remaining": 3, "finish_date": "2026-12-14"},
         subject_name("Завершений предмет"): {"subject_name": "Завершений предмет", "remaining": 0, "finish_date": "2026-11-19"},
@@ -676,7 +676,7 @@ async def test_remaining_pair_notices_send_once_at_each_threshold(conn, monkeypa
         "thursday": [{"pair": 1, "subject": "МН"}, {"pair": 2, "subject": "МН"}],
     })
     before = datetime.datetime(2026, 11, 19, 8, 0, tzinfo=schedule.UK_TZ)
-    schedule.save_subject_pair_plan(conn, "Машинне навчання", 2, now=before)
+    schedule.save_subject_pair_plan(conn, "Тестовий модуль Гама", 2, now=before)
     broadcast = AsyncMock()
     monkeypatch.setattr(updates, "broadcast_message_to_users", broadcast)
     monkeypatch.setattr(updates, "get_active_user_ids", lambda conn: [100])
@@ -692,8 +692,8 @@ async def test_remaining_pair_notices_send_once_at_each_threshold(conn, monkeypa
     finally:
         reopened.close()
     assert broadcast.await_count == 2
-    assert "Машинне навчання — <b>2 пари</b>" in broadcast.await_args_list[0].args[2]
-    assert "Машинне навчання — <b>1 пара</b>" in broadcast.await_args_list[1].args[2]
+    assert "Тестовий модуль Гама — <b>2 пари</b>" in broadcast.await_args_list[0].args[2]
+    assert "Тестовий модуль Гама — <b>1 пара</b>" in broadcast.await_args_list[1].args[2]
 
 
 @pytest.mark.asyncio
@@ -701,19 +701,19 @@ async def test_admin_can_save_just_the_count_for_a_subject_from_timetable(conn):
     from unittest.mock import AsyncMock, MagicMock
     from queue_bot.handlers.admin import subjects as admin_subjects
 
-    schedule.replace_schedule_from_backup(conn, {"monday": [{"pair": 1, "subject": "Філософія"}]})
+    schedule.replace_schedule_from_backup(conn, {"monday": [{"pair": 1, "subject": "Тестовий модуль Ета"}]})
     message = MagicMock(answer=AsyncMock())
     message.from_user.id = 100
     state = AsyncMock()
     await admin_subjects.admin_pick_pair_plan(message, state, conn, [])
     state.get_data.return_value = state.set_data.await_args.args[0]
-    message.text = "📘 Філософія"
+    message.text = "📘 Тестовий модуль Ета"
     await admin_subjects.admin_pair_plan_subject_selected(message, state, conn)
     state.get_data.return_value = state.set_data.await_args.args[0]
     message.text = "3"
     await admin_subjects.admin_save_pair_plan(message, state, conn, [])
     plan, = schedule.get_subject_pair_plans(conn).values()
-    assert (plan["subject_name"], plan["base_count"], plan["end_date"]) == ("Філософія", 3, "")
+    assert (plan["subject_name"], plan["base_count"], plan["end_date"]) == ("Тестовий модуль Ета", 3, "")
 
 
 @pytest.mark.asyncio
@@ -723,7 +723,7 @@ async def test_week_and_day_switch_on_the_same_schedule_message(conn, monkeypatc
 
     monday = datetime.date(2026, 11, 23)
     monkeypatch.setattr(schedule, 'get_current_date', lambda: monday)
-    monkeypatch.setattr(schedule, 'read_schedule', lambda _: {'monday': [{'number': 1, 'subject': 'Архітектура'}]})
+    monkeypatch.setattr(schedule, 'read_schedule', lambda _: {'monday': [{'number': 1, 'subject': 'Модуль Дельта'}]})
     show = AsyncMock()
     monkeypatch.setattr(handlers, 'show', show)
     from types import SimpleNamespace
@@ -733,9 +733,9 @@ async def test_week_and_day_switch_on_the_same_schedule_message(conn, monkeypatc
     await handlers.switch_schedule_view(callback, conn, [])
     show.assert_awaited_once()
     view, text, keyboard = show.call_args.args
-    assert view is callback and 'Тиждень' in text and 'Архітектура' in text
+    assert view is callback and 'Тиждень' in text and 'Модуль Дельта' in text
     monday_button = keyboard.inline_keyboard[1][0]
     callback.data = monday_button.callback_data
     await handlers.switch_schedule_view(callback, conn, [])
     view, text, _ = show.call_args.args
-    assert view is callback and '2 пара — немає заняття' in text and 'Архітектура' in text
+    assert view is callback and '2 пара — немає заняття' in text and 'Модуль Дельта' in text

@@ -41,7 +41,7 @@ async def data(app, uid=100):
 @pytest.mark.asyncio
 async def test_full_user_list_has_ukrainian_order_without_pages_and_survives_card_return(conn, app):
     names = ['Антоненко Іван', 'Бондар Іван', 'Василенко Іван', 'Гнатюк Іван', 'Денисюк Іван',
-             'Емець Андрій', 'Євчук Михайло', 'Жук Іван', 'Зінченко Іван',
+             'Емець Андрій', 'Єдиний Максим', 'Жук Іван', 'Зінченко Іван',
              'Іваненко Іван', 'Їжакевич Іван', 'Йовенко Іван']
     for name in reversed(names):
         users.admin_create_placeholder(conn, 100, name)
@@ -49,12 +49,12 @@ async def test_full_user_list_has_ukrainian_order_without_pages_and_survives_car
     method = app[1].call_args[0][0]
     text = method.text
     assert all(name in text for name in names)
-    assert text.index('Емець Андрій') < text.index('Євчук Михайло') < text.index('Жук Іван')
+    assert text.index('Емець Андрій') < text.index('Єдиний Максим') < text.index('Жук Іван')
     assert 'Сторінка' not in text
     buttons = [b.text for row in method.reply_markup.keyboard for b in row]
     assert len([b for b in buttons if b.startswith('👤 #')]) == len(names) + 2
     assert '⬅️' not in buttons and '➡️' not in buttons
-    selected = next(b for b in buttons if 'Євчук Михайло' in b)
+    selected = next(b for b in buttons if 'Єдиний Максим' in b)
     await send(app, selected)
     await send(app, '🔙 До користувачів')
     assert all(name in app[1].call_args[0][0].text for name in names)

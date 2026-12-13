@@ -140,7 +140,7 @@ async def admin_add_teacher_subject_picked(message: Message, state: FSMContext, 
 
     await message.answer(
         f"👨‍🏫 <b>Прикріплення викладача до предмета «{html.escape(matched_sub['name'])}»</b>\n\n"
-        "Оберіть викладача на кнопках нижче або <b>введіть ПІБ текстом</b> (наприклад: <code>Барабаш Д.С.</code>) 👇",
+        "Оберіть викладача на кнопках нижче або <b>введіть ПІБ текстом</b> 👇",
         reply_markup=make_reply_keyboard(rows),
     )
 
@@ -158,7 +158,7 @@ async def admin_add_teacher_name_received(message: Message, state: FSMContext, c
 
     try:
         teacher = subjects_module.add_teacher_to_subject(
-            conn, subjects, sub_id, teacher_name, path=config.SUBJECTS_PATH
+            conn, subjects, sub_id, teacher_name
         )
         admins.log_action(conn, message.from_user.id, "add_teacher_to_subject", f"{sub_name}: {teacher['name']}")
         await message.answer(
@@ -204,7 +204,7 @@ async def admin_add_new_subject_name_received(message: Message, state: FSMContex
 
     await message.answer(
         f"Тепер вкажіть першого викладача для предмета «<b>{html.escape(sub_name)}</b>».\n\n"
-        "Оберіть на кнопках або <b>введіть ПІБ текстом</b> (наприклад: <code>Когут В.С.</code>) 👇",
+        "Оберіть на кнопках або <b>введіть ПІБ текстом</b> 👇",
         reply_markup=make_reply_keyboard(rows),
     )
 
@@ -221,7 +221,7 @@ async def admin_add_new_subject_teacher_received(message: Message, state: FSMCon
 
     try:
         new_sub = subjects_module.add_new_subject(
-            conn, subjects, sub_name, teacher_name, path=config.SUBJECTS_PATH
+            conn, subjects, sub_name, teacher_name
         )
         admins.log_action(conn, message.from_user.id, "add_new_subject", f"{new_sub['name']}: {teacher_name}")
         await message.answer(
@@ -275,7 +275,7 @@ async def admin_rename_subject_name_received(message: Message, state: FSMContext
     old_name = data.get("old_name")
 
     try:
-        subjects_module.rename_subject(conn, subjects, sub_id, new_name, path=config.SUBJECTS_PATH)
+        subjects_module.rename_subject(conn, subjects, sub_id, new_name)
         admins.log_action(conn, message.from_user.id, "rename_subject", f"{old_name} -> {new_name}")
         await message.answer(f"✅ Предмет перейменовано на «<b>{html.escape(new_name)}</b>»!")
     except BotError as e:
@@ -338,7 +338,7 @@ async def admin_remove_teacher_confirmed(message: Message, state: FSMContext, co
         return
 
     try:
-        subjects_module.remove_teacher_from_subject(conn, subjects, sub_id, matched_t["id"], path=config.SUBJECTS_PATH)
+        subjects_module.remove_teacher_from_subject(conn, subjects, sub_id, matched_t["id"])
         admins.log_action(conn, message.from_user.id, "remove_teacher_from_subject", f"{sub_name}: {t_name}")
         await message.answer(f"✅ Викладача «{html.escape(t_name)}» успішно відкріплено від предмета «{html.escape(sub_name)}».")
     except BotError as e:
@@ -383,7 +383,7 @@ async def admin_delete_subject_confirmed(message: Message, state: FSMContext, co
     sub_name = data.get("del_sub_name")
 
     try:
-        subjects_module.delete_subject(conn, subjects, sub_id, path=config.SUBJECTS_PATH)
+        subjects_module.delete_subject(conn, subjects, sub_id)
         admins.log_action(conn, message.from_user.id, "delete_subject", f"{sub_name}")
         await message.answer(f"✅ Предмет «{html.escape(sub_name)}» успішно видалено.")
     except BotError as e:

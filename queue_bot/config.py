@@ -40,29 +40,13 @@ def integer(name, default, minimum=0, maximum=2**63 - 1):
         raise RuntimeError(f'{name} must be an integer between {minimum} and {maximum}') from None
 
 
-def data_path(name, filename):
-    configured = os.getenv(name, '').strip()
-    if configured:
-        target = Path(configured)
-        if not target.is_absolute():
-            target = ROOT / target
-        if target == ROOT / filename and not target.exists():
-            target = ROOT / 'data' / filename
-    else:
-        legacy = ROOT / filename
-        target = legacy if legacy.exists() else ROOT / 'data' / filename
-    return str(target)
-
 
 load_env_file()
 DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
 OWNER_ID = integer('OWNER_ID', 0)
 GROUP_CHAT_ID = os.getenv('GROUP_CHAT_ID', '').strip()
-SUBJECTS_PATH = data_path('SUBJECTS_PATH', 'subjects.json')
-SCHEDULE_PATH = data_path('SCHEDULE_PATH', 'schedule.json')
+SCHEDULE_PATH = None  # No implicit file import on a fresh database.
 SEMESTER_END_DATE = date.fromisoformat(os.getenv('SEMESTER_END_DATE', '2026-12-14').strip())
-LAB_CATALOG_PATH = data_path('LAB_CATALOG_PATH', 'lab_catalog.json')
-COURSEWORK_PRIORITY_PATH = data_path('COURSEWORK_PRIORITY_PATH', 'coursework_priority.json')
 STUDENT_GROUP = os.getenv('STUDENT_GROUP', 'ПІ-231')
 NOTIFICATION_TIME = os.getenv('NOTIFICATION_TIME', '17:00')
 TIMEZONE = os.getenv('TZ', 'Europe/Kyiv')
@@ -102,8 +86,6 @@ def get_initial_admin_ids():
 
 
 def validate_runtime():
-    from queue_bot.services.lab_catalog import load_catalog
-    load_catalog(LAB_CATALOG_PATH)
     if not DATABASE_URL:
         raise RuntimeError('Set DATABASE_URL in the hosting environment or .env')
     get_bot_token()

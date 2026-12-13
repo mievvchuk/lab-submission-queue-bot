@@ -6,15 +6,15 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const assets=path.resolve(__dirname,'../queue_bot/mini_app/static');
 for(const name of ['bootstrap-icons.woff2','manrope-400.ttf','manrope-500.ttf','manrope-600.ttf','manrope-700.ttf','manrope-800.ttf'])assert.ok(fs.statSync(path.join(assets,name)).size>1000,name+' is empty');
 const out=process.argv[3]; if(out)fs.mkdirSync(out,{recursive:true});
-const queues=[{id:1,subject:'Машинне навчання',teacher:'Барабаш Д.С.',status:'open',type:'lesson',count:2,my_position:null},
- {id:2,subject:'Людино-машинна взаємодія',teacher:'Кондратюк Є.С.',status:'open',type:'lesson',count:4,my_position:4,my_labs:[1],my_planned_minutes:10},
- {id:3,subject:'Курсова робота з КПЗ',teacher:'Жереб Д.В.',status:'open',type:'consultation',count:0,my_position:null}];
+const queues=[{id:1,subject:'Тестовий модуль Гама',teacher:'Зразковий Д.С.',status:'open',type:'lesson',count:2,my_position:null},
+ {id:2,subject:'Тестовий модуль Бета',teacher:'Умовний Є.С.',status:'open',type:'lesson',count:4,my_position:4,my_labs:[1],my_planned_minutes:10},
+ {id:3,subject:'Курсова робота з ТЕХ',teacher:'Вигаданий Д.В.',status:'open',type:'consultation',count:0,my_position:null}];
 let joined=false,conflict=false,joinCalls=0,anonymous=false;
 function detail(id){const q=queues.find(q=>q.id===id);const own=id===2;
  const entries=id===3?[]:[{id:11,position:1,name:'Коваль Андрій',vacant:false,is_me:false,labs:[1],planned_minutes:10,entry_revision:0},
  {id:12,position:2,name:conflict?'Інший студент':'Вільне місце',vacant:!conflict,is_me:false,labs:null,entry_revision:0},
  {id:13,position:3,name:'Шевчук Роман',vacant:false,is_me:false,labs:[1],entry_revision:0},
- ...(own?[{id:14,position:4,name:'Євчук Михайло',is_me:true,labs:[1],planned_minutes:10,entry_revision:0}]:[])];
+ ...(own?[{id:14,position:4,name:'Єдиний Максим',is_me:true,labs:[1],planned_minutes:10,entry_revision:0}]:[])];
  return {...q,labs:id===3?[]:[{number:1,title:'Лабораторна 1',max_minutes:30},{number:2,title:'Лабораторна 2',max_minutes:20}],entries,
  can_pick_position:true,append_position:own?5:4,join_slots:Array.from({length:10},(_,i)=>({number:i+1,state:own&&i===3?'yours':i===0||i===2||(conflict&&i===1)?'busy':'free'}))};}
 (async()=>{const browser=await chromium.launch({channel:process.env.PI231_BROWSER_CHANNEL||'chrome',headless:true});try{
@@ -23,7 +23,7 @@ function detail(id){const q=queues.find(q=>q.id===id);const own=id===2;
  await page.route('https://design.invalid/**',async route=>{
   const url=new URL(route.request().url()),p=url.pathname;
   if(p==='/auth/session')return route.fulfill({json:{authenticated:false,login_enabled:true}});
-  if(p==='/api/miniapp/bootstrap')return route.fulfill({json:{today:'2026-11-02',me:{name:'Євчук Михайло',is_registered:true,is_admin:true,is_owner:true},queues,swaps:[],next_lesson:{date:'2026-11-02',startTime:'11:50',endTime:'13:10',pair:3,lessons:[{subject:'Машинне навчання',room:'231'}]}}});
+  if(p==='/api/miniapp/bootstrap')return route.fulfill({json:{today:'2026-11-02',me:{name:'Єдиний Максим',is_registered:true,is_admin:true,is_owner:true},queues,swaps:[],next_lesson:{date:'2026-11-02',startTime:'11:50',endTime:'13:10',pair:3,lessons:[{subject:'Тестовий модуль Гама',room:'231'}]}}});
   if(p.startsWith('/api/miniapp/avatar/'))return route.fulfill({status:204});
   if(p==='/api/miniapp/admin/users')return route.fulfill({json:{users:[{id:1,name:'Тест Студент'}]}});
   if(p==='/api/miniapp/admin/manage/admins')return route.fulfill({json:{items:[{telegram_id:123,full_name:'Петренко Приклад'},{telegram_id:456,full_name:null}]}});
@@ -33,7 +33,7 @@ function detail(id){const q=queues.find(q=>q.id===id);const own=id===2;
    if(joinCalls===1){conflict=true;return route.fulfill({status:400,json:{error:'Місце №2 уже зайняте. Оберіть інший вільний номер.'}});}
    assert.equal(data.position,5);joined=true;queues[0].my_position=5;return route.fulfill({json:{queue_id:1,position:5,message:'Ви записалися.'}});
   }
-  if(p==='/api/miniapp/schedule')return route.fulfill({json:{date:url.searchParams.get('date'),day:'Понеділок',week_type:'numerator',lessons:[{subject:'Машинне навчання'}],slots:Array.from({length:5},(_,i)=>({number:i+1,startTime:['08:30','10:00','11:50','13:20','14:50'][i],endTime:['09:50','11:20','13:10','14:40','16:10'][i],lessons:i===2?[{subject:'Машинне навчання',teacher:'Барабаш Д.С.',room:'231'}]:[]}))}});
+  if(p==='/api/miniapp/schedule')return route.fulfill({json:{date:url.searchParams.get('date'),day:'Понеділок',week_type:'numerator',lessons:[{subject:'Тестовий модуль Гама'}],slots:Array.from({length:5},(_,i)=>({number:i+1,startTime:['08:30','10:00','11:50','13:20','14:50'][i],endTime:['09:50','11:20','13:10','14:40','16:10'][i],lessons:i===2?[{subject:'Тестовий модуль Гама',teacher:'Зразковий Д.С.',room:'231'}]:[]}))}});
   if(p.startsWith('/api/miniapp/'))return route.fulfill({json:{items:[],users:[],sessions:[],subjects:[],teachers:[],polls:[],reports:[],archived:[],stats:{},summary:{},server_time:'2026-11-02T10:00:00+02:00'}});
   const name=p.endsWith('/')?'index.html':path.basename(p),file=path.join(assets,name);
   if(!fs.existsSync(file)){failedAssets.push(name);return route.fulfill({status:404});}

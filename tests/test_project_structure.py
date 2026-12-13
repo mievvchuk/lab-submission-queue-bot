@@ -24,7 +24,7 @@ def read_config(tmp_path, values, cwd=None):
     code = ('import json; from queue_bot import config; '
             'print(json.dumps({"owner": config.OWNER_ID, "model": config.NVIDIA_MODEL, '
             '"recognition_provider": config.RECOGNITION_PROVIDER, '
-            '"subjects_exist": __import__("pathlib").Path(config.SUBJECTS_PATH).exists(), '
+            '"subjects_exist": hasattr(config, "SUBJECTS_PATH"), '
             '"port": config.PORT, "admins": config.get_initial_admin_ids()}))')
     return json.loads(subprocess.check_output([sys.executable, '-c', code], env=env, cwd=cwd or ROOT, text=True))
 
@@ -32,7 +32,7 @@ def read_config(tmp_path, values, cwd=None):
 def test_env_file_configures_owner_model_and_port_independent_of_cwd(tmp_path):
     result = read_config(tmp_path, 'OWNER_ID=100\nINITIAL_ADMIN_IDS=100,200\nNVIDIA_API_KEY=nvapi-test\nNVIDIA_MODEL=custom-vision\nPORT=9090\n', cwd=tmp_path)
     assert result == {'owner': 100, 'model': 'custom-vision', 'recognition_provider': 'nvidia',
-                      'subjects_exist': True, 'port': 9090, 'admins': [100, 200]}
+                      'subjects_exist': False, 'port': 9090, 'admins': [100, 200]}
 
 
 @pytest.mark.parametrize('values, provider', [

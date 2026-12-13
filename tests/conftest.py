@@ -23,3 +23,12 @@ def make_user(conn):
         users.register_user(conn, telegram_id, name)
         users.set_subgroup(conn, telegram_id, 1)
     return _make
+
+
+@pytest.fixture(autouse=True)
+def synthetic_settings(monkeypatch):
+    from tests.sample_catalog import SETTINGS
+    from queue_bot.services.catalog_settings import settings
+    from copy import deepcopy
+    for key, value in deepcopy(SETTINGS).items():
+        monkeypatch.setitem(settings, key, value)

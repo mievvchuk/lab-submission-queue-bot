@@ -96,7 +96,7 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
     if screen == "subjects":
         lines.append(f"\n<b>{html.escape(student['name']) if student and data['group'] else 'Мої оцінки'}</b>\nОберіть предмет.")
         if not data["group"]:
-            lines.append("Швидке введення: <code>Архітектура 4545544</code>. Кожна цифра — окрема оцінка.")
+            lines.append("Швидке введення: <code>Назва предмета 4545544</code>. Кожна цифра — окрема оцінка.")
         paged([button(s["name"], "subject", s["key"]) for s in data["subjects"]], args[0] if args else 0, "subjects")
         rows.append([button("Навчальний період", "periods")])
         if context["admin"]:
@@ -126,7 +126,7 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
             if subject.get("coursework_for"):
                 record = records.get(("lab", 1, 1))
                 lines.append(f"Оцінка: <b>{_grade_text(record)}</b>")
-                lines.append("Оцінка входить до середнього балу другої атестації та семестру з КПЗ.")
+                lines.append("Оцінка входить до середнього балу другої атестації та семестру з основного предмета.")
                 rows.append([button("Змінити оцінку" if record else "Додати оцінку", "cell", "lab", 1, 1, 0)])
             else:
                 available = {work["attestation"] for work in subject["labs"]}

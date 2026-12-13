@@ -161,43 +161,43 @@ def test_create_duplicate_queue_validation(conn, make_user):
 
 def test_coursework_grouping_menu(conn, make_user):
     from queue_bot.handlers.common import get_queues_reply_menu, get_coursework_queues_menu
-    from queue_bot.services.subjects import load_subjects
+    from tests.sample_catalog import sample_catalog
     from queue_bot import config
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     make_user(100, "Адмін Тестовий")
 
     # Створюємо звичайну чергу та декілька черг на курсову
-    s_reg = queues.create_session(conn, 100, 1, 1)  # Програмування в Інтернет
-    s_cw1 = queues.create_session(conn, 100, 7, 6)  # Курсова - Атаман
-    s_cw2 = queues.create_session(conn, 100, 7, 1)  # Курсова - Когут
+    s_reg = queues.create_session(conn, 100, 1, 1)  # Тестовий модуль Альфа
+    s_cw1 = queues.create_session(conn, 100, 7, 6)  # Курсова - Навчальний
+    s_cw2 = queues.create_session(conn, 100, 7, 1)  # Курсова - Макетний
 
     sessions = queues.list_sessions(conn, ("open", "closed"))
 
     # Згруповане меню: містить звичайну чергу та 1 кнопку групи курсової
     menu_grouped = get_queues_reply_menu(sessions, subjects, group_coursework=True)
     button_texts = [btn.text for row in menu_grouped.keyboard for btn in row]
-    assert any("Програмування в Інтернет" in t for t in button_texts)
-    assert any("📑 Курсова робота з КПЗ" in t for t in button_texts)
+    assert any("Тестовий модуль Альфа" in t for t in button_texts)
+    assert any("📑 Курсова робота з ТЕХ" in t for t in button_texts)
     # Окремі кнопки вчителів курсової не повинні виводитись у згрупованому списку
-    assert not any("Курсова робота з КПЗ — Атаман" in t for t in button_texts)
+    assert not any("Курсова робота з ТЕХ — Навчальний" in t for t in button_texts)
 
     # Незгруповане меню (для "Мої черги")
     menu_ungrouped = get_queues_reply_menu(sessions, subjects, group_coursework=False)
     button_texts_ungrouped = [btn.text for row in menu_ungrouped.keyboard for btn in row]
-    assert any("Курсова робота з КПЗ — Атаман" in t for t in button_texts_ungrouped)
+    assert any("Курсова робота з ТЕХ — Навчальний" in t for t in button_texts_ungrouped)
 
     # Меню всередині курсової: містить саме черги викладачів курсової
-    cw_menu = get_coursework_queues_menu(sessions, subjects, "Курсова робота з КПЗ")
+    cw_menu = get_coursework_queues_menu(sessions, subjects, "Курсова робота з ТЕХ")
     cw_button_texts = [btn.text for row in cw_menu.keyboard for btn in row]
-    assert any("Курсова робота з КПЗ — Атаман" in t for t in cw_button_texts)
-    assert any("Курсова робота з КПЗ — Когут" in t for t in cw_button_texts)
+    assert any("Курсова робота з ТЕХ — Навчальний" in t for t in cw_button_texts)
+    assert any("Курсова робота з ТЕХ — Макетний" in t for t in cw_button_texts)
 
 
 def test_consultation_queue_support(conn, make_user):
     from queue_bot.handlers.common import find_session_by_label, queue_label
-    from queue_bot.services.subjects import load_subjects
+    from tests.sample_catalog import sample_catalog
     from queue_bot import config
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     make_user(100, "Адмін Тестовий")
 
     # Створюємо чергу на пару та чергу на консультацію для одного й того ж викладача
@@ -329,7 +329,7 @@ async def test_notify_swap_wishes_and_smart_match(conn, filled):
     from unittest.mock import AsyncMock, MagicMock
     from queue_bot.handlers.common import clear_swap_wish_cooldowns, notify_swap_wishes
 
-    sample_subjects = [{"id": "sub1", "name": "КПЗ", "teachers": [{"id": "teach1", "name": "Кондратюк Є.С."}]}]
+    sample_subjects = [{"id": "sub1", "name": "ТЕХ", "teachers": [{"id": "teach1", "name": "Умовний Є.С."}]}]
     clear_swap_wish_cooldowns()
     bot = MagicMock()
     bot.send_message = AsyncMock()
@@ -371,7 +371,7 @@ async def test_swap_request_from_notification_callback(conn, filled):
     from unittest.mock import AsyncMock, MagicMock
     from queue_bot.handlers.student import swap_request_from_notification
 
-    sample_subjects = [{"id": "sub1", "name": "КПЗ", "teachers": [{"id": "teach1", "name": "Кондратюк Є.С."}]}]
+    sample_subjects = [{"id": "sub1", "name": "ТЕХ", "teachers": [{"id": "teach1", "name": "Умовний Є.С."}]}]
 
     entries = queues.get_entries(conn, filled)
     e1 = next(e for e in entries if e["telegram_id"] == 1)
@@ -404,9 +404,9 @@ async def test_swap_request_from_notification_callback(conn, filled):
 
 def test_format_queues_overview_and_filtering(conn, filled):
     from queue_bot.handlers.common import format_queues_overview, format_my_queues_overview
-    from queue_bot.services.subjects import load_subjects
+    from tests.sample_catalog import sample_catalog
     from queue_bot import config
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     sessions = queues.list_sessions(conn, ("open", "closed"))
 
     # 1. Перевірка форматування огляду черг
@@ -434,11 +434,11 @@ def test_queue_categories_option_1(conn, make_user):
         get_queue_categories_reply_menu,
     )
     from queue_bot.handlers.student import is_category_button
-    from queue_bot.services.subjects import load_subjects
+    from tests.sample_catalog import sample_catalog
     from queue_bot import config
     from aiogram.types import Message
 
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     make_user(100, "Адмін Тестовий")
 
     # Створюємо 1 звичайну пару, 1 консультацію та 1 чергу на курсову

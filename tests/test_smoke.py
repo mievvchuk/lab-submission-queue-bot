@@ -5,16 +5,16 @@ from queue_bot import config
 from queue_bot.handlers import admin, polls, start, student
 from queue_bot.handlers.common import Guard, format_queue
 from queue_bot.services import queues
-from queue_bot.services.subjects import load_subjects
+from tests.sample_catalog import sample_catalog
 
 
 def test_subjects_json_is_valid():
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     assert len(subjects) == 7
     by_name = {s["name"]: [t["name"] for t in s["teachers"]] for s in subjects}
-    assert by_name["Машинне навчання"] == ["Барабаш Д.С."]
-    assert len(by_name["Людино-машинна взаємодія"]) == 2
-    assert len(by_name["Курсова робота з КПЗ"]) == 5
+    assert by_name["Тестовий модуль Гама"] == ["Зразковий Д.С."]
+    assert len(by_name["Тестовий модуль Бета"]) == 2
+    assert len(by_name["Курсова робота з ТЕХ"]) == 5
     assert not any("Фізичне" in name for name in by_name)
 
 
@@ -27,7 +27,7 @@ def test_routers_can_be_connected_without_token():
 
 
 def test_queue_text_marks_current_user(conn, make_user):
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     session = queues.create_session(conn, 100, 3, 4)
     make_user(1, "Петренко Іван")
     make_user(2, "Коваль Андрій")
@@ -47,7 +47,7 @@ async def test_non_admin_back_to_queue_routes_to_student(conn, make_user):
     from datetime import datetime
     from aiogram.fsm.storage.base import StorageKey
 
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     for r in (start.router, admin.router, student.router, start.fallback_router):
         r._parent_router = None
     dp = Dispatcher(storage=MemoryStorage(), conn=conn, subjects=subjects)
@@ -83,7 +83,7 @@ async def test_group_chat_protection_blocks_keyboards_and_photos_but_allows_sche
     from aiogram.types import Chat, Message, PhotoSize, Update, User
     from queue_bot.handlers import schedule as schedule_handler
 
-    subjects = load_subjects(config.SUBJECTS_PATH)
+    subjects = sample_catalog()
     for r in (
         start.router,
         polls.router,

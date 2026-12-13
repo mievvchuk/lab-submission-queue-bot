@@ -164,7 +164,7 @@ async def test_channel_editor_publishes_corrected_draft_with_one_final_click(con
     callback.data = 'rec_it:ch837:0'
     await handlers.edit_replacement_draft(callback, state, conn)
     state.get_data = AsyncMock(return_value=state.update_data.call_args.kwargs)
-    message = MagicMock(text='4 | Машинне навчання | - | -', from_user=MagicMock(id=100))
+    message = MagicMock(text='4 | Тестовий модуль Гама | - | -', from_user=MagicMock(id=100))
     message.bot.edit_message_text = AsyncMock()
     await handlers.process_field_value_text(message, state, conn)
     assert channel.get_state(conn, key) == original
@@ -176,7 +176,7 @@ async def test_channel_editor_publishes_corrected_draft_with_one_final_click(con
     await asyncio.sleep(0)
     assert channel.get_state(conn, key)['status'] == 'confirmed'
     row, = replacements.get_replacements(conn, date='2026-11-11')
-    assert (row['lesson_number'], row['new_subject'], row['room']) == (4, 'Машинне навчання', '')
+    assert (row['lesson_number'], row['new_subject'], row['room']) == (4, 'Тестовий модуль Гама', '')
     broadcast.assert_awaited_once()
 
 

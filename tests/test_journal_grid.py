@@ -10,8 +10,8 @@ from queue_bot.storage import database
 from queue_bot.storage.journal_grid_schema import GRID_COPY
 
 
-SUBJECTS = [{'id':1,'name':'Конструювання програмного забезпечення','teachers':[]}]
-KEY = 'конструюванняпрограмногозабезпечення'
+SUBJECTS = [{'id':1,'name':'Тестовий модуль Епсилон','teachers':[]}]
+KEY = 'тестовиймодульепсилон'
 
 
 def values(**extra):
@@ -19,27 +19,27 @@ def values(**extra):
 
 
 @pytest.mark.parametrize('name,counts',[
-    ('Конструювання програмного забезпечення',[5]+[1]*10),
-    ('Людино-машинна взаємодія',[1]*10),
-    ('Машинне навчання',[3]*9),
-    ('Програмування в Інтернет',[3]*7),
-    ('Архітектура та проєкт ПЗ',[5]*3),
-    ('Філософія',[1]*6),
-    ('Фізичне виховання',[1]*4),
-    ('Проєкт інтерфейсів користувача ПС',[1]*23),
-    ('Курсова робота з КПЗ',[1]),
+    ('Тестовий модуль Епсилон',[5]+[1]*10),
+    ('Тестовий модуль Бета',[1]*10),
+    ('Тестовий модуль Гама',[3]*9),
+    ('Тестовий модуль Альфа',[3]*7),
+    ('Тестовий модуль Дельта',[5]*3),
+    ('Тестовий модуль Ета',[1]*6),
+    ('Тестовий модуль Тета',[1]*4),
+    ('Тестовий модуль Дзета ПС',[1]*23),
+    ('Курсова робота з ТЕХ',[1]),
 ])
 def test_exact_subject_columns(name,counts):
     assert [work['parts'] for work in layout(name)['labs']] == counts
-    assert all(work['optional_last'] for work in layout('Машинне навчання')['labs'])
+    assert all(work['optional_last'] for work in layout('Тестовий модуль Гама')['labs'])
 
 
 def test_empty_grid_has_entire_sorted_roster_and_subject_layouts(conn,make_user):
-    for uid,name in [(1,'Євчук Михайло'),(2,'Жук Іван'),(3,'Емець Андрій')]:
+    for uid,name in [(1,'Єдиний Максим'),(2,'Жук Іван'),(3,'Емець Андрій')]:
         make_user(uid,name)
     result = journal.view(conn,1,SUBJECTS,period='2026-2027:1')
     assert result['records'] == []
-    assert [s['name'] for s in result['students']] == ['Емець Андрій','Євчук Михайло','Жук Іван']
+    assert [s['name'] for s in result['students']] == ['Емець Андрій','Єдиний Максим','Жук Іван']
     assert next(s for s in result['subjects'] if s['key']==KEY)['labs'][0]['parts'] == 5
     assert result['viewer_id'] == users.get_user(conn,1)['id']
 
@@ -79,7 +79,7 @@ def test_v1_records_and_audit_migrate_without_overwriting_later_edits(tmp_path):
     old.execute(f'PRAGMA user_version = {cutoff}')
     old.execute("INSERT INTO users(id,telegram_id,full_name) VALUES (1,1,'Петренко Іван')")
     old.execute('''INSERT INTO journal_records(id,user_id,period,subject_key,subject_name,kind,number,grade,status)
-        VALUES (7,1,'2026-2027:1',?,'Конструювання програмного забезпечення','lab',1,4,'approved')''',(KEY,))
+        VALUES (7,1,'2026-2027:1',?,'Тестовий модуль Епсилон','lab',1,4,'approved')''',(KEY,))
     old.execute("INSERT INTO journal_events(record_id,actor_id,action,snapshot) VALUES (7,100,'approved','{}')")
     old.commit();old.close()
     conn=database.connect(path)
@@ -100,25 +100,25 @@ def test_v1_records_and_audit_migrate_without_overwriting_later_edits(tmp_path):
 
 
 @pytest.mark.parametrize('name,first,second',[
-    ('Програмування в Інтернет',[1,2,3,4],[5,6,7]),
-    ('Людино-машинна взаємодія',[1,2,3,4],[5,6,7,8,9,10]),
-    ('Машинне навчання',[1,2,3],[4,5,6,7,8,9]),
-    ('Архітектура та проєкт ПЗ',[1],[2,3]),
-    ('Конструювання програмного забезпечення',list(range(1,8)),[8,9,10,11]),
-    ('Філософія',[1,2,3],[4,5,6]),
-    ('Фізичне виховання',[1,2],[3,4]),
-    ('Проєкт інтерфейсів користувача',list(range(1,8))+[51,52,53,54],list(range(8,15))+[55,56,57,58,59]),
+    ('Тестовий модуль Альфа',[1,2,3,4],[5,6,7]),
+    ('Тестовий модуль Бета',[1,2,3,4],[5,6,7,8,9,10]),
+    ('Тестовий модуль Гама',[1,2,3],[4,5,6,7,8,9]),
+    ('Тестовий модуль Дельта',[1],[2,3]),
+    ('Тестовий модуль Епсилон',list(range(1,8)),[8,9,10,11]),
+    ('Тестовий модуль Ета',[1,2,3],[4,5,6]),
+    ('Тестовий модуль Тета',[1,2],[3,4]),
+    ('Тестовий модуль Дзета',list(range(1,8))+[51,52,53,54],list(range(8,15))+[55,56,57,58,59]),
 ])
 def test_attestation_split(name,first,second):
     labs = layout(name)['labs']
     assert [w['number'] for w in labs if w['attestation']==1] == first
     assert [w['number'] for w in labs if w['attestation']==2] == second
-    pik = layout('Проєкт інтерфейсів користувача')['labs']
+    pik = layout('Тестовий модуль Дзета')['labs']
     assert [w['title'] for w in pik][13:16] == ['ЛР 14','Тест 1','Тест 2']
 
 
 def test_summary_averages_only_filled_cells():
-    subject = layout('Програмування в Інтернет')
+    subject = layout('Тестовий модуль Альфа')
     cell = lambda number, grade, kind='lab': {'kind':kind,'number':number,'grade':grade}
     assert summary(subject, []) == {k:{'average':None,'filled':0,'total':t} for k,t in (('1',12),('2',9),('all',21))}
     result = summary(subject, [cell(1,5), cell(1,4), cell(2,4), cell(5,3), cell(6,2), cell(1,1,kind='attestation'), cell(99,5)])

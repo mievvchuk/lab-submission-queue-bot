@@ -9,11 +9,11 @@ from queue_bot.services.lesson_notifier import deliver
 from queue_bot.storage.database import connect
 
 SUBJECTS = [
-    {'id': 1, 'name': 'Конструювання програмного забезпечення',
-     'teachers': [{'id': 1, 'name': 'Щуцький С.В.'}, {'id': 2, 'name': 'Кондратюк Є.С.'}]},
-    {'id': 2, 'name': 'Людино-машинна взаємодія', 'teachers': [{'id': 1, 'name': 'Щуцький С.В.'}]},
+    {'id': 1, 'name': 'Тестовий модуль Епсилон',
+     'teachers': [{'id': 1, 'name': 'Тестовий С.В.'}, {'id': 2, 'name': 'Умовний Є.С.'}]},
+    {'id': 2, 'name': 'Тестовий модуль Бета', 'teachers': [{'id': 1, 'name': 'Тестовий С.В.'}]},
 ]
-DATA = {'tuesday': [{'pair': 1, 'subject': 'КПЗ', 'teachers': [{'name': 'Щуцький С.В.', 'room': '243а'}]}]}
+DATA = {'tuesday': [{'pair': 1, 'subject': 'ТЕХ', 'teachers': [{'name': 'Тестовий С.В.', 'room': '243а'}]}]}
 
 
 def at(value):
@@ -131,22 +131,22 @@ def test_replacement_moves_launch_to_actual_subject_and_cancels_old_run(conn, qu
     # Use the same source of replacements as the bot's timetable.
     conn.execute('''INSERT INTO replacements(date, group_name, lesson_number, new_subject, teacher)
                     VALUES (?, ?, ?, ?, ?)''',
-                 ('2026-11-03', 'ПІ-231', 1, 'ЛМВ', 'Щуцький С.В.'))
+                 ('2026-11-03', 'ПІ-231', 1, 'ТБМ', 'Тестовий С.В.'))
     check(conn, '2026-11-03T08:35:00')
     assert attendance.active_run(conn, queue, now=at('2026-11-03T08:35:00')) is None
     assert attendance.active_run(conn, other, now=at('2026-11-03T08:35:00'))
 
 
 @pytest.mark.parametrize('actual, expected', [
-    ('Людино-машинна взаємодія (ЛМВ)', 'Людино-машинна взаємодія'),
-    ('ЛМВ', 'Людино-машинна взаємодія'),
-    ('Конструювання програмного забезпечення (КПЗ)', 'Конструювання програмного забезпечення'),
-    ('Проект інтерфейсів', 'Проєкт інтерфейсів користувача ПС'),
-    ('Проєкт інтерфейсів', 'Проєкт інтерфейсів користувача ПС'),
-    ('Проєкт інтерфейсів користувача ПС (ПІКПС)', 'Проєкт інтерфейсів користувача ПС'),
-    ('Архітектура та проект ПЗ (АТПЗ)', 'Архітектура та проєкт ПЗ'),
-    ('Машинне навчання (МН)', 'Машинне навчання'),
-    ('Програмування в Інтернет (ПІ)', 'Програмування в Інтернет'),
+    ('Тестовий модуль Бета (ТБМ)', 'Тестовий модуль Бета'),
+    ('ТБМ', 'Тестовий модуль Бета'),
+    ('Тестовий модуль Епсилон (ТЕХ)', 'Тестовий модуль Епсилон'),
+    ('МОДУЛЬ ДЗЕТА', 'Тестовий модуль Дзета ПС'),
+    ('Модуль Дзета', 'Тестовий модуль Дзета ПС'),
+    ('Тестовий модуль Дзета ПС (ТМДЗ)', 'Тестовий модуль Дзета ПС'),
+    ('Тестовий модуль Дельта (ТМД)', 'Тестовий модуль Дельта'),
+    ('Тестовий модуль Гама (МН)', 'Тестовий модуль Гама'),
+    ('Тестовий модуль Альфа (ПІ)', 'Тестовий модуль Альфа'),
 ])
 def test_recognized_subject_names_match_queue_names(actual, expected):
     from queue_bot.services.lesson_scheduler import subject_name
@@ -155,14 +155,14 @@ def test_recognized_subject_names_match_queue_names(actual, expected):
 
 def test_subject_qualifiers_are_not_discarded():
     from queue_bot.services.lesson_scheduler import subject_name
-    assert subject_name('Людино-машинна взаємодія (курсова)') != subject_name('Людино-машинна взаємодія')
-    assert subject_name('Людино-машинна взаємодія (КПЗ)') != subject_name('Людино-машинна взаємодія')
+    assert subject_name('Тестовий модуль Бета (курсова)') != subject_name('Тестовий модуль Бета')
+    assert subject_name('Тестовий модуль Бета (ТЕХ)') != subject_name('Тестовий модуль Бета')
 
 
 @pytest.mark.asyncio
 async def test_friday_replacement_starts_lmv_timer_at_1155_and_catches_up(conn, make_user):
-    subjects = [{'id': 2, 'name': 'Людино-машинна взаємодія',
-                 'teachers': [{'id': 1, 'name': 'Щуцький С.В.'}, {'id': 2, 'name': 'Кондратюк Є.С.'}]}]
+    subjects = [{'id': 2, 'name': 'Тестовий модуль Бета',
+                 'teachers': [{'id': 1, 'name': 'Тестовий С.В.'}, {'id': 2, 'name': 'Умовний Є.С.'}]}]
     make_user(1, 'Петренко Іван')
     sid = queues.create_session(conn, 100, 2, 2)
     wrong_teacher = queues.create_session(conn, 100, 2, 1)
@@ -170,7 +170,7 @@ async def test_friday_replacement_starts_lmv_timer_at_1155_and_catches_up(conn, 
     queues.join_queue(conn, 1, wrong_teacher)
     conn.execute('''INSERT INTO replacements(date, group_name, lesson_number, new_subject, teacher)
                     VALUES (?, ?, ?, ?, ?)''',
-                 ('2026-11-06', 'ПІ-231', 3, 'Людино-машинна взаємодія (ЛМВ)', 'Кондратюк Є.С.'))
+                 ('2026-11-06', 'ПІ-231', 3, 'Тестовий модуль Бета (ТБМ)', 'Умовний Є.С.'))
     # Friday has no third pair in the base timetable; the replacement adds it.
     sync_schedule(conn, subjects, now=at('2026-11-06T11:54:59'), schedule_data={})
     assert attendance.active_run(conn, sid, now=at('2026-11-06T11:54:59')) is None
@@ -187,7 +187,7 @@ async def test_friday_replacement_starts_lmv_timer_at_1155_and_catches_up(conn, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('replacement_teacher', [None, '—', 'Кондратюк'])
+@pytest.mark.parametrize('replacement_teacher', [None, '—', 'Умовний'])
 async def test_replacement_delivers_presence_when_teacher_is_missing_or_only_surname(
     conn, make_user, replacement_teacher,
 ):
@@ -199,11 +199,11 @@ async def test_replacement_delivers_presence_when_teacher_is_missing_or_only_sur
     other = queues.create_session(conn, 100, 1, 1)
     queues.join_queue(conn, 1, sid)
     schedule.replace_schedule_from_backup(conn, {
-        'tuesday': [{'pair': 1, 'subject': 'ЛМВ', 'teacher': 'Щуцький С.В.'}],
+        'tuesday': [{'pair': 1, 'subject': 'ТБМ', 'teacher': 'Тестовий С.В.'}],
     })
     replacements.save_replacement(conn, {
         'date': '2026-11-03', 'lesson_number': 1,
-        'new_subject': 'Конструювання програмного забезпечення (КПЗ)',
+        'new_subject': 'Тестовий модуль Епсилон (ТЕХ)',
         'teacher': replacement_teacher,
     })
 
@@ -218,7 +218,7 @@ async def test_replacement_delivers_presence_when_teacher_is_missing_or_only_sur
     assert user_id == 1 and 'Ви вже на місці?' in text
 
 
-@pytest.mark.parametrize('replacement_teacher', [None, 'Кондратюк А.Б.'])
+@pytest.mark.parametrize('replacement_teacher', [None, 'Умовний А.Б.'])
 def test_ambiguous_or_unmatched_replacement_does_not_start_wrong_queue(conn, make_user, replacement_teacher):
     from queue_bot.services import replacements
 
@@ -229,7 +229,7 @@ def test_ambiguous_or_unmatched_replacement_does_not_start_wrong_queue(conn, mak
         second = queues.create_session(conn, 100, 1, 2)
         queues.join_queue(conn, 1, second)
     replacements.save_replacement(conn, {
-        'date': '2026-11-03', 'lesson_number': 1, 'new_subject': 'КПЗ', 'teacher': replacement_teacher,
+        'date': '2026-11-03', 'lesson_number': 1, 'new_subject': 'ТЕХ', 'teacher': replacement_teacher,
     })
 
     sync_schedule(conn, SUBJECTS, now=at('2026-11-03T08:35:00'), schedule_data={})
@@ -243,7 +243,7 @@ def test_room_only_replacement_uses_planned_teacher(conn, queue):
     queues.join_queue(conn, 1, other)
     replacements.save_replacement(conn, {
         'date': '2026-11-03', 'lesson_number': 1,
-        'new_subject': 'Конструювання програмного забезпечення', 'room': '230',
+        'new_subject': 'Тестовий модуль Епсилон', 'room': '230',
     })
     now = at('2026-11-03T08:35:00')
     sync_schedule(conn, SUBJECTS, now=now, schedule_data=DATA)
@@ -252,12 +252,12 @@ def test_room_only_replacement_uses_planned_teacher(conn, queue):
 
 
 def test_missed_replacement_launch_recovers_during_class(conn, make_user):
-    subjects = [{'id': 2, 'name': 'Людино-машинна взаємодія',
-                 'teachers': [{'id': 2, 'name': 'Кондратюк Є.С.'}]}]
+    subjects = [{'id': 2, 'name': 'Тестовий модуль Бета',
+                 'teachers': [{'id': 2, 'name': 'Умовний Є.С.'}]}]
     make_user(1, 'Петренко Іван')
     sid = queues.create_session(conn, 100, 2, 2)
     queues.join_queue(conn, 1, sid)
-    data = {'friday': [{'pair': 3, 'subject': 'Людино-машинна взаємодія (ЛМВ)', 'teacher': 'Кондратюк Є.С.'}]}
+    data = {'friday': [{'pair': 3, 'subject': 'Тестовий модуль Бета (ТБМ)', 'teacher': 'Умовний Є.С.'}]}
     sync_schedule(conn, subjects, now=at('2026-11-06T12:30:00'), schedule_data=data)
     run = attendance.active_run(conn, sid, now=at('2026-11-06T12:30:00'))
     assert run and run['ends_at'] == at('2026-11-06T13:10:00')
@@ -286,7 +286,7 @@ def test_manual_start_is_adopted_without_duplicate_presence(conn, queue):
 def test_second_subgroup_and_next_scheduled_pair_have_separate_launches(conn, queue):
     other = queues.create_session(conn, 100, 1, 2)
     queues.join_queue(conn, 1, other)
-    data = {'tuesday': [{**DATA['tuesday'][0], 'teachers':[{'name':'Щуцький С.В.'},{'name':'Кондратюк Є.С.'}]},
+    data = {'tuesday': [{**DATA['tuesday'][0], 'teachers':[{'name':'Тестовий С.В.'},{'name':'Умовний Є.С.'}]},
                         {**DATA['tuesday'][0], 'pair':3}]}
     check(conn, '2026-11-03T08:35:00', data)
     assert attendance.active_run(conn, other, now=at('2026-11-03T08:35:00'))
@@ -298,8 +298,8 @@ def test_second_subgroup_and_next_scheduled_pair_have_separate_launches(conn, qu
 
 def test_unknown_teacher_weekend_and_cancelled_lesson_do_not_start(conn, queue):
     check(conn, '2026-11-08T08:35:00')
-    check(conn, '2026-11-03T08:35:00', {'tuesday':[{'pair':1,'subject':'КПЗ','teacher':''}]})
-    check(conn, '2026-11-03T08:35:00', {'tuesday':[{'pair':1,'subject':'Скасовано','teacher':'Щуцький С.В.'}]})
+    check(conn, '2026-11-03T08:35:00', {'tuesday':[{'pair':1,'subject':'ТЕХ','teacher':''}]})
+    check(conn, '2026-11-03T08:35:00', {'tuesday':[{'pair':1,'subject':'Скасовано','teacher':'Тестовий С.В.'}]})
     assert conn.execute('SELECT COUNT(*) FROM lesson_runs').fetchone()[0] == 0
 
 

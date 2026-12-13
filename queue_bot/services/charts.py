@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFont
 
+from queue_bot.services.catalog_settings import settings
 from queue_bot import config
 # Сучасна темна палітра дашборду (Slate / Indigo / Emerald / Amber / Rose)
 BG_COLOR = (15, 23, 42)          # #0f172a
@@ -80,17 +81,7 @@ def _truncate(text: str, max_len: int) -> str:
 
 
 def _short_subject_name(name: str) -> str:
-    mapping = {
-        "Конструювання програмного забезпечення": "КПЗ",
-        "Людино-машинна взаємодія": "ЛМВ",
-        "Машинне навчання": "Машинне навч.",
-        "Курсова робота з КПЗ": "Курсова КПЗ",
-        " Комп'ютерні мережі": "Комп. мережі",
-        "Комп'ютерні мережі": "Комп. мережі",
-        "Архітектура комп'ютерів": "Архіт. комп.",
-        "Бази даних": "Бази даних",
-        "Ймовірнісні процеси": "Ймовірн. проц.",
-    }
+    mapping = settings.get("charts", {})
     for k, v in mapping.items():
         if k.lower() in name.lower():
             return v

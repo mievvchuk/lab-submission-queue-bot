@@ -13,19 +13,19 @@ from queue_bot.services.errors import BotError
 def test_publication_does_not_archive_a_future_day(conn, monkeypatch):
     monkeypatch.setattr(replacements, 'get_today_key', lambda: '2026-12-12')
     for day in ['2026-12-11', '2026-12-14', '2026-12-15']:
-        replacements.save_replacement(conn, dict(date=day, lesson_number=1, new_subject='КПЗ'))
+        replacements.save_replacement(conn, dict(date=day, lesson_number=1, new_subject='ТЕХ'))
     assert [r['date'] for r in replacements.get_replacements(conn)] == ['2026-12-14', '2026-12-15']
     assert [r['date'] for r in replacements.get_archived_replacements(conn)] == ['2026-12-11']
 
 
 def test_single_unreadable_photo_cannot_produce_partial_draft():
     result = dict(date='2026-12-14', confidence=.9, tableReadable=False, rows=[
-        dict(group='ПІ-231', lessons='8:30', subject='КПЗ екзамен')])
+        dict(group='ПІ-231', lessons='8:30', subject='ТЕХ екзамен')])
     with pytest.raises(BotError, match='таблиц'):
         recognition._parse_result(result, 'ПІ-231', '2026-12-14', True, {})
 
 
-@pytest.mark.parametrize('number, subject', [(None, 'КПЗ'), ('11-22', 'КПЗ'), ('?', 'КПЗ'), (2, None), (2, '  ')])
+@pytest.mark.parametrize('number, subject', [(None, 'ТЕХ'), ('11-22', 'ТЕХ'), ('?', 'ТЕХ'), (2, None), (2, '  ')])
 def test_missing_fields_never_turn_into_first_pair_or_none(number, subject):
     result = dict(date='2026-12-14', confidence=.9, tableReadable=True, replacements=[
         dict(lessonNumber=3, newSubject='Фізика'), dict(lessonNumber=number, newSubject=subject)])
@@ -42,9 +42,9 @@ def test_odd_last_hour_and_dash_variants():
 
 def test_multiple_replacements_in_same_slot_are_kept_once_each():
     base = [dict(number=1, subject='А', teacher='Перший'), dict(number=1, subject='Б', teacher='Другий')]
-    rows = [dict(lesson_number=1, new_subject=subject) for subject in ['КПЗ', 'Фізика']]
+    rows = [dict(lesson_number=1, new_subject=subject) for subject in ['ТЕХ', 'Фізика']]
     for original in ([], base):
-        assert [v['subject'] for v in schedule._apply_replacements(original, rows)] == ['КПЗ', 'Фізика']
+        assert [v['subject'] for v in schedule._apply_replacements(original, rows)] == ['ТЕХ', 'Фізика']
     assert len(schedule._apply_replacements(base, rows[:1])) == 1
 
 
@@ -55,7 +55,7 @@ async def test_stale_preview_cannot_publish_another_edit(conn, monkeypatch):
     monkeypatch.setattr(updates, 'broadcast_message_to_users', AsyncMock())
     key = 'channel_draft:replacements_xpk:905'
     draft = dict(date='2099-12-14', status='pending', source='https://t.me/replacements_xpk/905',
-                 replacements=[dict(lesson_number=1, new_subject='КПЗ екзамен')])
+                 replacements=[dict(lesson_number=1, new_subject='ТЕХ екзамен')])
     channel_import.set_state(conn, key, draft)
     cb = MagicMock(data='ch_edit:905', from_user=MagicMock(id=100), answer=AsyncMock())
     cb.message.answer = AsyncMock(side_effect=[MagicMock(message_id=10), MagicMock(message_id=11)])
@@ -94,7 +94,7 @@ async def test_unchanged_confirmed_draft_does_not_resend(conn, monkeypatch):
     monkeypatch.setattr(updates, 'broadcast_message_to_users', AsyncMock())
     key = 'channel_draft:replacements_xpk:905'
     draft = dict(date='2099-12-14', status='confirmed', source='https://t.me/replacements_xpk/905',
-                 replacements=[dict(lesson_number=1, new_subject='КПЗ екзамен')])
+                 replacements=[dict(lesson_number=1, new_subject='ТЕХ екзамен')])
     channel_import.set_state(conn, key, draft)
     cb = MagicMock(data='ch_edit:905', from_user=MagicMock(id=100), answer=AsyncMock())
     cb.message.answer = AsyncMock(return_value=MagicMock(message_id=25))
@@ -137,13 +137,13 @@ async def test_older_post_does_not_replace_newer_confirmed_schedule(conn, monkey
     for post, status in [(904, 'pending'), (905, 'confirmed'), (906, 'confirmed')]:
         channel_import.set_state(conn, f'channel_draft:replacements_xpk:{post}',
                                  dict(date=day, replacements=[], status=status, source=str(post)))
-    replacements.save_replacement(conn, dict(date=day, lesson_number=1, new_subject='КПЗ екзамен'))
+    replacements.save_replacement(conn, dict(date=day, lesson_number=1, new_subject='ТЕХ екзамен'))
     cb = MagicMock(data='ch_yes:904', from_user=MagicMock(id=100), answer=AsyncMock())
     cb.message.edit_text = AsyncMock()
     await handlers.confirm_channel_import(cb, conn)
     assert 'новіший допис' in cb.answer.call_args.args[0]
     assert [r['post_id'] for r in channel_import.confirmed_results(conn, day)] == ['906']
-    assert replacements.get_replacements(conn, date=day)[0]['new_subject'] == 'КПЗ екзамен'
+    assert replacements.get_replacements(conn, date=day)[0]['new_subject'] == 'ТЕХ екзамен'
 
 
 @pytest.mark.asyncio
