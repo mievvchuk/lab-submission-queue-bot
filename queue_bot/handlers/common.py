@@ -429,49 +429,6 @@ def format_category_queues_overview(
     return "\n".join(lines)
 
 
-def format_queues_overview(conn, sessions: list, subjects: list[dict], title: str = "Активні черги") -> str:
-    """Форматує структурований текстовий огляд списку черг для групи."""
-    if not sessions:
-        return "Активних черг зараз немає."
-
-    lessons = []
-    consultations = []
-    for s in sessions:
-        q_type = s["queue_type"] if "queue_type" in s.keys() else "lesson"
-        if q_type == "consultation":
-            consultations.append(s)
-        else:
-            lessons.append(s)
-
-    lines = [f"📋 <b>{title} групи ПІ-231</b>\n"]
-
-    plans = schedule.read_queue_pair_plans(conn)
-    if lessons:
-        lines.append("📖 <b>Звичайні пари:</b>")
-        for s in lessons:
-            sub, teacher = session_names(subjects, s)
-            entries = queues.get_entries(conn, s["id"])
-            count = len(entries)
-            status_suffix = " · архів" if s["status"] == "archived" else ""
-            lines.append(f"• <b>{html.escape(sub)}</b>\n  👨‍🏫 {html.escape(teacher)} — у черзі: <b>{count}</b>{status_suffix}")
-            if summary := format_queue_pair_plan(s, sub, plans):
-                lines.append(f"  {summary}")
-        lines.append("")
-
-    if consultations:
-        lines.append("💬 <b>Консультації та курсові роботи:</b>")
-        for s in consultations:
-            sub, teacher = session_names(subjects, s)
-            entries = queues.get_entries(conn, s["id"])
-            count = len(entries)
-            status_suffix = " · архів" if s["status"] == "archived" else ""
-            lines.append(f"• <b>{html.escape(sub)}</b>\n  👨‍🏫 {html.escape(teacher)} — у черзі: <b>{count}</b>{status_suffix}")
-        lines.append("")
-
-    lines.append("Оберіть чергу на кнопках внизу 👇")
-    return "\n".join(lines)
-
-
 def format_my_queues_overview(conn, sessions: list, subjects: list[dict], telegram_id: int) -> str:
     """Форматує структурований огляд черг, у які записаний користувач."""
     if not sessions:
@@ -914,10 +871,6 @@ async def notify_next_students(bot, conn, subjects: list[dict], session_id: int,
 _swap_wish_cooldowns: dict[tuple[int, int, int], float] = {}
 
 
-def clear_swap_wish_cooldowns() -> None:
-    _swap_wish_cooldowns.clear()
-
-
 async def notify_swap_wishes(
     bot,
     conn,
@@ -1031,5 +984,3 @@ async def notify_swap_wishes(
                         await bot.send_message(e["telegram_id"], text, reply_markup=kb)
 
     return matched_candidates
-
-

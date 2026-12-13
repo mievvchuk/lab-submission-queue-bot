@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiogram.types import CallbackQuery, Message
 
+from tests import queue_fixtures
 from queue_bot.storage import database as db
 from queue_bot.handlers.common import Guard
 from queue_bot.services import admins, queues, users, restrictions
@@ -24,7 +25,7 @@ def test_timed_ban_removes_entries_and_expires_without_restoring_places(conn, st
     assert datetime.fromisoformat(until) == now + timedelta(days=2)
     assert restrictions.restriction_message(conn, 1, now=now)
     assert queues.get_user_position(conn, 1, sid) is None
-    assert queues.get_history(conn, sid)[0]['status'] == 'removed'
+    assert queue_fixtures.get_history(conn, sid)[0]['status'] == 'removed'
     assert restrictions.restriction_message(conn, 1, now=now + timedelta(days=2)) is None
     assert not users.get_user(conn, 1)['is_blocked']
     assert queues.get_user_position(conn, 1, sid) is None
@@ -98,12 +99,14 @@ async def test_guard_stops_blocked_user_before_handler(conn, student, kind):
     event.answer.assert_awaited()
 
 
-def test_existing_indefinite_toggle_removes_queues(conn, student):
+def test_indefinite_restriction_removes_queues(conn, student):
     sid = queues.create_session(conn, 100, 1, 1)
     queues.join_queue(conn, 1, sid)
-    assert users.admin_toggle_block_user(conn, 100, student['id'])
+    restrictions.set_restriction(conn, 100, student['id'])
+    assert restrictions.restriction_message(conn, 1)
     assert queues.get_user_position(conn, 1, sid) is None
-    assert not users.admin_toggle_block_user(conn, 100, student['id'])
+    restrictions.clear_restriction(conn, 100, student['id'])
+    assert not restrictions.restriction_message(conn, 1)
 
 
 def test_banned_private_poll_answer_and_counts_are_ignored(conn, student):

@@ -1,4 +1,5 @@
 from queue_bot.services import queues, users, replacements
+from tests import queue_fixtures
 
 
 def test_consultation_renewal_preserves_type_with_parallel_lesson(conn):
@@ -16,8 +17,8 @@ def test_repeatable_swap_remains_available(conn, make_user):
     queues.join_queue(conn, 1, sid)
     queues.join_queue(conn, 2, sid)
     a, b = queues.get_entries(conn, sid)
-    queues.swap_entries(conn, a['id'], b['id'])
-    queues.swap_entries(conn, a['id'], b['id'])
+    queue_fixtures.swap_entries(conn, a['id'], b['id'])
+    queue_fixtures.swap_entries(conn, a['id'], b['id'])
     assert queues.get_user_position(conn, 1, sid) == 1
 
 

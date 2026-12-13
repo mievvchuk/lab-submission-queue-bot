@@ -2,11 +2,8 @@
 from .common import (
     AdminManageState,
     AdminPanelState,
-    AdminUserState,
-    F,
     FSMContext,
     Message,
-    StateFilter,
     admins,
     config,
     get_admin_settings_menu,
@@ -296,4 +293,3 @@ async def admin_category_settings(message: Message, state: FSMContext, conn=None
         "⚙️ <b>Налаштування (Тільки для власника)</b>\n\nОберіть розділ нижче 👇",
         reply_markup=get_admin_settings_menu(is_maintenance=is_maint),
     )
-

@@ -41,7 +41,7 @@ def vision(monkeypatch, tmp_path):
 
     async def recognize():
         response.json = AsyncMock(return_value={'choices': [{'message': {'content': json.dumps(data)}}]})
-        return await recognition.recognize_replacements_from_image(b'offline')
+        return await recognition.recognize_replacements_from_images([b'offline'])
     return data, recognize, source, client
 
 

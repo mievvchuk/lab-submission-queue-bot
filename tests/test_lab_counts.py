@@ -2,6 +2,7 @@ import sqlite3
 
 import pytest
 
+from tests import queue_fixtures
 from queue_bot.handlers.common import format_entry
 from queue_bot.services import queues, restrictions, users
 from queue_bot.services.errors import BotError
@@ -16,10 +17,10 @@ def test_quantity_is_per_entry_edit_keeps_position_and_swap_follows_student(conn
     queues.join_queue(conn, 1, sid, lab_count=2)
     queues.join_queue(conn, 2, sid, lab_count=3)
     queues.join_queue(conn, 1, other, lab_count=1)
-    queues.set_own_lab_count(conn, 1, sid, 4)
+    queues.set_own_lab_selection(conn, 1, sid, [1, 2, 3, 4], planned_minutes=20)
     a, b = queues.get_entries(conn, sid)
     assert a['lab_count'] == 4 and a['position'] == 1
-    queues.swap_entries(conn, a['id'], b['id'])
+    queue_fixtures.swap_entries(conn, a['id'], b['id'])
     assert [(r['telegram_id'], r['lab_count']) for r in queues.get_entries(conn, sid)] == [(2, 3), (1, 4)]
     assert queues.get_entries(conn, other)[0]['lab_count'] == 1
 
@@ -33,7 +34,7 @@ def test_invalid_quantity_cannot_create_or_modify_entry(conn, make_user, bad):
     assert queues.get_entries(conn, sid) == []
     queues.join_queue(conn, 1, sid, lab_count=2)
     with pytest.raises(BotError):
-        queues.set_own_lab_count(conn, 1, sid, bad)
+        queues.set_own_lab_selection(conn, 1, sid, [bad], planned_minutes=20)
     assert queues.get_entries(conn, sid)[0]['lab_count'] == 2
 
 
@@ -60,7 +61,7 @@ def test_transfer_retry_and_archive_preserve_quantity(conn, make_user):
     assert [r['lab_count'] for r in queues.get_entries(conn, new)] == [None, None, 2]
     assert queues.get_entry(conn, entry['id'])['lab_count'] == 2
     with pytest.raises(BotError):
-        queues.set_own_lab_count(conn, 1, sid, 1)
+        queues.set_own_lab_selection(conn, 1, sid, [1], planned_minutes=20)
 
 
 def test_edit_is_own_only_closed_allowed_banned_rejected(conn, make_user):
@@ -69,13 +70,13 @@ def test_edit_is_own_only_closed_allowed_banned_rejected(conn, make_user):
     sid = queues.create_session(conn, 100, 1, 1)
     queues.join_queue(conn, 1, sid, lab_count=2)
     with pytest.raises(BotError):
-        queues.set_own_lab_count(conn, 2, sid, 9)
-    queues.set_signup_open(conn, 100, sid, False)
-    queues.set_own_lab_count(conn, 1, sid, None)
-    assert queues.get_entries(conn, sid)[0]['lab_count'] is None
+        queues.set_own_lab_selection(conn, 2, sid, [1], planned_minutes=20)
+    queue_fixtures.close_signup(conn, sid)
+    queues.set_own_lab_selection(conn, 1, sid, [1], planned_minutes=20)
+    assert queues.get_entries(conn, sid)[0]['lab_count'] == 1
     restrictions.set_restriction(conn, 100, users.get_user(conn, 1)['id'], days=1)
     with pytest.raises(BotError):
-        queues.set_own_lab_count(conn, 1, sid, 3)
+        queues.set_own_lab_selection(conn, 1, sid, [3], planned_minutes=20)
 
 
 def test_old_sqlite_migrates_without_filling_unknown_counts(tmp_path):
@@ -131,11 +132,11 @@ def test_manual_duration_survives_swap_transfer_and_history_and_clears_slot(conn
     queues.join_queue(conn, 1, sid, lab_count=2, planned_minutes=17)
     queues.join_queue(conn, 2, sid, planned_minutes=5)
     a, b = queues.get_entries(conn, sid)
-    queues.swap_entries(conn, a['id'], b['id'])
+    queue_fixtures.swap_entries(conn, a['id'], b['id'])
     assert [(r['telegram_id'], r['planned_minutes']) for r in queues.get_entries(conn, sid)] == [(2, 5), (1, 17)]
     queues.leave_queue(conn, 2, sid)
     assert queues.get_entries(conn, sid)[0]['planned_minutes'] is None
-    assert queues.get_history(conn, sid)[0]['planned_minutes'] == 5
+    assert queue_fixtures.get_history(conn, sid)[0]['planned_minutes'] == 5
     new = queues.finish_session(conn, 100, sid, create_new=True, carry={a['id']: 2})
     assert [r['planned_minutes'] for r in queues.get_entries(conn, new)] == [None, 17]
     queues.set_own_planned_minutes(conn, 1, new, 30)

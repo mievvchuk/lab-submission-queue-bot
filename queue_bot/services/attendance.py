@@ -290,16 +290,6 @@ def end_turn(conn, entry):
                  (secrets.token_hex(10), entry['id'], entry['user_id']))
 
 
-def _move_to_tail(conn, entry):
-    """Release a used approach without changing any laboratory results."""
-    end_turn(conn, entry)
-    ids = queues._ordered_ids(conn, entry['session_id'])
-    ids.remove(entry['id'])
-    ids.append(entry['id'])
-    queues._set_order(conn, entry['session_id'], ids)
-    conn.execute('UPDATE queue_entries SET entry_revision = entry_revision + 1, ready_to_swap = FALSE, swap_wish = NULL WHERE id = ?', (entry['id'],))
-
-
 def correct(conn, actor, entry_id, action, *, run_id=None):
     """Explicit administrator overrides, with the same single-turn invariant."""
     with transaction(conn):

@@ -238,11 +238,6 @@ def expand_teacher(name: str | None) -> str | None:
     return cleaned
 
 
-async def recognize_replacements_from_image(image_bytes: bytes, group_name: str = "ПІ-231", conn=None) -> dict:
-    """Compatibility entry point for a single photo."""
-    return await recognize_replacements_from_images([image_bytes], group_name=group_name, conn=conn)
-
-
 # With this much output room the model copies the whole table and code picks the group's rows:
 # asked to find one group in a 60-row photo, Nemotron VL answered "no replacements" for a table that had them.
 ROW_FIELDS = ("group", "lessons", "replaced", "subject", "teacher", "room")
@@ -770,4 +765,3 @@ def _parse_result(result, group_name: str, next_work_date: str, allow_empty: boo
         "confidence": confidence,
         "replacements": filtered,
     }
-

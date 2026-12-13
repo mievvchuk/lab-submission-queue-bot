@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from tests.test_mini_app import client, headers
+from tests import queue_fixtures
 from queue_bot.handlers import attendance as handlers
 from queue_bot.services import attendance as a, queues
 from queue_bot.services.lesson_notifier import deliver
@@ -61,7 +62,7 @@ async def test_bot_completion_question_does_not_grade_and_extension_uses_student
     state = AsyncMock()
     callback.data = f'att:{token()}:review'
     await handlers.attendance_answer(callback, state, conn, [])
-    assert not queues.get_history(conn, sid)
+    assert not queue_fixtures.get_history(conn, sid)
     assert queues.get_entries(conn, sid)[0]['passed_labs'] == '[]'
     callback.data = f'att:{token()}:extend'
     await handlers.attendance_answer(callback, state, conn, [])

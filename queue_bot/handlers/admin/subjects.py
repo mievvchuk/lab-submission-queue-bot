@@ -4,12 +4,9 @@ from datetime import date
 from .common import (
     AdminSubjectsState,
     BotError,
-    F,
     FSMContext,
     Message,
-    StateFilter,
     admins,
-    config,
     get_admin_subjects_menu,
     html,
     make_reply_keyboard,
@@ -390,4 +387,3 @@ async def admin_delete_subject_confirmed(message: Message, state: FSMContext, co
         await message.answer(f"⚠️ {e}")
 
     await admin_view_subjects_menu(message, state, conn, subjects)
-

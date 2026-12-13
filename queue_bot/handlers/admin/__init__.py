@@ -78,7 +78,7 @@ router.message(F.text.in_({'⛔ Заблокувати', '🟢 Розблоку�
 router.message(F.text == '🗑 Видалити', AdminUserState.viewing_card)(admin_ask_delete_user)
 router.message(AdminUserState.confirming_delete, F.text)(admin_confirm_delete_user)
 router.message(F.text == '⚙️ Налаштування', StateFilter('*'))(admin_category_settings)
-router.message(F.text.in_({'🔙 Назад', '🔙 В адмін-панель'}), StateFilter(AdminPanelState.in_main_menu, AdminPanelState.in_queues_menu, AdminPanelState.in_students_menu, AdminPanelState.in_reports_menu, AdminPanelState.in_settings_menu, AdminPanelState.in_schedule_menu, AdminUserState.in_users_menu, AdminUserState.browsing_users, AdminPanelState.select_queue_for_view, AdminPanelState.select_queue_for_close, AdminPanelState.select_subject_for_report))(admin_back_to_main_panel)
+router.message(F.text.in_({'🔙 Назад', '🔙 В адмін-панель'}), StateFilter(AdminPanelState.in_main_menu, AdminPanelState.in_queues_menu, AdminPanelState.in_students_menu, AdminPanelState.in_settings_menu, AdminPanelState.in_schedule_menu, AdminUserState.in_users_menu, AdminUserState.browsing_users, AdminPanelState.select_queue_for_view, AdminPanelState.select_queue_for_close))(admin_back_to_main_panel)
 router.message(F.text.in_({'👀 Активні черги', '📝 Додати студента', '🔢 Змінити порядок', '✅ Позначити здачу'}), StateFilter('*'))(admin_pick_active_queues)
 router.message(AdminPanelState.select_queue_for_view, F.text.in_({'⬅️', '➡️'}))(admin_paginate_active_queues)
 router.message(F.text.in_({'📊 Звіти та статистика', '📊 Звіти', '📊 Звіти та таблиці', '📈 Загальна статистика',
@@ -123,4 +123,3 @@ router.message(AdminManageState.confirming_broadcast, F.text)(perform_broadcast)
 router.message(F.text == '🛠 Увімкнути техроботи', StateFilter('*'))(start_maintenance_prompt)
 router.message(AdminManageState.entering_maintenance_time, F.text)(process_maintenance_time_entry)
 router.message(F.text == '🟢 Вимкнути техроботи', StateFilter('*'))(disable_maintenance)
-

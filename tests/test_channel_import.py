@@ -253,7 +253,8 @@ async def test_next_date_confirmation_preserves_today_even_if_tomorrow_is_empty(
     import asyncio
     await asyncio.sleep(0)
     assert replacements.get_replacements(conn, date='2026-11-09')[0]['new_subject'] == 'Попередня заміна'
-    assert replacements.get_archived_replacements(conn) == []
+    rows = replacements.get_replacements(conn, from_date='2026-11-09', include_archived=True)
+    assert not any(r['is_archived'] for r in rows)
 
 
 @pytest.mark.asyncio

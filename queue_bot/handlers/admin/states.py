@@ -5,12 +5,10 @@ class AdminPanelState(StatesGroup):
     in_main_menu = State()
     in_queues_menu = State()
     in_students_menu = State()
-    in_reports_menu = State()
     in_settings_menu = State()
     in_schedule_menu = State()
     select_queue_for_view = State()
     select_queue_for_close = State()
-    select_subject_for_report = State()
     add_student_names = State()
     confirm_queue_deletion = State()
 
@@ -61,4 +59,3 @@ class AdminManageState(StatesGroup):
     entering_broadcast = State()
     confirming_broadcast = State()
     entering_maintenance_time = State()
-

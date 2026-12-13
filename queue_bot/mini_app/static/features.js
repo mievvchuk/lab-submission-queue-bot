@@ -935,102 +935,6 @@ window.createPI231Features = function (H) {
       reader.readAsDataURL(file);
     });
   }
-  function replacementDraft(draft) {
-    const path = adminPath("admin-replacements"),
-      items = rows(draft.replacements || draft.items);
-    const panel = sheet(
-      "Перевір розпізнані заміни",
-      "Розпізнавання ще нічого не зберегло. Виправ дані й підтвердь збереження та повідомлення.",
-    );
-    if (!items.length) {
-      panel.append(
-        el(
-          "p",
-          { class: "notice" },
-          "Заміни не розпізнано. Спробуй чіткіше фото.",
-        ),
-      );
-      return;
-    }
-    const fields = items.map((item) => {
-      const date = input({
-        type: "date",
-        value: item.date || draft.date || "",
-      });
-      const lesson = item.exam_time ? input({ type: "time", value: item.exam_time }) : input({
-        type: "number",
-        min: 1,
-        max: 10,
-        value: item.lesson_number || item.lesson || "",
-      });
-      const subject = input({
-        value: item.new_subject || item.subject || "",
-        maxlength: 300,
-      });
-      const oldSubject = input({
-        value: item.old_subject || "",
-        required: false,
-        maxlength: 300,
-      });
-      const teacher = input({
-        value: item.teacher || "",
-        required: false,
-        maxlength: 200,
-      });
-      const room = input({
-        value: item.room || "",
-        required: false,
-        maxlength: 100,
-      });
-      const keep = checkbox("Зберегти цю заміну", true);
-      return {
-        item,
-        date,
-        lesson,
-        subject,
-        oldSubject,
-        teacher,
-        room,
-        keep,
-        view: card(
-          keep.view,
-          field("Дата", date),
-          field(item.exam_time ? "Час екзамену" : "Номер пари", lesson),
-          field("Замість предмета", oldSubject),
-          field("Новий предмет", subject),
-          field("Викладач", teacher),
-          field("Аудиторія", room),
-          item.source_note ? small(item.source_note) : null,
-        ),
-      };
-    });
-    panel.append(
-      form(
-        fields.map((f) => f.view),
-        "Зберегти й повідомити",
-        (ctx) => {
-          const selected = fields.filter((f) => f.keep.node.checked);
-          if (!selected.length) throw new Error("Обери хоча б одну заміну.");
-          return send(
-            path,
-            {
-              action: "save",
-              items: selected.map((f) => ({
-                ...f.item,
-                date: f.date.value,
-                ...(f.item.exam_time ? {exam_time: f.lesson.value} : {lesson_number: Number(f.lesson.value)}),
-                new_subject: f.subject.value.trim(),
-                old_subject: f.oldSubject.value.trim(),
-                teacher: f.teacher.value.trim(),
-                room: f.room.value.trim(),
-              })),
-            },
-            ctx,
-          );
-        },
-      ),
-    );
-  }
   function replacementsPage(data) {
     return [
       card(el("p", { class: "notice" }, "Заміни надходять автоматично з каналу. Підтвердження й редагування до та після збереження доступні у чаті з ботом.")),
@@ -1735,4 +1639,3 @@ window.createPI231Features = function (H) {
     tick: () => { if(S.feature==='admin-saturdays' && allowed('admin-saturdays') && !state.loading && !state.error) saturdayTicker?.(); },
   };
 };
-

@@ -69,7 +69,8 @@ def test_base_schedule_loading_and_fallback():
     assert schedule.get_base_schedule(data, d_sun) == []
 
 
-def test_replacements_crud(conn):
+def test_replacement_publication_and_archive(conn, monkeypatch):
+    monkeypatch.setattr(replacements, 'get_today_key', lambda: '2026-10-16')
     items = replacements.get_replacements(conn, group_name="ПІ-231")
     assert len(items) == 0
 
@@ -94,10 +95,10 @@ def test_replacements_crud(conn):
     assert "Тестовий модуль Гама (Заміна)" in formatted
     assert "2026-10-15" in formatted
 
-    # Clear replacements
-    cleared = replacements.clear_replacements(conn, group_name="ПІ-231")
+    # Archive previous replacements
+    cleared = replacements.archive_previous_replacements(conn, "2026-10-16", group_name="ПІ-231")
     assert cleared == 1
-    assert len(replacements.get_replacements(conn, group_name="ПІ-231")) == 0
+    assert replacements.get_replacements(conn, date="2026-10-15") == []
 
 
 def test_actual_schedule_with_replacements(conn):
@@ -338,7 +339,8 @@ def test_auto_archive_previous_replacements(conn):
     assert len(active_now_thursday) == 0
 
     # А в архіві вона присутня
-    archived = replacements.get_archived_replacements(conn)
+    rows = replacements.get_replacements(conn, date='2026-10-15', include_archived=True)
+    archived = [r for r in rows if r['is_archived']]
     assert any(r["new_subject"] == "Стара заміна чт" for r in archived)
 
     # Активні заміни на п'ятницю доступні

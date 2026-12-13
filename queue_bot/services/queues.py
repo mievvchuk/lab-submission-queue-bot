@@ -46,16 +46,6 @@ def get_entries(conn: sqlite3.Connection, session_id: int) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def get_history(conn: sqlite3.Connection, session_id: int) -> list[sqlite3.Row]:
-    return conn.execute(
-        """SELECT e.status, e.completed_at, e.lab_count, e.planned_minutes, e.labs_passed,
-                  e.selected_labs, e.passed_labs, u.full_name FROM queue_entries e
-           JOIN users u ON u.id = e.user_id
-           WHERE e.session_id = ? AND e.status != 'active' ORDER BY e.id""",
-        (session_id,),
-    ).fetchall()
-
-
 def get_user_position(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> int | None:
     row = conn.execute(
         """SELECT e.position FROM queue_entries e JOIN users u ON u.id = e.user_id
@@ -251,20 +241,6 @@ def _take_slot(conn, entry_id: int, user_id: int) -> None:
     )
 
 
-def are_first_10_occupied(conn: sqlite3.Connection, session_id: int) -> bool:
-    """Перевіряє, чи перші 10 місць черги повністю зайняті реальними студентами."""
-    entries = get_entries(conn, session_id)
-    if len(entries) < 10:
-        return False
-    return all(e["user_id"] is not None for e in entries[:10])
-
-
-def has_free_slots(conn: sqlite3.Connection, session_id: int) -> bool:
-    """Перевіряє, чи є вільні місця (user_id IS NULL) в черзі."""
-    entries = get_entries(conn, session_id)
-    return any(e["user_id"] is None for e in entries)
-
-
 def _place_user_at(conn, session_id: int, user_id: int, position: int, allow_shift: bool = False) -> None:
     """Students may take any free position from 1 to 100; only admins may shift."""
     _require_roster_user(conn, user_id)
@@ -317,36 +293,6 @@ def _own_active_entry(conn, telegram_id: int, session_id: int):
     if entry is None:
         raise BotError("Ви не записані в цю чергу.")
     return entry
-
-
-def _trim_trailing_empty_slots(conn, session_id: int) -> None:
-    """Видаляє порожні місця (user_id IS NULL) у кінці черги після останнього реального студента."""
-    max_student_pos = conn.execute(
-        """SELECT COALESCE(MAX(position), 0) FROM queue_entries
-           WHERE session_id = ? AND status = 'active' AND user_id IS NOT NULL""",
-        (session_id,),
-    ).fetchone()[0]
-    conn.execute(
-        """DELETE FROM queue_entries
-           WHERE session_id = ? AND status = 'active' AND user_id IS NULL AND position > ?""",
-        (session_id, max_student_pos),
-    )
-
-
-def set_own_lab_count(conn, telegram_id: int, session_id: int, lab_count: int | None,
-                      *, planned_minutes: int | None = None) -> None:
-    validate_lab_count(lab_count)
-    validate_planned_minutes(planned_minutes)
-    with transaction(conn):
-        _require_session(conn, session_id)
-        entry = _own_active_entry(conn, telegram_id, session_id)
-        if entry['selected_labs'] is not None:
-            raise BotError('Для цього запису змінюйте конкретні номери лабораторних.')
-        if planned_minutes is None:
-            conn.execute('UPDATE queue_entries SET lab_count = ? WHERE id = ?', (lab_count, entry['id']))
-        else:
-            conn.execute('UPDATE queue_entries SET lab_count = ?, planned_minutes = ? WHERE id = ?',
-                         (lab_count, planned_minutes, entry['id']))
 
 
 def set_own_planned_minutes(conn, telegram_id: int, session_id: int, minutes: int,
@@ -406,33 +352,6 @@ def record_own_passed_lab_numbers(conn, telegram_id, session_id, numbers, *, ent
         if not remaining:
             _close_entry(conn, entry, 'completed')
         return remaining
-
-
-def record_own_passed_labs(conn, telegram_id: int, session_id: int, passed_count: int | None,
-                           *, entry_id: int, expected_count: int | None) -> int:
-    """Return remaining labs; zero means finished. Partial completion never moves the entry."""
-    validate_lab_count(passed_count)
-    with transaction(conn):
-        _require_session(conn, session_id)
-        entry = _own_active_entry(conn, telegram_id, session_id)
-        from queue_bot.services.attendance import require_completion
-        require_completion(conn, entry)
-        if entry['selected_labs'] is not None:
-            raise BotError('Для цього запису оберіть конкретні здані лабораторні.')
-        remaining = entry['lab_count']
-        if entry['id'] != entry_id or remaining != expected_count:
-            raise BotError('Запис або кількість уже змінилися. Натисніть «✅ Здав» ще раз.')
-        if remaining is not None and (passed_count is None or passed_count > remaining):
-            raise BotError(f'Можна вказати від 1 до {remaining} зданих лабораторних.')
-        if passed_count is not None:
-            conn.execute('UPDATE queue_entries SET labs_passed = labs_passed + ? WHERE id = ?',
-                         (passed_count, entry['id']))
-        if remaining is not None and passed_count < remaining:
-            remaining -= passed_count
-            conn.execute('UPDATE queue_entries SET lab_count = ? WHERE id = ?', (remaining, entry['id']))
-            return remaining
-        _close_entry(conn, entry, 'completed')
-        return 0
 
 
 def leave_queue(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> None:
@@ -501,12 +420,6 @@ def finish_own_entry(conn: sqlite3.Connection, telegram_id: int, session_id: int
         return len(ids)
 
 
-def swap_entries(conn, entry_id_1: int, entry_id_2: int) -> tuple[int, int]:
-    """Міняє двох студентів місцями в черзі. Повертає (нове_місце_1, нове_місце_2)."""
-    with transaction(conn):
-        return _swap_entries_in_transaction(conn, entry_id_1, entry_id_2)
-
-
 def _swap_entries_in_transaction(conn, entry_id_1, entry_id_2):
     entry_1 = _require_active_entry(conn, entry_id_1)
     entry_2 = _require_active_entry(conn, entry_id_2)
@@ -527,30 +440,18 @@ def _swap_entries_in_transaction(conn, entry_id_1, entry_id_2):
     return pos_2, pos_1
 
 
-def set_swap_wish(conn: sqlite3.Connection, telegram_id: int, session_id: int, wish: str | None) -> str | None:
-    """Встановлює або перемикає бажання обміну: 'higher', 'lower' або None.
-    Якщо поточне бажання вже дорівнює wish, воно скидається (None).
-    Повертає новий статус бажання ('higher', 'lower' або None)."""
-    return _change_swap_wish(conn, telegram_id, session_id, wish, toggle=True)[0]
-
-
 def apply_swap_wish(conn, telegram_id, session_id, wish, *, remove_only=None) -> bool:
-    """Apply an explicit button choice. Return whether the wish changed."""
-    return _change_swap_wish(conn, telegram_id, session_id, wish, remove_only=remove_only)[1]
-
-
-def _change_swap_wish(conn, telegram_id, session_id, wish, *, toggle=False, remove_only=None):
+    """Apply an explicit choice without undoing a newer wish on a stale click."""
     with transaction(conn):
         entry = _own_active_entry(conn, telegram_id, session_id)
         current = entry["swap_wish"]
-        new_val = None if toggle and current == wish else wish
-        if (remove_only and current != remove_only) or (not toggle and current == new_val):
-            return current, False
+        if (remove_only and current != remove_only) or current == wish:
+            return False
         conn.execute(
             "UPDATE queue_entries SET swap_wish = ?, ready_to_swap = ? WHERE id = ?",
-            (new_val, bool(new_val), entry["id"]),
+            (wish, bool(wish), entry["id"]),
         )
-        return new_val, current != new_val
+        return True
 
 
 def get_swap_wish(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> str | None:
@@ -699,17 +600,6 @@ def _insert_session(conn, subject_id: int, teacher_id: int, lesson_title: str, q
 
 # Legacy storage compatibility for archived-data imports and historical fixtures.
 # Live Telegram/HTTP routes leave signup open until an administrator removes the queue.
-def set_signup_open(conn, actor_id: int, session_id: int, is_open: bool) -> None:
-    with transaction(conn):
-        require_admin(conn, actor_id)
-        _require_session(conn, session_id)
-        conn.execute(
-            "UPDATE queue_sessions SET status = ? WHERE id = ?",
-            ("open" if is_open else "closed", session_id),
-        )
-        log_action(conn, actor_id, "open_signup" if is_open else "close_signup", str(session_id))
-
-
 # ---------- Адмін: зміна порядку ----------
 
 def move_entry(conn, actor_id: int, entry_id: int, new_position: int) -> None:
@@ -776,21 +666,6 @@ def remove_entry(conn, actor_id: int, entry_id: int) -> None:
         entry = _require_active_entry(conn, entry_id)
         _close_entry(conn, entry, "removed")
         log_action(conn, actor_id, "remove_entry", str(entry_id))
-
-
-def remove_user_from_all_queues(conn, actor_id: int, user_id: int) -> None:
-    """Видаляє заблокованого студента з усіх активних черг."""
-    with transaction(conn):
-        require_admin(conn, actor_id)
-        rows = conn.execute(
-            "SELECT id FROM queue_entries WHERE user_id = ? AND status = 'active'",
-            (user_id,),
-        ).fetchall()
-        for r in rows:
-            entry = get_entry(conn, r["id"])
-            if entry and entry["status"] == "active":
-                _close_entry(conn, entry, "removed")
-                log_action(conn, actor_id, "admin_block_remove_entry", str(r["id"]))
 
 
 # ---------- Адмін: завершення заняття ----------
@@ -892,220 +767,3 @@ def _fill_new_queue(conn, new_id: int, entries: dict, carry: dict[int, int]) -> 
         conn.execute(
             "UPDATE queue_entries SET status = 'transferred' WHERE id = ?", (entry_id,)
         )
-
-
-def get_subject_report(conn, subject_id: int) -> dict:
-    """Формує детальну аналітику та звіт по конкретному предмету."""
-    sessions = conn.execute(
-        "SELECT * FROM queue_sessions WHERE subject_id = ? ORDER BY id ASC",
-        (subject_id,)
-    ).fetchall()
-
-    session_ids = [s["id"] for s in sessions]
-    if not session_ids:
-        return {
-            "sessions_count": 0,
-            "active_session": None,
-            "total_passed": 0,
-            "students": [],
-        }
-
-    active_session = next((s for s in reversed(sessions) if s["status"] in ("open", "closed")), None)
-
-    marks = ",".join("?" * len(session_ids))
-    entries = conn.execute(
-        f"""SELECT e.session_id, e.user_id, e.position, e.status, e.completed_at, u.full_name
-            FROM queue_entries e
-            JOIN users u ON u.id = e.user_id
-            WHERE e.session_id IN ({marks})
-            ORDER BY u.full_name ASC, e.id ASC""",
-        session_ids
-    ).fetchall()
-
-    student_stats = {}
-    total_passed = 0
-
-    for e in entries:
-        uid = e["user_id"]
-        name = e["full_name"]
-        if uid not in student_stats:
-            student_stats[uid] = {
-                "name": name,
-                "passed_count": 0,
-                "not_passed_count": 0,
-                "current_position": None,
-                "dates": [],
-            }
-
-        if e["status"] == "completed":
-            student_stats[uid]["passed_count"] += 1
-            total_passed += 1
-            if e["completed_at"]:
-                student_stats[uid]["dates"].append(str(e["completed_at"])[:16])
-        elif e["status"] == "removed":
-            student_stats[uid]["not_passed_count"] += 1
-
-        if active_session and e["session_id"] == active_session["id"] and e["status"] == "active":
-            student_stats[uid]["current_position"] = e["position"]
-
-    sorted_students = sorted(
-        student_stats.values(),
-        key=lambda s: (-s["passed_count"], s["name"])
-    )
-
-    return {
-        "sessions_count": len(sessions),
-        "active_session": active_session,
-        "total_passed": total_passed,
-        "students": sorted_students,
-    }
-
-
-def get_global_statistics(conn, subjects: list[dict]) -> dict:
-    """Формує комплексну статистику активності черг та успішності всієї групи."""
-    all_sessions = conn.execute("SELECT * FROM queue_sessions ORDER BY id ASC").fetchall()
-    total_sessions = len(all_sessions)
-    active_sessions = sum(1 for s in all_sessions if s["status"] in ("open", "closed"))
-    archived_sessions = sum(1 for s in all_sessions if s["status"] == "archived")
-
-    sub_map = {s["id"]: s["name"] for s in subjects}
-    lessons_count = 0
-    consults_count = 0
-    cw_count = 0
-    for s in all_sessions:
-        s_name = sub_map.get(s["subject_id"], "")
-        q_type = s["queue_type"] if "queue_type" in s.keys() else "lesson"
-        if "курсов" in s_name.lower():
-            cw_count += 1
-        elif q_type == "consultation":
-            consults_count += 1
-        else:
-            lessons_count += 1
-
-    entries = conn.execute(
-        """SELECT e.session_id, e.user_id, e.status, s.subject_id, u.full_name
-           FROM queue_entries e
-           JOIN queue_sessions s ON s.id = e.session_id
-           JOIN users u ON u.id = e.user_id
-           WHERE e.user_id IS NOT NULL"""
-    ).fetchall()
-
-    total_passed = 0
-    total_removed = 0
-    total_left = 0
-    total_active = 0
-
-    student_totals: dict[int, dict] = {}
-    subject_stats: dict[int, dict] = {
-        s["id"]: {
-            "id": s["id"],
-            "name": s["name"],
-            "sessions": sum(1 for sess in all_sessions if sess["subject_id"] == s["id"]),
-            "passed": 0,
-            "entries": 0,
-        }
-        for s in subjects
-    }
-
-    for e in entries:
-        uid = e["user_id"]
-        sub_id = e["subject_id"]
-        st = e["status"]
-
-        if uid not in student_totals:
-            student_totals[uid] = {
-                "user_id": uid,
-                "name": e["full_name"],
-                "passed": 0,
-                "removed": 0,
-                "left": 0,
-                "by_subject": {},
-            }
-
-        if sub_id in subject_stats:
-            subject_stats[sub_id]["entries"] += 1
-
-        if st == "completed":
-            total_passed += 1
-            student_totals[uid]["passed"] += 1
-            student_totals[uid]["by_subject"][sub_id] = student_totals[uid]["by_subject"].get(sub_id, 0) + 1
-            if sub_id in subject_stats:
-                subject_stats[sub_id]["passed"] += 1
-        elif st == "removed":
-            total_removed += 1
-            student_totals[uid]["removed"] += 1
-        elif st == "left":
-            total_left += 1
-            student_totals[uid]["left"] += 1
-        elif st == "active":
-            total_active += 1
-
-    all_users = conn.execute("SELECT id, telegram_id, full_name FROM users ORDER BY lower(full_name) ASC").fetchall()
-    registered_count = sum(1 for u in all_users if u["telegram_id"] and u["telegram_id"] > 0)
-    placeholder_count = sum(1 for u in all_users if not u["telegram_id"] or u["telegram_id"] < 0)
-
-    for u in all_users:
-        if u["id"] not in student_totals:
-            student_totals[u["id"]] = {
-                "user_id": u["id"],
-                "name": u["full_name"],
-                "passed": 0,
-                "removed": 0,
-                "left": 0,
-                "by_subject": {},
-            }
-
-    top_students = sorted(
-        student_totals.values(),
-        key=lambda x: (-x["passed"], x["name"].lower()),
-    )
-
-    sorted_subjects = sorted(
-        subject_stats.values(),
-        key=lambda x: (-x["passed"], -x["sessions"], x["name"]),
-    )
-
-    finished_attempts = total_passed + total_removed
-    pass_rate = round((total_passed / finished_attempts) * 100) if finished_attempts > 0 else 0
-
-    return {
-        "total_sessions": total_sessions,
-        "active_sessions": active_sessions,
-        "archived_sessions": archived_sessions,
-        "lessons_count": lessons_count,
-        "consults_count": consults_count,
-        "cw_count": cw_count,
-        "total_passed": total_passed,
-        "total_removed": total_removed,
-        "total_left": total_left,
-        "total_active": total_active,
-        "pass_rate": pass_rate,
-        "registered_users": registered_count,
-        "placeholder_users": placeholder_count,
-        "top_students": top_students,
-        "subjects": sorted_subjects,
-    }
-
-
-def export_global_statistics_csv(conn, subjects: list[dict]) -> bytes:
-    """Формує зведену CSV-таблицю успішності всіх студентів по всіх предметах."""
-    stats = get_global_statistics(conn, subjects)
-    sub_headers = [s["name"] for s in subjects]
-    header_row = ["Прізвище та ім'я", "Усього здано", "Не здано / перенесено", "Виходів із черги"] + sub_headers
-
-    rows = [";".join(header_row)]
-    students_alpha = sorted(stats["top_students"], key=lambda x: x["name"].lower())
-
-    for st in students_alpha:
-        row_cells = [
-            st["name"],
-            str(st["passed"]),
-            str(st["removed"]),
-            str(st["left"]),
-        ]
-        for s in subjects:
-            row_cells.append(str(st["by_subject"].get(s["id"], 0)))
-        rows.append(";".join(row_cells))
-
-    return "\r\n".join(rows).encode("utf-8-sig")
-
