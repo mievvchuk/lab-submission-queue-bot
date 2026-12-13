@@ -27,7 +27,7 @@ The bot can read substitution notices from a Telegram channel, including tables 
 
 ## Grades and communication
 
-Students can record grades, add notes, and review their progress across assessment periods. They can also vote in Telegram polls, suggest changes, and report problems to administrators.
+Students can record grades directly in the Mini App journal, filter out graded work, and review their progress across assessment periods. They can also vote in Telegram polls, suggest changes, and report problems to administrators.
 
 ## Administration
 
