@@ -32,7 +32,7 @@ async def student_home(message, state, conn, note=''):
                          reply_markup=get_reply_menu(conn, message.from_user.id))
 
 
-@router.message(F.text == 'Черги', StateFilter('*'))
+@router.message(F.text.in_({'Черги', '👥 Черги'}), StateFilter('*'))
 async def student_queues_section(message, state, conn, subjects):
     if not users.get_user(conn, message.from_user.id):
         raise BotError('Спочатку зареєструйтесь: /start')
@@ -40,7 +40,7 @@ async def student_queues_section(message, state, conn, subjects):
     await view_all_queues(message, state, conn, subjects)
 
 
-@router.message(F.text == 'Ще', StateFilter('*'))
+@router.message(F.text.in_({'Ще', '➕ Ще'}), StateFilter('*'))
 async def student_more_section(message, state, conn):
     if not users.get_user(conn, message.from_user.id):
         raise BotError('Спочатку зареєструйтесь: /start')
@@ -159,7 +159,7 @@ async def open_mini_app(message, conn):
     await message.answer('Мініапка відкривається кнопкою біля поля введення повідомлення.')
 
 
-router.message(F.text == JOURNAL_TEXT, StateFilter('*'))(journal_handlers.open_journal)
+router.message(F.text.in_({JOURNAL_TEXT, 'Електронний журнал'}), StateFilter('*'))(journal_handlers.open_journal)
 router.message(Command('journal'), StateFilter('*'))(journal_handlers.open_journal)
 router.message(journal_handlers.grade_series_input)(journal_handlers.journal_grade_series)
 router.message(journal_handlers.JournalFlow.grade, F.text.regexp(r'^\s*[+-]?\d[\d.,]*\s*$'))(journal_handlers.journal_grade)

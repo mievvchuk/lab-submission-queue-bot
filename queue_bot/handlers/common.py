@@ -42,7 +42,7 @@ def make_reply_keyboard(rows: list[list[str | KeyboardButton]]) -> ReplyKeyboard
     )
 
 
-JOURNAL_TEXT = 'Електронний журнал'
+JOURNAL_TEXT = '📖 Електронний журнал'
 ADMIN_PANEL_TEXT = '⚡ Адмін-панель'
 
 
@@ -54,7 +54,7 @@ def journal_web_app() -> WebAppInfo | None:
 
 def get_reply_menu(conn, telegram_id: int) -> ReplyKeyboardMarkup:
     """Main navigation for the Telegram bot."""
-    rows = [['Черги', '📅 Розклад'], [JOURNAL_TEXT, 'Ще']]
+    rows = [['👥 Черги', '📅 Розклад'], [JOURNAL_TEXT, '➕ Ще']]
     if admins.is_admin(conn, telegram_id):
         rows.append([ADMIN_PANEL_TEXT])
     return make_reply_keyboard(rows)
@@ -90,8 +90,8 @@ def get_queue_actions_reply_menu(
     """Меню «Дії» залежно від статусу запису студента."""
     if is_in_queue:
         rows = [
-            ['✅ Завершити консультацію'] if consultation and not labs_available else ["✅ Здав", "Завершити підхід"],
-            ['Присутність на парі'],
+            ['✅ Завершити консультацію'] if consultation and not labs_available else ["✅ Здав", "🏁 Завершити підхід"],
+            ['🙋 Присутність на парі'],
             ["🔁 Обмін і пріоритет"],
             ["🚪 Покинути чергу", "🔙 Назад до черги"],
         ]

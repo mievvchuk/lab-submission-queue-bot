@@ -87,7 +87,7 @@ router.message(F.text.in_({'📊 Звіти та статистика', '📊 З
     '📊 Звіти за предметами', '📊 Інший предмет'}), StateFilter('*'))(admin_reports_removed)
 router.message(AdminPanelState.select_queue_for_view, F.text.startswith('📋 '))(admin_selected_queue_view)
 router.message(F.text == '🗑 Видалити чергу', admin_state_filter)(admin_ask_queue_deletion)
-router.message(AdminPanelState.confirm_queue_deletion, F.text == 'Підтвердити видалення черги')(admin_confirm_queue_deletion)
+router.message(AdminPanelState.confirm_queue_deletion, F.text.in_({'Підтвердити видалення черги', '🗑 Підтвердити видалення черги'}))(admin_confirm_queue_deletion)
 router.message(F.text == '➕ Додати студентів', StateFilter('*'))(admin_click_add_students)
 router.message(AdminPanelState.add_student_names, F.text)(receive_student_names)
 router.message(F.text.in_({'🔢 Порядок черги', '🔢 Керувати студентами'}), StateFilter('*'))(start_managing_students)

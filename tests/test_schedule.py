@@ -171,7 +171,7 @@ def test_admin_schedule_keyboards():
 
     student_sch_menu = _schedule_keyboard("today")
     student_sch_texts = [btn.text for row in student_sch_menu.inline_keyboard for btn in row]
-    assert student_sch_texts == ["✓ Сьогодні", "Завтра", "Тиждень", "Заміни", "Залишок пар"]
+    assert student_sch_texts == ["✅ Сьогодні", "➡️ Завтра", "🗓 Тиждень", "🔄 Заміни", "⏳ Залишок пар"]
 
     admin_menu = get_admin_reply_menu()
     button_texts = [btn.text for row in admin_menu.keyboard for btn in row]
