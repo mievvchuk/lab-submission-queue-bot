@@ -193,12 +193,12 @@ async def show_queue_search(message, state, conn, subjects, query='', page=1, *,
         rows.append([InlineKeyboardButton(text=label, callback_data=f'findq:{item["id"]}')])
     nav = []
     if page > 1:
-        nav.append(InlineKeyboardButton(text='Попередні', callback_data=f'findpage:{page-1}'))
+        nav.append(InlineKeyboardButton(text='⬅️ Попередні', callback_data=f'findpage:{page-1}'))
     if page < pages:
-        nav.append(InlineKeyboardButton(text='Наступні', callback_data=f'findpage:{page+1}'))
+        nav.append(InlineKeyboardButton(text='➡️ Наступні', callback_data=f'findpage:{page+1}'))
     if nav:
         rows.append(nav)
-    rows.append([InlineKeyboardButton(text=('✓ ' if scope == key else '') + label, callback_data=f'findscope:{key}')
+    rows.append([InlineKeyboardButton(text=('✅ ' if scope == key else '👤 ' if key == 'mine' else '👥 ') + label, callback_data=f'findscope:{key}')
                  for key, label in (('mine', 'Мої'), ('all', 'Усі'))])
     rows.append([InlineKeyboardButton(text='➕ Створити чергу', callback_data='findnew')])
     title = 'Мої черги' if scope == 'mine' else 'Усі черги'
@@ -589,7 +589,7 @@ async def swap_settings(message, state, conn):
     await message.answer('Обмін місцями та побажання', reply_markup=get_queue_swap_reply_menu(wish))
 
 
-@router.message(F.text == 'Завершити підхід', not_admin_state_filter)
+@router.message(F.text.in_({'Завершити підхід', '🏁 Завершити підхід'}), not_admin_state_filter)
 async def ask_finish_turn(message, state, conn):
     sid = await ensure_session_id(message, state)
     if not sid:
@@ -597,8 +597,8 @@ async def ask_finish_turn(message, state, conn):
     entry = queues._own_active_entry(conn, message.from_user.id, sid)
     await message.answer('Завершити підхід? Нездані роботи збережуться, а ви перейдете з ними в кінець черги.',
         reply_markup=make_keyboard([
-            [('Так, завершити підхід', f'turn:{entry["id"]}:{entry["entry_revision"]}')],
-            [('Продовжити', f'queue:{sid}:refresh')]]))
+            [('🏁 Так, завершити підхід', f'turn:{entry["id"]}:{entry["entry_revision"]}')],
+            [('▶️ Продовжити', f'queue:{sid}:refresh')]]))
 
 
 async def _handle_swap_wish(message, state, conn, subjects, direction):

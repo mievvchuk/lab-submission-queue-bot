@@ -79,13 +79,13 @@ def screen_keyboard(conn, sid, uid):
         if data and data['own']:
             rows.extend(keyboard(data['own'], session_id=sid).inline_keyboard)
         elif entry:
-            label = ('Завершити консультацію' if session['queue_type'] == 'consultation' and not entry['selected_labs']
-                     else 'Позначити здані роботи')
+            label = ('✅ Завершити консультацію' if session['queue_type'] == 'consultation' and not entry['selected_labs']
+                     else '✅ Позначити здані роботи')
             rows.append([InlineKeyboardButton(text=label, callback_data=f'queue:{sid}:complete')])
         elif session['status'] != 'archived':
-            rows.append([InlineKeyboardButton(text='Стати в чергу', callback_data=f'queue:{sid}:join')])
-    rows.append([InlineKeyboardButton(text='Інші дії', callback_data=f'queue:{sid}:more'),
-                 InlineKeyboardButton(text='Оновити', callback_data=f'queue:{sid}:refresh')])
+            rows.append([InlineKeyboardButton(text='➕ Стати в чергу', callback_data=f'queue:{sid}:join')])
+    rows.append([InlineKeyboardButton(text='⚙️ Інші дії', callback_data=f'queue:{sid}:more'),
+                 InlineKeyboardButton(text='🔄 Оновити', callback_data=f'queue:{sid}:refresh')])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -99,7 +99,7 @@ async def select_queue(state, sid):
     await state.update_data(session_id=sid)
 
 
-@router.message(F.text == 'Присутність на парі')
+@router.message(F.text.in_({'Присутність на парі', '🙋 Присутність на парі'}))
 async def presence_settings(message, state, conn):
     sid = (await state.get_data()).get('session_id')
     data = attendance.view(conn, sid, message.from_user.id) if sid else None
@@ -193,9 +193,9 @@ async def attendance_answer(callback, state, conn, subjects):
                 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
                 await callback.message.answer('Позначте фактично здані роботи або завершіть підхід із незданими. Поки результат не підтверджено, жодну роботу не зараховано.',
                     reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                        [InlineKeyboardButton(text='Позначити здані роботи', callback_data=f'qa:{sid}:{token}:done')],
-                        [InlineKeyboardButton(text='Завершити з незданими роботами', callback_data=f'qa:{sid}:{token}:finish')],
-                        [InlineKeyboardButton(text='Ще здаю — додати час', callback_data=f'qa:{sid}:{token}:extend')]]))
+                        [InlineKeyboardButton(text='✅ Позначити здані роботи', callback_data=f'qa:{sid}:{token}:done')],
+                        [InlineKeyboardButton(text='🏁 Завершити з незданими роботами', callback_data=f'qa:{sid}:{token}:finish')],
+                        [InlineKeyboardButton(text='⏱ Ще здаю — додати час', callback_data=f'qa:{sid}:{token}:extend')]]))
                 await callback.answer()
                 return
             if action == 'done':

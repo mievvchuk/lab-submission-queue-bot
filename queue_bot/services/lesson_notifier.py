@@ -19,18 +19,18 @@ def keyboard(row, *, session_id=None):
         prefix = f'qa:{session_id}' if session_id is not None else 'att'
         return InlineKeyboardButton(text=text, callback_data=f'{prefix}:{token}:{action}')
     if state == 'serving':
-        rows = [[button('Позначити здані роботи', 'done')], [button('Завершити підхід', 'review')]]
+        rows = [[button('✅ Позначити здані роботи', 'done')], [button('🏁 Завершити підхід', 'review')]]
     elif state == 'called':
-        rows = [[button('Готовий здавати', 'ready')], [button('Не готовий, пропустити мене', 'skip')]]
+        rows = [[button('✅ Готовий здавати', 'ready')], [button('⏭ Не готовий, пропустити мене', 'skip')]]
     elif state in ('not_ready', 'skipped'):
-        rows = [[button('Вже готовий, повернути до виклику', 'present')]]
+        rows = [[button('🙋 Вже готовий, повернути до виклику', 'present')]]
     elif state == 'present':
-        rows = [[button('Поки не готовий, пропустити мене', 'skip')]]
+        rows = [[button('⏭ Поки не готовий, пропустити мене', 'skip')]]
     elif state == 'late':
-        rows = [[button('Я вже на місці', 'present')], [button('Уточнити запізнення', 'late')]]
+        rows = [[button('📍 Я вже на місці', 'present')], [button('🕒 Уточнити запізнення', 'late')]]
     else:
-        rows = [[button('Я вже на місці', 'present')],
-                [button('Запізнююсь', 'late')], [button('Цього разу не буду', 'absent')]]
+        rows = [[button('📍 Я вже на місці', 'present')],
+                [button('⏳ Запізнююсь', 'late')], [button('❌ Цього разу не буду', 'absent')]]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

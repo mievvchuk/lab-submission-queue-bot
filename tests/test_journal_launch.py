@@ -12,7 +12,7 @@ from tests.test_navigation_bans import app, send
 
 def test_journal_reply_buttons_are_plain_text(conn):
     for menu in (get_reply_menu(conn, 999), get_reply_menu(conn, 100), get_admin_reply_menu()):
-        buttons = [button for row in menu.keyboard for button in row if button.text == 'Електронний журнал']
+        buttons = [button for row in menu.keyboard for button in row if button.text == '📖 Електронний журнал']
         assert len(buttons) == 1
         assert buttons[0].web_app is None
 
@@ -34,13 +34,13 @@ async def choose(app, label, uid=1):
 @pytest.mark.asyncio
 async def test_journal_edit_works_without_mini_app_url_and_uses_shared_records(app, conn, monkeypatch):
     monkeypatch.setattr(config, 'MINI_APP_URL', '')
-    await send(app, 'Електронний журнал', uid=1)
+    await send(app, '📖 Електронний журнал', uid=1)
     assert 'Мої оцінки' in app[1].call_args.args[0].text
     assert 'Журнал групи' not in str(app[1].call_args.args[0].reply_markup)
 
-    await choose(app, 'Навчальний період')
+    await choose(app, '📅 Навчальний період')
     await choose(app, journal.current_period().replace(':', ' · семестр '))
-    await choose(app, 'Змінити оцінки')
+    await choose(app, '✏️ Змінити оцінки')
     await choose(app, 'Предмет')
     await choose(app, 'Оцінка · —')
     await send(app, '4,5', uid=1)
@@ -53,7 +53,7 @@ async def test_journal_edit_works_without_mini_app_url_and_uses_shared_records(a
     assert 'Оцінка · 4.5' in str(app[1].call_args.args[0].reply_markup)
 
     monkeypatch.setattr(config, 'MINI_APP_URL', 'https://bot.example/app/')
-    await send(app, 'Електронний журнал', uid=1)
+    await send(app, '📖 Електронний журнал', uid=1)
     buttons = [b for row in app[1].call_args.args[0].reply_markup.inline_keyboard for b in row]
     assert next(b for b in buttons if b.web_app).web_app.url == 'https://bot.example/app/?page=journal'
 
@@ -184,8 +184,8 @@ async def test_personal_button_immediately_sends_all_subjects_but_only_own_grade
     menu = app[1].call_args.args[0]
     buttons = [b.text for row in menu.reply_markup.inline_keyboard for b in row]
     assert "Предмет" not in buttons and "Філософія" not in buttons
-    assert "Змінити оцінки" in buttons
-    assert ("Журнал групи" in buttons) is (uid == 100)
+    assert "✏️ Змінити оцінки" in buttons
+    assert ("👥 Журнал групи" in buttons) is (uid == 100)
 
 
 @pytest.mark.asyncio
@@ -235,14 +235,14 @@ async def test_coursework_shows_one_grade_menu_after_its_photo(app, conn):
     title = "Курсова робота з ТЕХ"
     app[0]["subjects"].append({"id": 7, "name": title, "teachers": []})
     await send(app, "Електронний журнал", uid=1)
-    await choose(app, "Змінити оцінки")
+    await choose(app, "✏️ Змінити оцінки")
     await choose(app, title)
     photo, menu = [call.args[0] for call in app[1].call_args_list[-2:]]
     assert photo.photo.data.startswith(b"\x89PNG")
     buttons = [button.text for row in menu.reply_markup.inline_keyboard for button in row]
-    assert "Додати оцінку" in buttons
+    assert "➕ Додати оцінку" in buttons
     assert not any("атестація" in label.lower() for label in buttons)
-    await choose(app, "Додати оцінку")
+    await choose(app, "➕ Додати оцінку")
     await choose(app, "5")
     record, = journal.view(conn, 1, app[0]["subjects"])["records"]
     assert (record["subject_key"], record["grade"], record["number"], record["part"]) == (
@@ -260,7 +260,7 @@ async def test_journal_retries_photo_and_keeps_grade_menu_available(app, conn, m
 
     monkeypatch.setattr(handler, "_SEND_RETRY_DELAY", 0)
     await send(app, "Електронний журнал", uid=1)
-    await choose(app, "Змінити оцінки")
+    await choose(app, "✏️ Змінити оцінки")
     attempts = []
     delivered = []
 
@@ -298,7 +298,7 @@ async def test_journal_keeps_original_subject_buttons_when_menu_delivery_fails(a
 
     monkeypatch.setattr(handler, "_SEND_RETRY_DELAY", 0)
     await send(app, "Електронний журнал", uid=1)
-    await choose(app, "Змінити оцінки")
+    await choose(app, "✏️ Змінити оцінки")
     before = (await data(app, uid=1))["journal"]
     failures = []
 
@@ -320,16 +320,16 @@ async def test_journal_grade_deletion_requires_telegram_confirmation(app, conn):
     journal.submit(conn, 1, subjects, {
         'subject_key': subject_name('Предмет'), 'kind': 'lab', 'number': 1, 'grade': 4,
     })
-    await send(app, 'Електронний журнал', uid=1)
-    await choose(app, 'Змінити оцінки')
+    await send(app, '📖 Електронний журнал', uid=1)
+    await choose(app, '✏️ Змінити оцінки')
     await choose(app, 'Предмет')
     await choose(app, 'Оцінка · 4')
-    await choose(app, 'Видалити оцінку')
+    await choose(app, '🗑 Видалити оцінку')
     assert journal.view(conn, 1, subjects)['records'][0]['grade'] == 4
-    await choose(app, 'Скасувати')
+    await choose(app, '❌ Скасувати')
     assert journal.view(conn, 1, subjects)['records'][0]['grade'] == 4
-    await choose(app, 'Видалити оцінку')
-    await choose(app, 'Так, видалити')
+    await choose(app, '🗑 Видалити оцінку')
+    await choose(app, '🗑 Так, видалити')
     assert not journal.view(conn, 1, subjects)['records']
     assert 'Оцінку видалено' in app[1].call_args.args[0].text
     await choose(app, 'Оцінка · —')

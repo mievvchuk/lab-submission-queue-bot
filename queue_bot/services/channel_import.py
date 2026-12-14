@@ -224,7 +224,7 @@ async def watch_channel(bot, conn):
 def approval_keyboard(post_id, *, confirmed=False):
     rows = [] if confirmed else [[
         InlineKeyboardButton(text='✅ Опублікувати', callback_data=f'ch_yes:{post_id}'),
-        InlineKeyboardButton(text='Відхилити', callback_data=f'ch_no:{post_id}'),
+        InlineKeyboardButton(text='❌ Відхилити', callback_data=f'ch_no:{post_id}'),
     ]]
     rows.append([InlineKeyboardButton(text='✏️ Редагувати', callback_data=f'ch_edit:{post_id}')])
     return InlineKeyboardMarkup(inline_keyboard=rows)

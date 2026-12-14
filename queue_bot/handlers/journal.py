@@ -102,17 +102,17 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
         group = screen == "group_overview"
         lines.append("\n<b>Журнал групи</b> · дві окремі таблиці за атестаціями." if group else "\n<b>Мої оцінки</b>")
         if group:
-            rows.append([button("Мої оцінки", "overview")])
+            rows.append([button("📊 Мої оцінки", "overview")])
         else:
             if target_app := journal_web_app():
-                rows.append([InlineKeyboardButton(text="Відкрити в Мініапці", web_app=target_app)])
-            rows.append([button("Змінити оцінки", "subjects")])
+                rows.append([InlineKeyboardButton(text="📱 Відкрити в Мініапці", web_app=target_app)])
+            rows.append([button("✏️ Змінити оцінки", "subjects")])
             if context["admin"]:
-                rows.append([button("Журнал групи", "group_overview")])
+                rows.append([button("👥 Журнал групи", "group_overview")])
         if len(data["periods"]) > 1 or not group:
-            rows.append([button("Навчальний період", "periods")])
+            rows.append([button("📅 Навчальний період", "periods")])
         if note:
-            rows.append([button("Повторити зображення", screen)])
+            rows.append([button("🔄 Повторити зображення", screen)])
 
     elif screen == "subjects":
         lines.append("\n<b>Мої оцінки</b>\nОберіть предмет.")
@@ -136,7 +136,7 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
                 record = records.get(("lab", 1, 1))
                 lines.append(f"Оцінка: <b>{_grade_text(record)}</b>")
                 lines.append("Оцінка входить до середнього балу другої атестації та семестру з основного предмета.")
-                rows.append([button("Змінити оцінку" if record else "Додати оцінку", "cell", "lab", 1, 1, 0)])
+                rows.append([button("✏️ Змінити оцінку" if record else "➕ Додати оцінку", "cell", "lab", 1, 1, 0)])
             else:
                 available = {work["attestation"] for work in subject["labs"]}
                 selected = args[0] if args else context.get("attestation")
@@ -164,7 +164,7 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
                     rows.append(dates)
                 configured = {("lab", work["number"], p) for work in subject["labs"] for p in range(1, work["parts"] + 1)}
                 if records.keys() - configured:
-                    rows.append([button("Попередні записи", "works", 0)])
+                    rows.append([button("🗂 Попередні записи", "works", 0)])
             rows.append([button("🖼 Зображення оцінок", "image")])
             rows.append([button("‹ До предметів", "subjects")])
 
@@ -221,15 +221,15 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
                 context["return_to"] = ["subject", attestation, context.get("works_page", 0)]
             rows.extend([[button(str(n), "grade", n) for n in range(first, first + 3)] for first in (0, 3)])
             if record:
-                rows.append([button("Видалити оцінку", "confirm_delete_grade", _grade_text(record), *args)])
-            rows.append([button("Скасувати", *context["return_to"])])
+                rows.append([button("🗑 Видалити оцінку", "confirm_delete_grade", _grade_text(record), *args)])
+            rows.append([button("❌ Скасувати", *context["return_to"])])
             flow = JournalFlow.grade
 
         elif screen == "confirm_delete_grade":
             grade, *cell = args
             lines.append(f"Видалити оцінку <b>{grade}</b>?")
-            rows.append([button("Так, видалити", "delete_grade")])
-            rows.append([button("Скасувати", "cell", *cell)])
+            rows.append([button("🗑 Так, видалити", "delete_grade")])
+            rows.append([button("❌ Скасувати", "cell", *cell)])
 
         elif screen == "due":
             if not data["can_set_dates"]:
@@ -237,7 +237,7 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
             number, = args
             lines.append(f"\n<b>Дата атестації {number}</b>\nНадішліть дату у форматі ДД.ММ.РРРР або «-», щоб прибрати її.")
             context["due_number"] = number
-            rows.append([button("Скасувати", "subject")])
+            rows.append([button("❌ Скасувати", "subject")])
             flow = JournalFlow.due_date
 
     if note:

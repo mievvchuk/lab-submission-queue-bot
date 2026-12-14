@@ -150,7 +150,7 @@ async def test_admin_panel_contains_all_actions_and_returns_to_student_mode(conn
     assert '🗳 Опитування' in buttons()
     await send(app, '🏠 Головне меню', uid=uid)
     assert await data(app, uid) == {'ui_mode': 'student'}
-    assert 'Черги' in buttons() and '⚡ Адмін-панель' in buttons()
+    assert '👥 Черги' in buttons() and '⚡ Адмін-панель' in buttons()
     assert '🗳 Опитування' not in buttons()
 
 

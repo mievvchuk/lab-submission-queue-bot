@@ -69,7 +69,7 @@ async def admin_ask_queue_deletion(message: Message, state: FSMContext, conn, su
     await message.answer(
         f"Видалити чергу <b>{label}</b>?\n\n"
         "Чергу, усі її записи та історію буде видалено безповоротно.",
-        reply_markup=make_reply_keyboard([["Підтвердити видалення черги"], ["🔙 Назад до черги"]]),
+        reply_markup=make_reply_keyboard([["🗑 Підтвердити видалення черги"], ["🔙 Назад до черги"]]),
     )
 
 

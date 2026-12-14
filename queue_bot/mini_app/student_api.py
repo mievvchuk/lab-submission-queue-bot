@@ -126,8 +126,8 @@ async def proposals(request):
         raise BotError('У вас уже є 10 пропозицій без відповіді. Дочекайтеся рішення власника.')
     item=subjects.create_subject_request(ctx['conn'],uid,request[api.REQ_USER]['full_name'],'add_teacher' if kind=='teacher' else 'add_subject',sid,name,teacher_name)
     keyboard=InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text='Погодити',callback_data=f"subreq_ok:{item['id']}"),
-        InlineKeyboardButton(text='Відхилити',callback_data=f"subreq_no:{item['id']}")]])
+        InlineKeyboardButton(text='✅ Погодити',callback_data=f"subreq_ok:{item['id']}"),
+        InlineKeyboardButton(text='❌ Відхилити',callback_data=f"subreq_no:{item['id']}")]])
     for owner in admins.get_owner_ids(ctx['conn']):
         with suppress(Exception):
             await ctx['bot'].send_message(owner,f"📚 Нова пропозиція\n{html.escape(name)} — {html.escape(teacher_name)}\nВід: {html.escape(request[api.REQ_USER]['full_name'])}",reply_markup=keyboard)

@@ -38,7 +38,7 @@ def picker_content(session, data, prefix, *, conn=None):
     lines.append('Натискайте номери, потім підтвердьте. Або введіть, наприклад: 1, 2.')
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
     rows.extend([
-        [('Обрати всі', f'{prefix}:{nonce}:all'), ('Скинути', f'{prefix}:{nonce}:clear')],
+        [('☑️ Обрати всі', f'{prefix}:{nonce}:all'), ('🔄 Скинути', f'{prefix}:{nonce}:clear')],
         [('✅ Підтвердити' if completing else '✅ Далі', f'{prefix}:{nonce}:ok')],
         [('🔙 До черги', f'{prefix}:{nonce}:back')],
     ])

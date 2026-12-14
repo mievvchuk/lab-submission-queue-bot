@@ -146,8 +146,8 @@ async def open_admin_student_manager(message: Message, conn, subjects, entry_id:
         from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
         await message.answer('Готовність на цій парі:', reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=label, callback_data=f'attadmin:{entry_id}:{attendance.active_run(conn, entry["session_id"])["id"]}:{action}')]
-            for label, action in [('Підтвердити присутність', 'present'), ('Пропустити на цій парі', 'skipped'),
-                                  ('Завершити підхід з рештою робіт', 'finish')]]))
+            for label, action in [('✅ Підтвердити присутність', 'present'), ('⏭ Пропустити на цій парі', 'skipped'),
+                                  ('🏁 Завершити підхід з рештою робіт', 'finish')]]))
 
 
 
