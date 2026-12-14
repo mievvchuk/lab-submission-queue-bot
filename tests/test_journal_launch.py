@@ -173,7 +173,8 @@ async def test_personal_button_immediately_sends_all_subjects_but_only_own_grade
     from unittest.mock import patch
     with patch.object(journal_overview_image, "render_personal", wraps=journal_overview_image.render_personal) as render:
         await send(app, "Електронний журнал", uid=uid)
-    name, period, sections = render.call_args.args
+    name, period, sections, summaries = render.call_args.args
+    assert summaries["Філософія"]["1"]["attestation_grade"] == int(expected + 0.5)
     entered = {title: [v for _, _, values in entries for v in values if v is not None]
                for title, entries in sections if entries}
     assert entered == {"Предмет": [expected], "Філософія": [expected]}
