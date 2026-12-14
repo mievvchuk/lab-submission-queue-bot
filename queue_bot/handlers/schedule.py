@@ -55,14 +55,14 @@ _private_only = F.chat.type == "private"
 
 
 def _schedule_keyboard(active, *, days=(), private=True):
-    tabs = [('today', 'Сьогодні'), ('tomorrow', 'Завтра'), ('week', 'Тиждень')]
-    rows = [[((f"✓ {label}" if active == key else label), f"sched_view:{key}") for key, label in tabs]]
+    tabs = [('today', '📅', 'Сьогодні'), ('tomorrow', '➡️', 'Завтра'), ('week', '🗓', 'Тиждень')]
+    rows = [[(f"{'✅' if active == key else icon} {label}", f"sched_view:{key}") for key, icon, label in tabs]]
     if days:
         buttons = [(f"{label} {day:%d.%m}", f"sched_view:day:{day.isoformat()}")
                    for day, label in zip(days, ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"))]
         rows.extend([buttons[:4], buttons[4:]])
     if private:
-        rows.append([("Заміни", "sched_view:replacements"), ("Залишок пар", "sched_view:remaining")])
+        rows.append([("🔄 Заміни", "sched_view:replacements"), ("⏳ Залишок пар", "sched_view:remaining")])
     return make_keyboard(rows)
 
 

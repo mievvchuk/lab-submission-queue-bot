@@ -220,7 +220,7 @@ async def help_screen(callback: CallbackQuery):
     await show(
         callback,
         "❓ <b>Довідка</b>\n\nУ головному меню натисніть «Ще», а потім «❓ Допомога».",
-        make_keyboard([[("Назад", "menu")]]),
+        make_keyboard([[("🔙 Назад", "menu")]]),
     )
 
 

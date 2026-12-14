@@ -102,15 +102,18 @@ def test_main_queue_only_shows_actions_for_the_current_state(conn, lesson):
     answer(conn, sid, 1, 'present')
     buttons = [b for row in screen_keyboard(conn, sid, 1).inline_keyboard for b in row]
     assert len(buttons) == 4
-    assert [b.text for b in buttons[:2]] == ['Готовий здавати', 'Не готовий, пропустити мене']
+    assert [b.text for b in buttons[:2]] == ['✅ Готовий здавати', '⏭ Не готовий, пропустити мене']
     answer(conn, sid, 1, 'ready')
     buttons = [b for row in screen_keyboard(conn, sid, 1).inline_keyboard for b in row]
-    assert [b.text for b in buttons[:2]] == ['Позначити здані роботи', 'Завершити підхід']
+    assert [b.text for b in buttons[:2]] == ['✅ Позначити здані роботи', '🏁 Завершити підхід']
     assert all(b.callback_data.startswith(('qa:', 'queue:')) for b in buttons)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('section,expected', [('Черги', 'Мої'), ('Ще', '❓ Допомога')])
+@pytest.mark.parametrize('section,expected', [
+    ('Черги', '👤 Мої'), ('Ще', '❓ Допомога'),
+    ('👥 Черги', '👤 Мої'), ('➕ Ще', '❓ Допомога'),
+])
 async def test_main_sections_exit_unfinished_input_and_return_to_main_menu(conn, app, section, expected):
     await app[0].storage.set_data(key(), {'session_id':app[2], 'ui_mode':'admin'})
     await app[0].storage.set_state(key(), LateTime.minutes)
@@ -118,7 +121,7 @@ async def test_main_sections_exit_unfinished_input_and_return_to_main_menu(conn,
     data = await context(app)
     assert data['ui_mode'] == 'student' and 'session_id' not in data
     method = app[1].call_args[0][0]
-    if section == 'Черги':
+    if section in {'Черги', '👥 Черги'}:
         assert data['queue_search'] is True
         assert expected in [b.text for r in method.reply_markup.inline_keyboard for b in r]
     else:
@@ -127,4 +130,4 @@ async def test_main_sections_exit_unfinished_input_and_return_to_main_menu(conn,
     await send(app, '🏠 Головне меню')
     assert await app[0].storage.get_state(key()) is None
     method = app[1].call_args[0][0]
-    assert [b.text for r in method.reply_markup.keyboard for b in r] == ['Черги', '📅 Розклад', 'Електронний журнал', 'Ще']
+    assert [b.text for r in method.reply_markup.keyboard for b in r] == ['👥 Черги', '📅 Розклад', '📖 Електронний журнал', '➕ Ще']

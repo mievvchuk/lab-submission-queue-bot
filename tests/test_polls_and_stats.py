@@ -136,7 +136,7 @@ async def test_expired_poll_auto_closes(conn, make_user):
 def test_new_grouped_keyboards(conn):
     student_kb = get_reply_menu(conn, 999)
     student_texts = [btn.text for row in student_kb.keyboard for btn in row]
-    assert student_texts == ['Черги', '📅 Розклад', 'Електронний журнал', 'Ще']
+    assert student_texts == ['👥 Черги', '📅 Розклад', '📖 Електронний журнал', '➕ Ще']
     from queue_bot.handlers.common import get_student_more_menu
     more_texts = [b.text for r in get_student_more_menu().keyboard for b in r]
     assert more_texts == ['👥 Моя підгрупа', '❓ Допомога', '🐞 Повідомити про баг', '🏠 Головне меню']
@@ -149,7 +149,7 @@ def test_new_grouped_keyboards(conn):
     admin_rows = [[btn.text for btn in row] for row in admin_kb.keyboard]
     assert admin_rows == [
         ['📋 Черги', '📅 Розклад і заміни'],
-        ['Електронний журнал', '👥 Список групи'],
+        ['📖 Електронний журнал', '👥 Список групи'],
         ['🗳 Опитування', '⚙️ Налаштування'],
         ['🏠 Головне меню'],
     ]

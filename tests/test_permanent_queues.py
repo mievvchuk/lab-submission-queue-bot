@@ -86,7 +86,7 @@ async def test_support_opened_from_student_more_returns_to_that_menu(app, featur
     assert buttons == ['👥 Моя підгрупа', '❓ Допомога', '🐞 Повідомити про баг', '🏠 Головне меню']
     await send(app, '🏠 Головне меню', uid=1)
     buttons = [b.text for row in app[1].call_args[0][0].reply_markup.keyboard for b in row]
-    assert buttons == ['Черги', '📅 Розклад', 'Електронний журнал', 'Ще']
+    assert buttons == ['👥 Черги', '📅 Розклад', '📖 Електронний журнал', '➕ Ще']
 
 
 @pytest.mark.asyncio
