@@ -362,7 +362,7 @@ async def journal_action(callback, state, conn, subjects):
     context = (await state.get_data()).get("journal")
     parts = callback.data.split(":")
     if not context or len(parts) != 3 or parts[1] != context["token"] or not parts[2].isdigit():
-        raise BotError("Ця кнопка застаріла. Відкрийте «Електронний журнал» знову.")
+        raise BotError("Ця кнопка застаріла. Відкрийте «📓 Журнал» знову.")
     index = int(parts[2])
     if not 0 <= index < len(context["actions"]):
         raise BotError("Ця кнопка застаріла.")

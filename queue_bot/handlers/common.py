@@ -22,9 +22,9 @@ from queue_bot.services import lab_catalog
 from queue_bot.services.errors import BotError
 from queue_bot.services.lab_estimates import format_lab_details
 from queue_bot.services.subjects import find_subject, find_teacher
+from queue_bot.handlers import ui
 
 log = logging.getLogger(__name__)
-
 
 
 def make_keyboard(rows: list[list[tuple[str, str]]]) -> InlineKeyboardMarkup:
@@ -42,8 +42,9 @@ def make_reply_keyboard(rows: list[list[str | KeyboardButton]]) -> ReplyKeyboard
     )
 
 
-JOURNAL_TEXT = '📖 Електронний журнал'
-ADMIN_PANEL_TEXT = '⚡ Адмін-панель'
+JOURNAL_TEXT = ui.JOURNAL
+ADMIN_PANEL_TEXT = ui.ADMIN
+ADMIN_USERS_LIST = '👥 Усі користувачі'
 
 
 def journal_web_app() -> WebAppInfo | None:
@@ -53,81 +54,20 @@ def journal_web_app() -> WebAppInfo | None:
 
 
 def get_reply_menu(conn, telegram_id: int) -> ReplyKeyboardMarkup:
-    """Main navigation for the Telegram bot."""
-    rows = [['👥 Черги', '📅 Розклад'], [JOURNAL_TEXT, '➕ Ще']]
+    """Постійне головне меню. Усі інші дії — інлайн-кнопками під повідомленнями."""
+    rows = [[ui.QUEUES, ui.SCHEDULE], [ui.JOURNAL, ui.PROFILE]]
     if admins.is_admin(conn, telegram_id):
-        rows.append([ADMIN_PANEL_TEXT])
+        rows.append([ui.ADMIN])
     return make_reply_keyboard(rows)
-
-
-def get_student_more_menu() -> ReplyKeyboardMarkup:
-    return make_reply_keyboard([
-        ['👥 Моя підгрупа'],
-        ['❓ Допомога', '🐞 Повідомити про баг'],
-        ['🏠 Головне меню'],
-    ])
-
-
-def get_queue_view_reply_menu(is_admin: bool = False, can_edit_labs: bool = False, back_text: str = '🔙 До черг') -> ReplyKeyboardMarkup:
-    """Основні кнопки екрану перегляду черги (для старости/адміна додається швидкий перехід до керування чергою)."""
-    rows = [
-        [back_text, '🏠 Головне меню'],
-    ]
-    if is_admin:
-        rows.append(["⚡ Режим адміна"])
-    return make_reply_keyboard(rows)
-
-
-def get_queue_actions_reply_menu(
-    is_in_queue: bool,
-    is_open: bool = True,
-    can_pick_number: bool = True,
-    swap_wish: str | None = None,
-    ready_to_swap: bool = False,
-    labs_available: bool = True,
-    consultation: bool = False,
-) -> ReplyKeyboardMarkup:
-    """Меню «Дії» залежно від статусу запису студента."""
-    if is_in_queue:
-        rows = [
-            ['✅ Завершити консультацію'] if consultation and not labs_available else ["✅ Здав", "🏁 Завершити підхід"],
-            ['🙋 Присутність на парі'],
-            ["🔁 Обмін і пріоритет"],
-            ["🚪 Покинути чергу", "🔙 Назад до черги"],
-        ]
-        if labs_available:
-            rows.insert(1, ['🧪 Роботи та час'])
-        return make_reply_keyboard(rows)
-    if is_open:
-        if can_pick_number:
-            return make_reply_keyboard([
-                ["📝 Стати в кінець", "🔢 Обрати місце"],
-                ["🔙 Назад до черги"],
-            ])
-        return make_reply_keyboard([
-            ["📝 Стати в кінець"],
-            ["🔙 Назад до черги"],
-        ])
-    return make_reply_keyboard([["🔙 Назад до черги"]])
-
-
-def get_queue_swap_reply_menu(wish=None):
-    return make_reply_keyboard([
-        ['🔁 Обмінятися місцями'],
-        ['⏸ Зняти «Хочу вище»' if wish == 'higher' else '⬆️ Хочу вище',
-         '⏸ Зняти «Хочу нижче»' if wish == 'lower' else '⬇️ Хочу нижче'],
-        ['🔙 Назад до черги']])
 
 
 def get_admin_reply_menu(is_owner: bool = True) -> ReplyKeyboardMarkup:
     rows = [
-        ['📋 Черги', '📅 Розклад і заміни'],
-        [JOURNAL_TEXT, '👥 Список групи'],
+        [ui.ADMIN_QUEUES, ui.ADMIN_SCHEDULE],
+        [ui.ADMIN_USERS, ui.ADMIN_POLLS],
+        [ui.JOURNAL, ui.ADMIN_SETTINGS] if is_owner else [ui.JOURNAL],
+        [ui.HOME],
     ]
-    if is_owner:
-        rows.extend([['🗳 Опитування', '⚙️ Налаштування'], ['🏠 Головне меню']])
-    else:
-        rows.append(['🗳 Опитування', '🏠 Головне меню'])
     return make_reply_keyboard(rows)
 
 
@@ -136,26 +76,25 @@ def get_admin_polls_menu() -> ReplyKeyboardMarkup:
     return make_reply_keyboard([
         ["➕ Створити опитування", "📡 Активні опитування"],
         ["📦 Історія опитувань", "🔗 Груповий чат ПІ-231"],
-        ["🔙 В адмін-панель"],
+        [ui.BACK],
     ])
 
 
 def get_admin_schedule_menu() -> ReplyKeyboardMarkup:
     """Вкладене меню адміна: Розклад і заміни."""
     return make_reply_keyboard([
-        ["🔄 Активні заміни", "📸 Заміни з фото"],
-        ["🏢 Робоча субота"],
-        ["✏️ Редагувати розклад"],
-        ["🔙 В адмін-панель"],
+        ["🔀 Активні заміни", "📸 Заміни з фото"],
+        ["🏢 Робоча субота", "✏️ Редагувати розклад"],
+        [ui.BACK],
     ])
 
 
 def get_admin_users_menu() -> ReplyKeyboardMarkup:
-    """Вкладене меню адміна: Список групи (база студентів)."""
+    """Вкладене меню адміна: користувачі групи."""
     return make_reply_keyboard([
-        ["📋 Список користувачів", "➕ Додати користувача"],
+        [ADMIN_USERS_LIST, "➕ Додати користувача"],
         ["🔍 Знайти користувача", "⛔ Заблоковані"],
-        ["🔙 В адмін-панель"],
+        [ui.BACK],
     ])
 
 
@@ -163,17 +102,9 @@ def get_user_card_menu(is_blocked: bool) -> ReplyKeyboardMarkup:
     """Клавіатура картки користувача."""
     block_btn = "🟢 Розблокувати" if is_blocked else "⛔ Заблокувати"
     return make_reply_keyboard([
-        ['⏳ Бан на N днів'],
-        ["✏️ Змінити ПІБ", block_btn],
-        ["🗑 Видалити", "🔙 До користувачів"],
-    ])
-
-
-def get_admin_queues_menu() -> ReplyKeyboardMarkup:
-    """Вкладене меню адміна: Черги та студенти в чергах (об'єднане меню без плутанини)."""
-    return make_reply_keyboard([
-        ["➕ Створити чергу", "📚 Предмети та викладачі"],
-        ["🔙 В адмін-панель"],
+        ["✏️ Змінити ПІБ", '⏳ Бан на N днів', block_btn],
+        ["🗑 Видалити"],
+        [ui.BACK],
     ])
 
 
@@ -187,7 +118,7 @@ def get_admin_subjects_menu(is_owner: bool = False) -> ReplyKeyboardMarkup:
     if is_owner:
         rows.append(["✏️ Перейменувати предмет", "🗑 Відкріпити викладача"])
         rows.append(["🗑 Видалити предмет"])
-    rows.append(["🔙 Назад до черг"])
+    rows.append([ui.BACK])
     return make_reply_keyboard(rows)
 
 
@@ -197,15 +128,7 @@ def get_admin_settings_menu(is_maintenance: bool = False) -> ReplyKeyboardMarkup
     return make_reply_keyboard([
         ["📢 Оголошення для всіх", maint_btn],
         ["🐞 Баг-репорти", "👥 Адміністратори"],
-        ["⛔ Заблоковані", "🔙 В адмін-панель"],
-    ])
-
-
-def get_lost_context_menu() -> ReplyKeyboardMarkup:
-    """Меню при втраті контексту черги."""
-    return make_reply_keyboard([
-        ["📋 Усі черги", "👥 Мої черги"],
-        ["🏠 Головне меню"],
+        ["⛔ Заблоковані", ui.BACK],
     ])
 
 
@@ -225,7 +148,7 @@ def get_paginated_reply_keyboard(
     item_rows: list[list[str]],
     page: int,
     total_pages: int,
-    back_text: str = "🔙 Назад",
+    back_text: str = ui.BACK,
     extra_row: list[str] | None = None,
 ) -> ReplyKeyboardMarkup:
     """Створює нижню клавіатуру з пагінацією (⬅️, 1/3, ➡️)."""
@@ -233,83 +156,15 @@ def get_paginated_reply_keyboard(
     if total_pages > 1:
         nav = []
         if page > 1:
-            nav.append("⬅️")
+            nav.append(ui.PREV_PAGE)
         nav.append(f"{page}/{total_pages}")
         if page < total_pages:
-            nav.append("➡️")
+            nav.append(ui.NEXT_PAGE)
         rows.append(nav)
     if extra_row:
         rows.append(extra_row)
     rows.append([back_text])
     return make_reply_keyboard(rows)
-
-
-def get_queues_reply_menu(
-    sessions: list,
-    subjects: list[dict],
-    page: int = 1,
-    back_text: str = "🏠 Головне меню",
-    group_coursework: bool = True,
-) -> ReplyKeyboardMarkup:
-    """Нижня клавіатура зі списком черг з пагінацією по 8 штук.
-    Якщо group_coursework=True, черги курсових робіт групуються в окрему кнопку."""
-    item_rows = []
-    if group_coursework:
-        regular_sessions = []
-        coursework_map = {}
-        for s in sessions:
-            sub_name, _ = session_names(subjects, s)
-            if "курсов" in sub_name.lower():
-                coursework_map.setdefault(sub_name, []).append(s)
-            else:
-                regular_sessions.append(s)
-
-        for s in regular_sessions:
-            item_rows.append([f"📋 {queue_label(subjects, s)}"])
-
-        for cw_name in sorted(coursework_map.keys()):
-            item_rows.append([f"📑 {cw_name}"])
-    else:
-        for s in sessions:
-            item_rows.append([f"📋 {queue_label(subjects, s)}"])
-
-    page_items, current_page, total_pages = paginate(item_rows, page, per_page=8)
-    return get_paginated_reply_keyboard(
-        page_items,
-        page=current_page,
-        total_pages=total_pages,
-        back_text=back_text,
-        extra_row=["🔄 Оновити"],
-    )
-
-
-def coursework_sessions(sessions, subjects, subject_name):
-    cw_sessions = []
-    for s in sessions:
-        sub_name, _ = session_names(subjects, s)
-        if sub_name.lower() == subject_name.lower() or "курсов" in sub_name.lower():
-            cw_sessions.append(s)
-    return cw_sessions
-
-
-def get_coursework_queues_menu(
-    sessions: list,
-    subjects: list[dict],
-    subject_name: str,
-    page: int = 1,
-    back_text: str = "🔙 До списку черг",
-) -> ReplyKeyboardMarkup:
-    """Нижня клавіатура зі списком викладачів конкретної курсової роботи."""
-    cw_sessions = coursework_sessions(sessions, subjects, subject_name)
-    item_rows = [[f"📋 {queue_label(subjects, s)}"] for s in cw_sessions]
-    page_items, current_page, total_pages = paginate(item_rows, page, per_page=8)
-    return get_paginated_reply_keyboard(
-        page_items,
-        page=current_page,
-        total_pages=total_pages,
-        back_text=back_text,
-        extra_row=["🔄 Оновити"],
-    )
 
 
 def teacher_subject_rows(subjects, back):
@@ -329,226 +184,6 @@ def available_teacher_rows(subjects, subject, back):
     assigned = {teacher["id"] for teacher in subject.get("teachers", [])}
     names = [t["name"] for t in list_all_teachers(subjects) if t["id"] not in assigned]
     return [names[i:i + 2] for i in range(0, len(names), 2)] + [[back]]
-
-
-def categorize_sessions(sessions: list, subjects: list[dict]) -> tuple[list, list, list]:
-    """Розподіляє сесії черг на 3 категорії: (пари, консультації, курсові)."""
-    lessons = []
-    consultations = []
-    coursework = []
-    for s in sessions:
-        sub_name, _ = session_names(subjects, s)
-        q_type = s["queue_type"] if "queue_type" in s.keys() else "lesson"
-        if "курсов" in sub_name.lower():
-            coursework.append(s)
-        elif q_type == "consultation":
-            consultations.append(s)
-        else:
-            lessons.append(s)
-    return lessons, consultations, coursework
-
-
-def get_queue_categories_reply_menu(
-    lessons_count: int,
-    consults_count: int,
-    coursework_count: int,
-) -> ReplyKeyboardMarkup:
-    """Нижня клавіатура категорій активних черг (Хаб категорій)."""
-    rows = []
-    if lessons_count > 0:
-        rows.append([f"📖 Черги на пари ({lessons_count})"])
-    if consults_count > 0:
-        rows.append([f"💬 Консультації ({consults_count})"])
-    if coursework_count > 0:
-        rows.append([f"📑 Курсова робота ({coursework_count})"])
-    rows.append(["🔄 Оновити", "🏠 Головне меню"])
-    return make_reply_keyboard(rows)
-
-
-def format_queue_categories_overview(
-    lessons_count: int,
-    consults_count: int,
-    coursework_count: int,
-) -> str:
-    """Текстовий огляд Хабу категорій черг."""
-    total = lessons_count + consults_count + coursework_count
-    lines = [
-        "📋 <b>Активні черги групи ПІ-231</b>\n",
-        f"Усього активних черг: <b>{total}</b>\n",
-    ]
-    if lessons_count > 0:
-        lines.append(f"• 📖 Черги на пари: <b>{lessons_count}</b>")
-    if consults_count > 0:
-        lines.append(f"• 💬 Консультації: <b>{consults_count}</b>")
-    if coursework_count > 0:
-        lines.append(f"• 📑 Курсова робота: <b>{coursework_count}</b>")
-    lines.append("\nОберіть категорію на кнопках внизу 👇")
-    return "\n".join(lines)
-
-
-def get_category_queues_reply_menu(
-    sessions: list,
-    subjects: list[dict],
-    page: int = 1,
-    back_text: str = "🔙 До категорій",
-) -> ReplyKeyboardMarkup:
-    """Нижня клавіатура черг конкретної категорії з пагінацією по 8."""
-    item_rows = [[f"📋 {queue_label(subjects, s)}"] for s in sessions]
-    page_items, current_page, total_pages = paginate(item_rows, page, per_page=8)
-    return get_paginated_reply_keyboard(
-        page_items,
-        page=current_page,
-        total_pages=total_pages,
-        back_text=back_text,
-        extra_row=["🔄 Оновити"],
-    )
-
-
-def format_category_queues_overview(
-    conn,
-    sessions: list,
-    subjects: list[dict],
-    category: str,
-    page: int = 1,
-    total_pages: int = 1,
-) -> str:
-    """Форматує текстовий список черг обраної категорії."""
-    if not sessions:
-        return "У цій категорії зараз немає активних черг."
-
-    cat_titles = {
-        "lessons": "📖 <b>Черги на звичайні пари</b>",
-        "consultations": "💬 <b>Черги на консультації</b>",
-        "coursework": "📑 <b>Черги на курсову роботу</b>",
-    }
-    title = cat_titles.get(category, "📋 <b>Черги</b>")
-    if total_pages > 1:
-        title += f" (сторінка {page}/{total_pages})"
-
-    lines = [f"{title}\n"]
-
-    plans = schedule.read_queue_pair_plans(conn)
-
-    totals = queues.queue_totals(conn, sessions)
-    if category == "coursework":
-        lines.append("Список черг за керівниками:")
-        for s in sessions:
-            _, teacher = session_names(subjects, s)
-            count, _ = totals[s["id"]]
-            status_suffix = " · архів" if s["status"] == "archived" else ""
-            lines.append(f"• 👨‍🏫 <b>{html.escape(teacher)}</b> — у черзі: <b>{count}</b>{status_suffix}")
-        lines.append("\nОберіть керівника на кнопках внизу 👇")
-    else:
-        for s in sessions:
-            sub, teacher = session_names(subjects, s)
-            count, _ = totals[s["id"]]
-            status_suffix = " · архів" if s["status"] == "archived" else ""
-            lines.append(f"• <b>{html.escape(sub)}</b>\n  👨‍🏫 {html.escape(teacher)} — у черзі: <b>{count}</b>{status_suffix}")
-            if summary := format_queue_pair_plan(s, sub, plans):
-                lines.append(f"  {summary}")
-        lines.append("\nОберіть чергу на кнопках внизу 👇")
-
-    return "\n".join(lines)
-
-
-def format_my_queues_overview(conn, sessions: list, subjects: list[dict], telegram_id: int) -> str:
-    """Форматує структурований огляд черг, у які записаний користувач."""
-    if not sessions:
-        return "Ви ще не записані в жодну чергу."
-
-    lines = ["👥 <b>Ваші черги</b>\n"]
-    plans = schedule.read_queue_pair_plans(conn)
-    totals = queues.queue_totals(conn, sessions, telegram_id)
-    for s in sessions:
-        sub, teacher = session_names(subjects, s)
-        total, my_pos = totals[s["id"]]
-        status_suffix = " · архів" if s["status"] == "archived" else ""
-        q_type = s["queue_type"] if "queue_type" in s.keys() else "lesson"
-        type_badge = " [Консультація]" if q_type == "consultation" else ""
-        lines.append(
-            f"• <b>{html.escape(sub)}</b>{type_badge}\n"
-            f"  👨‍🏫 {html.escape(teacher)} — 📍 Ваше місце: <b>{my_pos}</b> · учасників: {total}{status_suffix}"
-        )
-        if summary := format_queue_pair_plan(s, sub, plans):
-            lines.append(f"  {summary}")
-    lines.append("\nОберіть чергу на кнопках внизу 👇")
-    return "\n".join(lines)
-
-
-def normalize_text(text: str) -> str:
-    """Нормалізує текст для надійного порівняння назв черг та викладачів."""
-    t = text.lower()
-    for ch in ("📋", "🔒", "⚡", "📦", "👤", "✅", "❌", "👉"):
-        t = t.replace(ch, "")
-    t = t.replace("є", "е").replace("ё", "е").replace("і", "i").replace("ї", "i").replace("и", "i")
-    t = t.replace("—", "-").replace("–", "-").replace("−", "-")
-    t = re.sub(r"[^\w\s\-]", " ", t)
-    t = re.sub(r"\s+", " ", t).strip()
-    return t
-
-
-def find_session_by_label(conn, subjects: list[dict], text: str):
-    """Знаходить сесію черги за текстом кнопки або назвою з гнучкою нормалізацією."""
-    norm_input = normalize_text(text)
-    if not norm_input:
-        return None
-    sessions = queues.list_sessions(conn, ("open", "closed", "archived"))
-
-    # 1. Точний збіг нормалізованого підпису
-    for s in sessions:
-        s_type = s["queue_type"] if "queue_type" in s.keys() else "lesson"
-        is_consult = ("консультац" in norm_input) or ("курсов" in norm_input)
-        if (s_type == "consultation") != is_consult and "курсов" not in norm_input:
-            continue
-
-        lbl = queue_label(subjects, s)
-        norm_lbl = normalize_text(lbl)
-        if norm_input == norm_lbl or norm_input.startswith(norm_lbl) or norm_lbl.startswith(norm_input):
-            return s
-
-    # 2. Пошук за прізвищем викладача та предметом
-    for s in sessions:
-        s_type = s["queue_type"] if "queue_type" in s.keys() else "lesson"
-        is_consult = ("консультац" in norm_input) or ("курсов" in norm_input)
-        if is_consult and s_type != "consultation" and "курсов" not in norm_input:
-            continue
-        if not is_consult and s_type == "consultation" and "курсов" not in norm_input:
-            continue
-
-        sub_name, teacher_name = session_names(subjects, s)
-        t_norm = normalize_text(teacher_name)
-        s_norm = normalize_text(sub_name)
-
-        t_surname = t_norm.split()[0] if t_norm else ""
-        if t_surname and t_surname in norm_input:
-            sub_words = [w for w in s_norm.split() if len(w) > 3]
-            if not sub_words or any(w in norm_input for w in sub_words):
-                return s
-
-    # 3. Резервний пошук за назвою предмета (тільки якщо в запиті не вказано іншого викладача)
-    for s in sessions:
-        s_type = s["queue_type"] if "queue_type" in s.keys() else "lesson"
-        is_consult = ("консультац" in norm_input) or ("курсов" in norm_input)
-        if is_consult and s_type != "consultation" and "курсов" not in norm_input:
-            continue
-        if not is_consult and s_type == "consultation" and "курсов" not in norm_input:
-            continue
-
-        sub_name, teacher_name = session_names(subjects, s)
-        s_norm = normalize_text(sub_name)
-        if s_norm and (s_norm in norm_input or norm_input in s_norm):
-            subject = find_subject(subjects, s["subject_id"])
-            other_teachers = [t for t in subject["teachers"] if t["id"] != s["teacher_id"]] if subject else []
-            has_other_teacher = any(
-                normalize_text(ot["name"]).split()[0] in norm_input
-                for ot in other_teachers
-                if normalize_text(ot["name"]).split()
-            )
-            if not has_other_teacher:
-                return s
-
-    return None
-
 
 
 def session_names(subjects: list[dict], session) -> tuple[str, str]:
@@ -669,7 +304,7 @@ def format_entry(row, my_telegram_id: int | None = None, marked: bool = False, s
     elif swap_wish == "lower":
         swap_badge = " ⬇️ [хочу нижче]"
     elif bool(row["ready_to_swap"]) if "ready_to_swap" in row.keys() and row["ready_to_swap"] is not None else False:
-        swap_badge = " 🔄 [готовий до обміну]"
+        swap_badge = " 🔁 [готовий до обміну]"
     else:
         swap_badge = ""
 
@@ -698,6 +333,26 @@ def format_entry(row, my_telegram_id: int | None = None, marked: bool = False, s
     lab_part = f' · {details}' if details else ''
     coursework_badge = " 📑 [курсова]" if 'coursework_priority' in row.keys() and row['coursework_priority'] and tg_id else ""
     return f"{prefix}{pos}. {name}{coursework_badge}{lab_part}{swap_badge}{suffix}{id_part}"
+
+
+async def replace_or_send(message, text, markup, edit_message=None):
+    """Редагує наявне повідомлення, якщо воно є; інакше надсилає одне нове."""
+    if edit_message is not None:
+        try:
+            await edit_message.edit_text(text, reply_markup=markup)
+            return
+        except TelegramBadRequest as error:
+            if 'message is not modified' in str(error):
+                return
+    await message.answer(text, reply_markup=markup)
+
+
+def as_user(callback: CallbackQuery) -> Message:
+    """Повідомлення з кнопкою, але від імені того, хто натиснув.
+
+    Так обробники, написані для текстових повідомлень, працюють і з інлайн-кнопок:
+    ``message.from_user`` у них — студент, а не бот."""
+    return callback.message.model_copy(update={'from_user': callback.from_user})
 
 
 async def show(callback: CallbackQuery, text: str, markup: InlineKeyboardMarkup | None = None):

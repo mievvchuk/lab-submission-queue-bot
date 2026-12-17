@@ -1,4 +1,5 @@
 """Administrator controls for consultation attendance runs."""
+from queue_bot.handlers import ui
 from datetime import datetime, timedelta
 
 from aiogram import F, Router
@@ -13,7 +14,7 @@ from queue_bot.services.schedule import UK_TZ
 
 router = Router(name='consultations')
 router.message.filter(F.chat.type == 'private')
-BACK = '🔙 Назад до черги'
+BACK = ui.BACK
 
 
 class AdminConsultation(StatesGroup):
@@ -39,7 +40,6 @@ async def manager(message, state, conn, subjects, note=''):
     await open_admin_queue_manager(message, conn, subjects, sid, note=note, state=state)
 
 
-@router.message(StateFilter(AdminConsultation), F.text == BACK)
 async def back(message, state, conn, subjects):
     await manager(message, state, conn, subjects)
 

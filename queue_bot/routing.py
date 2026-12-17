@@ -11,8 +11,10 @@ def ordered_routers():
 def create_dispatcher(conn, subjects):
     from queue_bot.handlers.common import Guard
     from queue_bot.handlers.lab_counts import QueueDraftNavigation
+    from queue_bot.handlers.navigation import LegacyButtons
     dp = Dispatcher(conn=conn, subjects=subjects)
     dp.message.outer_middleware(Guard())
+    dp.message.outer_middleware(LegacyButtons())
     dp.callback_query.outer_middleware(Guard())
     dp.message.middleware(QueueDraftNavigation())
     dp.callback_query.middleware(QueueDraftNavigation())

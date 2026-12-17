@@ -225,5 +225,5 @@ def format_replacements_broadcast(items: list[dict], date_str: str) -> str:
             lines.append(f"   <i>(замість: {old_s})</i>")
         lines.append("")
 
-    lines.append("Актуальний розклад оновлено в меню <b>«📅 Розклад»</b> та <b>«🔄 Заміни»</b>.")
+    lines.append("Актуальний розклад оновлено в меню <b>«📅 Розклад»</b> → <b>«🔀 Заміни»</b>.")
     return "\n".join(lines)

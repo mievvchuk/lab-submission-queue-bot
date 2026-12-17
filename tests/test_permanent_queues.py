@@ -3,7 +3,7 @@ import pytest
 from queue_bot.services import attendance, queues
 from queue_bot.storage.database import connect
 from tests.test_mini_app import client, headers
-from tests.test_navigation_bans import app, send
+from tests.test_navigation_bans import app, click, data, inline, last, send
 
 
 @pytest.mark.asyncio
@@ -58,35 +58,43 @@ async def test_deleted_queue_is_absent_from_bootstrap_and_after_reopening_databa
 
 @pytest.mark.asyncio
 async def test_create_queue_remains_inside_queues_after_leaving_admin_panel(conn, app):
-    await send(app, '⚡ Адмін-панель')
-    await send(app, '🏠 Головне меню')
-    buttons = [b.text for row in app[1].call_args[0][0].reply_markup.keyboard for b in row]
+    await send(app, '🛡 Адмінка')
+    await send(app, '🏠 Меню')
+    buttons = [b.text for row in last(app).reply_markup.keyboard for b in row]
     assert '➕ Створити чергу' not in buttons
-    await send(app, 'Черги')
-    assert '➕ Створити чергу' in [b.text for row in app[1].call_args[0][0].reply_markup.inline_keyboard for b in row]
+    await send(app, '📋 Черги')
+    assert '➕ Створити чергу' in inline(app)
 
 
 @pytest.mark.asyncio
-async def test_help_and_cancelled_bug_report_return_to_admin_main(conn, app):
-    await send(app, '⚡ Адмін-панель')
-    for feature, back in (('❓ Допомога','🔙 Назад'), ('🐞 Повідомити про баг','🔙 Скасувати')):
-        await send(app, feature)
-        await send(app, back)
-        buttons = [b.text for r in app[1].call_args[0][0].reply_markup.keyboard for b in r]
-        assert {'🏠 Головне меню', '🗳 Опитування', '👥 Список групи'} <= set(buttons)
+async def test_help_and_bug_report_are_inline_and_cancel_clears_state(conn, app):
+    from aiogram.fsm.storage.base import StorageKey
+    key = StorageKey(bot_id=5, chat_id=100, user_id=100)
+    await send(app, '🛡 Адмінка')
+    await send(app, '❓ Допомога')
+    assert 'Допомога' in last(app).text and inline(app)['📋 Запис у чергу'] == 'help:join'
+    await send(app, '🐞 Повідомити про баг')
+    assert await app[0].storage.get_state(key) == 'NameForm:reporting_bug'
+    await send(app, '✖️ Скасувати')
+    assert await app[0].storage.get_state(key) is None
+    assert 'Профіль' in last(app).text
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('feature,back', [('❓ Допомога', '🔙 Назад'), ('🐞 Повідомити про баг', '🔙 Скасувати')])
-async def test_support_opened_from_student_more_returns_to_that_menu(app, feature, back):
-    await send(app, 'Ще', uid=1)
-    await send(app, feature, uid=1)
-    await send(app, back, uid=1)
-    buttons = [b.text for row in app[1].call_args[0][0].reply_markup.keyboard for b in row]
-    assert buttons == ['👥 Моя підгрупа', '❓ Допомога', '🐞 Повідомити про баг', '🏠 Головне меню']
-    await send(app, '🏠 Головне меню', uid=1)
-    buttons = [b.text for row in app[1].call_args[0][0].reply_markup.keyboard for b in row]
-    assert buttons == ['👥 Черги', '📅 Розклад', '📖 Електронний журнал', '➕ Ще']
+async def test_profile_holds_subgroup_help_and_bug_report(app):
+    await send(app, '👤 Профіль', uid=1)
+    assert 'Підгрупа: 1' in last(app).text
+    assert {'🏷 Змінити підгрупу', '❓ Допомога', '🐞 Повідомити про баг'} <= set(inline(app))
+    await click(app, 'help:index', uid=1)
+    await click(app, 'help:swap', uid=1)
+    assert 'Обмін місцями' in last(app).text and inline(app) == {'⬅️ Назад': 'help:index'}
+    await click(app, 'profile:bug', uid=1)
+    assert (await data(app, 1)) == {}
+    await click(app, 'profile:open', uid=1)
+    assert 'Профіль' in last(app).text
+    await send(app, '🏠 Меню', uid=1)
+    buttons = [b.text for row in last(app).reply_markup.keyboard for b in row]
+    assert buttons == ['📋 Черги', '📅 Розклад', '📓 Журнал', '👤 Профіль']
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,5 @@
 """Admin users handlers."""
+from queue_bot.handlers import ui
 from .common import (
     AdminUserState,
     BotError,
@@ -56,7 +57,7 @@ async def admin_start_add_user(message: Message, state: FSMContext):
     await message.answer(
         "➕ <b>Додавання користувача</b>\n\n"
         "Введіть ПІБ студента (двома словами, наприклад: <code>Петренко Іван</code>):",
-        reply_markup=make_reply_keyboard([["↩️ Скасувати"]]),
+        reply_markup=make_reply_keyboard([[ui.CANCEL]]),
     )
 
 
@@ -64,13 +65,10 @@ async def admin_start_add_user(message: Message, state: FSMContext):
 async def admin_finish_add_user(message: Message, state: FSMContext, conn):
     from .users import admin_category_users
     from .presentation import format_user_card
-    if message.text in {"↩️ Скасувати", "🔙 Назад", "🔙 В адмін-панель"}:
-        await admin_category_users(message, state)
-        return
     try:
         new_user = users.admin_create_placeholder(conn, message.from_user.id, message.text)
     except BotError as err:
-        await message.answer(f"⚠️ {err}\n\nСпробуйте ще раз або натисніть «↩️ Скасувати»:")
+        await message.answer(f"⚠️ {err}\n\nСпробуйте ще раз або натисніть «✖️ Скасувати»:")
         return
 
     await state.set_state(AdminUserState.viewing_card)
@@ -87,27 +85,23 @@ async def admin_start_search_user(message: Message, state: FSMContext):
     await message.answer(
         "🔍 <b>Пошук користувача</b>\n\n"
         "Введіть частину імені або прізвища:",
-        reply_markup=make_reply_keyboard([["↩️ Скасувати"]]),
+        reply_markup=make_reply_keyboard([[ui.CANCEL]]),
     )
 
 
 
 async def admin_finish_search_user(message: Message, state: FSMContext, conn):
     from .users import admin_category_users
-    if message.text in {"↩️ Скасувати", "🔙 Назад", "🔙 До користувачів", "🔙 В адмін-панель"}:
-        await admin_category_users(message, state)
-        return
-
     results = users.search_users(conn, message.text)
     if not results:
         await message.answer(
             f"🔍 Користувачів за запитом «{html.escape(message.text)}» не знайдено.",
-            reply_markup=make_reply_keyboard([["🔍 Шукати знову"], ["🔙 До користувачів"]]),
+            reply_markup=make_reply_keyboard([["🔍 Шукати знову"], [ui.BACK]]),
         )
         return
 
     from .presentation import send_user_rows
-    await send_user_rows(message, results, f"🔍 <b>Результати пошуку:</b> ({len(results)})", '🔙 До користувачів')
+    await send_user_rows(message, results, f"🔍 <b>Результати пошуку:</b> ({len(results)})", ui.BACK)
 
 
 
@@ -125,7 +119,7 @@ async def admin_ask_edit_name(message: Message, state: FSMContext, conn):
     await message.answer(
         f"✏️ <b>Зміна ПІБ для користувача:</b>\n{html.escape(user['full_name'])}\n\n"
         "Введіть нове ПІБ (двома словами, наприклад: <code>Коваль Андрій</code>):",
-        reply_markup=make_reply_keyboard([["↩️ Скасувати"]]),
+        reply_markup=make_reply_keyboard([[ui.CANCEL]]),
     )
 
 
@@ -134,16 +128,10 @@ async def admin_receive_new_name(message: Message, state: FSMContext, conn):
     from .presentation import format_user_card
     data = await state.get_data()
     user_id = data.get("current_user_id")
-    if message.text in {"↩️ Скасувати", "🔙 Назад"}:
-        user = users.get_user_by_id(conn, user_id)
-        await state.set_state(AdminUserState.viewing_card)
-        await message.answer(format_user_card(user), reply_markup=get_user_card_menu(bool(user.get("is_blocked"))))
-        return
-
     try:
         new_name = users.validate_full_name(message.text)
     except BotError as err:
-        await message.answer(f"⚠️ {err}\n\nСпробуйте ще раз або натисніть «↩️ Скасувати»:")
+        await message.answer(f"⚠️ {err}\n\nСпробуйте ще раз або натисніть «✖️ Скасувати»:")
         return
 
     user = users.get_user_by_id(conn, user_id)
@@ -153,7 +141,7 @@ async def admin_receive_new_name(message: Message, state: FSMContext, conn):
         f"Підтвердіть зміну ПІБ:\n\n"
         f"Було: <b>{html.escape(user['full_name'])}</b>\n"
         f"Стане: <b>{html.escape(new_name)}</b>",
-        reply_markup=make_reply_keyboard([["✅ Підтвердити зміну"], ["↩️ Скасувати"]]),
+        reply_markup=make_reply_keyboard([["✅ Підтвердити зміну"], [ui.CANCEL]]),
     )
 
 
@@ -219,7 +207,7 @@ async def admin_ask_delete_user(message: Message, state: FSMContext, conn):
         f"🗑 <b>Видалити користувача?</b>\n\n"
         f"Видалити зі списку групи <b>{html.escape(user['full_name'])}</b>?\n\n"
         f"Активних записів у чергах бути не повинно. Історія здач залишиться збереженою.",
-        reply_markup=make_reply_keyboard([["⚠️ Підтвердити видалення"], ["↩️ Скасувати"]]),
+        reply_markup=make_reply_keyboard([["⚠️ Підтвердити видалення"], [ui.CANCEL]]),
     )
 
 
@@ -264,7 +252,7 @@ async def show_blocked_list(message: Message, state: FSMContext, conn):
     for u in blocked:
         tg_id_str = f" (ID: {u['telegram_id']})" if u["telegram_id"] and u["telegram_id"] > 0 else ""
         rows.append([f"🟢 Розблокувати: {u['full_name']}{tg_id_str}"])
-    rows.append(["🔙 Назад"])
+    rows.append([ui.BACK])
     await message.answer(
         "⛔ <b>Заблоковані користувачі:</b>\nНатисніть на студента, щоб розблокувати його 👇",
         reply_markup=make_reply_keyboard(rows),
@@ -297,7 +285,7 @@ async def admin_category_users(message: Message, state: FSMContext):
     await state.clear()
     await state.set_state(AdminUserState.in_users_menu)
     await message.answer(
-        "👥 <b>Список групи (база користувачів)</b>\n\n"
+        "👥 <b>Користувачі</b>\n\n"
         "Тут зберігаються профілі всіх студентів групи ПІ-231.\n"
         "Оберіть дію нижче 👇",
         reply_markup=get_admin_users_menu(),

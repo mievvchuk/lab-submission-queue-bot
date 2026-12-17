@@ -33,10 +33,35 @@ async def context(app):
     return await app[0].storage.get_data(key())
 
 
+# Дії картки черги тепер інлайн-кнопки; тести натискають їх за звичними назвами.
+CARD_ACTIONS = {
+    '📝 Стати в кінець': 'join', '🔢 Обрати місце': 'pick', '✅ Здав': 'complete',
+    '✅ Завершити консультацію': 'endc', '📍 Моє місце': 'open', '⚙️ Дії': 'open',
+    '🧪 Обрати лабораторні': 'editlabs', '⏱ Час здачі': 'edittime',
+}
+
+
+async def press(app, action, uid=1):
+    message = Message(message_id=10, date=datetime.now(), chat=Chat(id=uid, type='private'),
+                      from_user=User(id=5, is_bot=True, first_name='Бот'), text='Картка черги')
+    callback = CallbackQuery(id='card', from_user=User(id=uid, is_bot=False, first_name='Іван'),
+                             chat_instance='private', message=message, data=f'queue:{app[2]}:{action}')
+    await app[0].feed_update(app[1], Update(update_id=2, callback_query=callback))
+
+
+def last(app):
+    """Останнє надіслане або відредаговане повідомлення."""
+    return next(call.args[0] for call in reversed(app[1].call_args_list)
+                if call.args and isinstance(getattr(call.args[0], 'text', None), str))
+
+
 async def send(app, *texts):
     if not await context(app):
         await app[0].storage.set_data(key(), {'session_id': app[2]})
     for text in texts:
+        if text in CARD_ACTIONS:
+            await press(app, CARD_ACTIONS[text])
+            continue
         message = Message(message_id=1, date=datetime.now(), chat=Chat(id=1, type='private'),
                           from_user=User(id=1, is_bot=False, first_name='Іван'), text=text)
         await app[0].feed_update(app[1], Update(update_id=1, message=message))
@@ -64,8 +89,8 @@ async def test_numbered_signup_asks_time_bounded_by_selected_labs(conn, app, ini
     row = next(r for r in queues.get_entries(conn, app[2]) if r['telegram_id'] == 1)
     assert json.loads(row['selected_labs']) == [1, 2] and row['position'] == position
     assert row['planned_minutes'] == 17
-    text = app[1].call_args[0][0].text
-    assert '№1, №2' in text and '80 хв' in text and '17 хв' in text
+    text = last(app).text
+    assert '№1, №2' in text and '≈17 хв із 80' in text
 
 
 @pytest.mark.asyncio
@@ -75,7 +100,7 @@ async def test_inline_multiselect_and_stale_buttons_do_not_mutate_new_draft(conn
     await click(app, 'labpick', 't:1')
     await click(app, 'labpick', 't:2')
     assert (await context(app))['picker_selected'] == [1, 2]
-    await send(app, '🔙 Назад до черги', '📝 Стати в кінець')
+    await send(app, '⬅️ Назад', '📝 Стати в кінець')
     new_nonce = (await context(app))['picker_nonce']
     await click(app, 'labpick', 'ok', nonce=old_nonce)
     assert (await context(app))['picker_nonce'] == new_nonce
@@ -110,7 +135,7 @@ async def test_subjects_without_catalog_skip_labs_and_time(conn, app, subject, q
     row = queues.get_entries(conn, app[2])[0]
     assert row['selected_labs'] is None and row['planned_minutes'] is None
     await send(app, '📍 Моє місце')
-    method = app[1].call_args[0][0]
+    method = last(app)
     assert 'ліміт' not in method.text and 'лаб.' not in method.text
     assert all('лаборатор' not in b.text and 'Час здачі' not in b.text for r in method.reply_markup.inline_keyboard for b in r)
     await send(app, '✅ Завершити консультацію' if qtype == 'consultation' or subject == 7 else '✅ Здав')
@@ -119,7 +144,7 @@ async def test_subjects_without_catalog_skip_labs_and_time(conn, app, subject, q
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('stage', ['selection', 'time', 'completion'])
-@pytest.mark.parametrize('button', ['🔙 Назад до черги', '📍 Моє місце', '⚙️ Дії', '📅 Розклад', '🗳 Опитування'])
+@pytest.mark.parametrize('button', ['⬅️ Назад', '📍 Моє місце', '📋 Черги', '📅 Розклад', '🗳 Опитування'])
 async def test_navigation_cancels_numbered_drafts(conn, app, stage, button):
     if stage == 'completion':
         queues.join_queue(conn, 1, app[2], lab_numbers=[1, 2], planned_minutes=20)

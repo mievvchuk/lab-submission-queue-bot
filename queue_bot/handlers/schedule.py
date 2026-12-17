@@ -5,6 +5,7 @@ import io
 import logging
 import re
 import uuid
+from queue_bot.handlers import ui
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -62,7 +63,7 @@ def _schedule_keyboard(active, *, days=(), private=True):
                    for day, label in zip(days, ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"))]
         rows.extend([buttons[:4], buttons[4:]])
     if private:
-        rows.append([("🔄 Заміни", "sched_view:replacements"), ("⏳ Залишок пар", "sched_view:remaining")])
+        rows.append([("🔀 Заміни", "sched_view:replacements"), ("⏳ Залишок пар", "sched_view:remaining")])
     return make_keyboard(rows)
 
 
@@ -87,7 +88,6 @@ def _daily_schedule(conn, day, *, active=None, private=True, heading=""):
     return heading + text, _schedule_keyboard(active, private=private)
 
 
-@router.message(_private_only, F.text == "📅 Розклад", StateFilter("*"))
 async def open_schedule_menu(message: Message, state: FSMContext, conn):
     await state.clear()
     now = datetime.datetime.now(ZoneInfo(config.TIMEZONE))
@@ -104,21 +104,18 @@ async def open_schedule_menu(message: Message, state: FSMContext, conn):
     await message.answer(text, reply_markup=markup)
 
 
-@router.message(_private_only, F.text == "📅 Сьогодні", StateFilter("*"))
 @router.message(Command("today"), StateFilter("*"))
 async def show_today_schedule(message: Message, conn):
     text, markup = _daily_schedule(conn, schedule.get_current_date(), active="today", private=message.chat.type == "private")
     await message.answer(text, reply_markup=markup)
 
 
-@router.message(_private_only, F.text == "➡️ Завтра", StateFilter("*"))
 @router.message(Command("tomorrow"), StateFilter("*"))
 async def show_tomorrow_schedule(message: Message, conn):
     text, markup = _daily_schedule(conn, schedule.get_tomorrow_date(), active="tomorrow", private=message.chat.type == "private")
     await message.answer(text, reply_markup=markup)
 
 
-@router.message(_private_only, F.text == "🗓 Весь тиждень", StateFilter("*"))
 @router.message(Command("week"), StateFilter("*"))
 async def show_week_schedule(message: Message, conn):
     text, markup = _weekly_schedule(conn, schedule.get_current_date(), private=message.chat.type == "private")
@@ -163,7 +160,6 @@ async def switch_schedule_view(callback: CallbackQuery, conn, subjects):
     await show(callback, text, markup)
 
 
-@router.message(_private_only, F.text == "📚 Пари до кінця семестру", StateFilter("*"))
 @router.message(_private_only, Command("remaining"), StateFilter("*"))
 async def show_remaining_pairs(message: Message, conn, subjects):
     from queue_bot.services.lesson_scheduler import subject_name
@@ -206,7 +202,7 @@ async def show_base_schedule(message: Message, conn):
 
 # ---------- Заміни ----------
 
-@router.message(_private_only, F.text.in_({"🔄 Заміни", "🔄 Активні заміни"}), StateFilter("*"))
+@router.message(_private_only, F.text.in_({"🔀 Заміни", "🔀 Активні заміни"}), StateFilter("*"))
 @router.message(Command("replacements"), StateFilter("*"))
 async def show_replacements(message: Message, conn, *, viewer_id=None):
     from queue_bot.services.channel_import import confirmed_results, approval_keyboard, format_no_replacements
@@ -604,7 +600,7 @@ async def select_schedule_day(callback: CallbackQuery, state: FSMContext, conn):
         for pair, variants in slots.items()
         if pair in schedule.PAIR_TIMES
     ]
-    keyboard.append([InlineKeyboardButton(text="🔙 До днів", callback_data="base_days")])
+    keyboard.append([InlineKeyboardButton(text=ui.BACK, callback_data="base_days")])
     await callback.answer()
     await callback.message.edit_text(
         f"<b>{schedule.DAY_NAMES_UK[day]}</b>\n\n{schedule.format_base_week_slots(slots)}",
