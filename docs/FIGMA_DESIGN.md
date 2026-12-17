@@ -3,7 +3,7 @@
 The interface uses native DOM components. The [original design reference](https://www.figma.com/make/OTqIq707sOJBGBTfjEhIjO/) informed the layout. The current implementation lives in `queue_bot/mini_app/static/`.
 
 - `design.js` renders the main screens, shared controls, and signup steps.
-- `design.css` and `design-adapter.css` style responsive components and forms.
+- `app.css` is the single stylesheet: theme tokens, components, forms and glass surfaces, in that order.
 - `features.js` handles the gradebook, history, support, and management screens.
 - `app.js` connects routing, Telegram controls, and API calls.
 

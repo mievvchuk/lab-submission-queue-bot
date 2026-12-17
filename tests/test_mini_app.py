@@ -386,7 +386,7 @@ async def test_queue_wait_is_consistent_in_cards_and_details(client, conn):
     detail = await (await client.get(f'/api/miniapp/queues/{sid}', headers=headers(2))).json()
     assert next(q for q in cards['queues'] if q['id'] == sid)['wait'] == detail['wait'] == expected
     assert [row['wait_minutes'] for row in detail['entries']] == [0, 20]
-    assert (await client.get('/app/lovable.css')).status == 200
+    assert (await client.get('/app/app.css')).status == 200
 
 
 def test_live_forecast_uses_call_order_and_withholds_unknown_minutes():
