@@ -32,16 +32,16 @@
     const messages = {
       client_config: 'Telegram відхилив налаштування входу. Потрібно перевірити Client ID і Client Secret із BotFather у Render.',
       client_mismatch: 'Client ID сервісу не збігається з підтвердженням Telegram. Повідом адміністратора.',
-      login_expired: 'Спроба входу завершилась або сервіс перезапустився. Натисни «Увійти через Telegram» ще раз.',
-      browser_changed: 'Повернись у те саме вікно браузера або PWA, з якого починав вхід, і спробуй ще раз.',
+      login_expired: 'Спроба входу завершилась або сервіс перезапустився. Натисніть «Увійти через Telegram» ще раз.',
+      browser_changed: 'Поверніться в те саме вікно браузера або PWA, з якого почали вхід, і спробуйте ще раз.',
       code_expired: 'Одноразовий код входу вже недійсний. Почни новий вхід кнопкою нижче.',
       cancelled: 'Підтвердження входу скасовано. Можеш спробувати ще раз.',
       signing_algorithm: 'У BotFather для Telegram Login потрібно вибрати RS256. Повідом адміністратора.',
-      signing_key: 'Не вдалося отримати відповідний ключ перевірки Telegram. Спробуй пізніше.',
-      telegram_unavailable: 'Не вдалося зв’язатися з Telegram для завершення входу. Спробуй за хвилину.',
-      server_restarting: 'Сервіс перезапускається. Спробуй ввійти за хвилину.',
-      server_busy: 'Зараз забагато активних входів. Спробуй пізніше.',
-      access_denied: 'Доступ до застосунку обмежений. Звернись до адміністратора.',
+      signing_key: 'Не вдалося отримати відповідний ключ перевірки Telegram. Спробуйте пізніше.',
+      telegram_unavailable: 'Не вдалося зв’язатися з Telegram для завершення входу. Спробуйте за хвилину.',
+      server_restarting: 'Сервіс перезапускається. Спробуйте ввійти за хвилину.',
+      server_busy: 'Зараз забагато активних входів. Спробуйте пізніше.',
+      access_denied: 'Доступ до застосунку обмежений. Зверніться до старости.',
       profile_missing: 'Telegram не повернув потрібний ідентифікатор профілю. Повідом адміністратора.',
       nonce_missing: 'У відповіді Telegram немає захисного підтвердження. Повідом адміністратора.',
       nonce_mismatch: 'Захисне підтвердження входу не збігається. Почни новий вхід.',
@@ -49,11 +49,11 @@
       token_signature: 'Не вдалося перевірити підпис Telegram. Повідом адміністратора.',
       token_claims: 'Не вдалося перевірити дані підтвердження Telegram. Повідом адміністратора.',
       token_response: 'Telegram повернув неочікувану відповідь. Повідом адміністратора.',
-      provider_response: 'Telegram не повернув код підтвердження. Спробуй почати вхід заново.',
+      provider_response: 'Telegram не повернув код підтвердження. Почніть вхід заново.',
       server_error: 'Сервер не зміг завершити вхід. Повідом адміністратора.',
     };
     return Object.hasOwn(messages, reason) ? messages[reason] + ' Код для підтримки: ' + reason + '.'
-      : 'Вхід не завершено. Спробуй ще раз.';
+      : 'Вхід не завершено. Спробуйте ще раз.';
   }
   function authHeaders() {
     return initData ? { Authorization: 'tma ' + initData }
@@ -113,172 +113,10 @@
   const btn = (text, fn, cls = "button") =>
     el("button", { type: "button", class: cls, onclick: fn }, text);
   const liquidCleanups = [];
-  function attachLiquidLens(container, { buttons, selectedIndex = 0, onSelect, persistent = false }) {
-    if (!container || !buttons?.length) return null;
-    const lens = el("span", { class: "liquid-lens", "aria-hidden": true });
-    let selected = selectedIndex;
-    let pointerId = null;
-    let origin = null;
-    let hovered = selected;
-    let dragged = false;
-    let suppressClickUntil = 0;
-    let geometry = null;
-    let moveFrame = null;
-    let latestX = 0;
-    let ready = false;
-    const cleanup = persistent ? [] : liquidCleanups;
-    container.append(lens);
-    container.classList.add("liquid-control");
-
-    const measure = () => {
-      geometry = {
-        frame: container.getBoundingClientRect(),
-        buttons: buttons.map((node) => node.getBoundingClientRect()),
-      };
-    };
-    const rects = () => {
-      if (!geometry) measure();
-      return geometry.buttons;
-    };
-    const setLens = (index, x) => {
-      const rect = rects()[index];
-      const frame = geometry.frame;
-      if (!frame?.width || !rect?.width) return;
-      const width = rect.width;
-      const center = Math.max(frame.left + width / 2,
-        Math.min(frame.right - width / 2, x ?? rect.left + width / 2));
-      lens.style.width = width + "px";
-      lens.style.transform =
-        "translate3d(" + (center - frame.left - width / 2) + "px, 0, 0)";
-      if (!ready) {
-        ready = true;
-        window.requestAnimationFrame?.(() => lens.classList.add('lens-ready'));
-      }
-    };
-    const nearest = (x) => {
-      const rs = rects();
-      return rs.reduce(
-        (best, rect, index) =>
-          Math.abs(rect.left + rect.width / 2 - x) <
-          Math.abs(rs[best].left + rs[best].width / 2 - x)
-            ? index
-            : best,
-        0,
-      );
-    };
-    const render = (index, x) => {
-      lens.hidden = index < 0;
-      buttons.forEach((node, i) => {
-        node.classList.toggle("selected", i === index);
-        if (i === index) node.setAttribute("aria-current", "page");
-        else node.removeAttribute("aria-current");
-      });
-      setLens(index, x);
-    };
-    const commit = (index) => {
-      selected = index;
-      render(index);
-      onSelect(index);
-    };
-    const resetDrag = () => {
-      if (moveFrame !== null) window.cancelAnimationFrame?.(moveFrame);
-      moveFrame = null;
-      pointerId = null;
-      origin = null;
-      dragged = false;
-      container.classList.remove("liquid-dragging");
-    };
-    const cancel = () => {
-      resetDrag();
-      render(selected);
-    };
-    container.addEventListener("pointerdown", (event) => {
-      if (container.classList.contains("bottom-nav") && window.innerWidth >= 1024) return;
-      if (event.button !== undefined && event.button !== 0) return;
-      measure();
-      pointerId = event.pointerId;
-      origin = { x: event.clientX, y: event.clientY };
-      hovered = nearest(event.clientX);
-      dragged = false;
-      // A tap stays at the selected item. Only an intentional horizontal drag
-      // captures the pointer and moves the glass; vertical scrolling is untouched.
-    });
-    container.addEventListener("pointermove", (event) => {
-      if (event.pointerId !== pointerId || !origin) return;
-      const dx = event.clientX - origin.x;
-      const dy = event.clientY - origin.y;
-      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) return cancel();
-      if (!dragged && Math.abs(dx) <= 8) return;
-      if (!dragged) {
-        dragged = true;
-        container.classList.add('liquid-dragging');
-        container.setPointerCapture?.(pointerId);
-      }
-      hovered = nearest(event.clientX);
-      latestX = event.clientX;
-      if (moveFrame === null) {
-        moveFrame = window.requestAnimationFrame?.(() => {
-          moveFrame = null;
-          setLens(hovered, latestX);
-        }) ?? null;
-      }
-    });
-    container.addEventListener("pointerup", (event) => {
-      if (event.pointerId !== pointerId) return;
-      if (!dragged) return cancel(); // Native click handles taps and keyboard activation.
-      const next = nearest(event.clientX);
-      resetDrag();
-      suppressClickUntil = Date.now() + 300;
-      commit(next);
-      tg?.HapticFeedback?.selectionChanged?.();
-    });
-    container.addEventListener("pointercancel", cancel);
-    cleanup.push(cancel);
-    container.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      event.preventDefault();
-      commit(selected < 0 ? (event.key === 'ArrowRight' ? 0 : buttons.length-1)
-        : (selected + (event.key === "ArrowRight" ? 1 : buttons.length - 1)) % buttons.length);
-      buttons[selected].focus();
-    });
-    // Measure after insertion and whenever the control changes size. Disconnect
-    // observers when a rerender removes the old control.
-    if (window.ResizeObserver) {
-      const observer = new window.ResizeObserver(() => { measure(); render(selected); });
-      observer.observe(container);
-      cleanup.push(() => observer.disconnect());
-    }
-    window.requestAnimationFrame?.(() => {
-      if (container.isConnected) { measure(); render(selected); }
-    });
-    render(selected);
-    return {
-      activate: (index) => {
-        if (Date.now() >= suppressClickUntil) commit(index);
-      },
-      commit,
-      cancel,
-      select: (index) => { selected = index; render(index); },
-    };
-  }
-  function installPressOptics(root) {
-    // Only interactive surfaces receive feedback, never a form/card parent.
-    root.querySelectorAll?.('button:not(.nav-item), .lesson[role="button"]')
-      .forEach((node) => {
-        const clear = () => node.classList.remove('liquid-pressing');
-        node.addEventListener('pointerdown', (event) => {
-          if (node.disabled || (event.button !== undefined && event.button !== 0)) return;
-          node.classList.add('liquid-pressing');
-        });
-        for (const event of ['pointerup', 'pointercancel', 'pointerleave', 'blur'])
-          node.addEventListener(event, clear);
-        liquidCleanups.push(clear);
-      });
-  }
+  const {attachLiquidLens, installPressOptics} = window.createPI231Optics({el, cleanups: liquidCleanups});
   const small = (text) => el("span", { class: "muted" }, text),
     badge = (text, cls = "") => el("span", { class: "badge " + cls }, text);
-  const mine = () => S.data.queues.filter((q) => q.my_position !== null),
-    reference = (row) => ({ entry_id: row.id, revision: row.entry_revision });
+  const reference = (row) => ({ entry_id: row.id, revision: row.entry_revision });
   const isAdmin = () => S.mode === "admin" && S.data?.me.is_admin;
   let features;
   let toastTimer;
@@ -445,7 +283,8 @@
     if(key==='journal'&&isAdmin()&&!new URLSearchParams(query).has('scope'))query+=(query?'&':'?')+'scope=group';
     return features.open(key,force,query);
   }
-  const presentation = {theme:'dark',accent:'blue',reduced:false};
+  // За замовчуванням тема як у Telegram (світла чи темна); вибір у «Оформленні» має пріоритет.
+  const presentation = {theme:'system',accent:'blue',reduced:false};
   try {
     const stored = JSON.parse(window.localStorage?.getItem('pi231-appearance') || '{}');
     if(['light','dark','system'].includes(stored.theme)) presentation.theme=stored.theme;
@@ -471,7 +310,6 @@
     try {tg?.setHeaderColor?.(color);tg?.setBackgroundColor?.(color);}catch(_){}
     return value;
   }
-  function toggleTheme(){setAppearance({theme:document.documentElement.dataset.theme==='dark'?'light':'dark'});}
   async function load() {
     const epoch = ++S.epoch;
     S.loading = true;
@@ -583,117 +421,14 @@
     if (S.tab === "swaps") return navigate("profile");
   }
   function topbar() {
-    if(design) return design.topbar();
-    const tools = el("div", { class: "top-tools" });
-    const themeToggle = btn(icon(document.documentElement?.dataset.theme === 'light' ? 'moon' : 'sun'), toggleTheme, 'icon-button theme-toggle');
-    themeToggle.setAttribute('aria-label', document.documentElement?.dataset.theme === 'light' ? 'Увімкнути темну тему' : 'Увімкнути світлу тему');
-    themeToggle.setAttribute('aria-pressed', String(document.documentElement?.dataset.theme === 'light'));
-    tools.append(themeToggle);
-    if (S.data?.me.is_admin)
-      tools.append(
-        btn(
-          isAdmin() ? "До студента" : "До адміна",
-          () => {
-            if (S.busy || S.loading) return;
-            S.mode = isAdmin() ? "student" : "admin";
-            S.queue = null;
-            S.feature = null;
-            S.tab = isAdmin() ? "admin" : "home";
-            load();
-          },
-          "mode " + (isAdmin() ? "admin" : ""),
-        ),
-      );
-    const refresh = btn(
-      icon("refresh"),
-      () =>
-        S.feature
-          ? features.open(S.feature)
-          : S.tab === "schedule"
-            ? refreshSchedule()
-            : load(),
-      "icon-button",
-    );
-    refresh.setAttribute("aria-label", "Оновити");
-    refresh.disabled = S.loading || S.busy;
-    tools.append(refresh);
-    if (S.data?.me.name) {
-      const avatar = btn(
-        avatarFace(
-          "me",
-          S.data.me.name
-            .split(" ")
-            .filter(Boolean)
-            .map((n) => n[0])
-            .slice(0, 2)
-            .join(""),
-        ),
-        () => navigate("profile"),
-        "avatar header-avatar",
-      );
-      avatar.setAttribute("aria-label", "Відкрити профіль");
-      tools.append(avatar);
-    }
-    return el(
-      "header",
-      { class: "topbar" },
-      el(
-        "div",
-        { class: "brand" },
-        el("span", { class: "brand-logo" }, avatarFace("bot", "ПІ")),
-        el(
-          "span",
-          {},
-          "ПІ-231",
-          el("small", {}, S.data ? "бот на зв’язку" : "твій простір"),
-        ),
-      ),
-      tools,
-    );
+    return design.topbar();
   }
   let navCache = null;
   function bottomnav() {
-    if(design){const node=design.navigation();if(navCache?.node!==node)navCache?.node.remove?.();navCache={node};return node;}
-    const tabs = [
-      ["home", "Головна"],
-      ["queues", "Черги"],
-      ["schedule", "Розклад"],
-      ["profile", "Профіль"],
-    ];
-    const activeTab = S.queue ? 'queues' : (S.feature || ['profile', 'admin', 'help', 'swaps'].includes(S.tab)) ? 'profile' : S.tab;
-    if (navCache) {
-      navCache.buttons.forEach((node, i) => {
-        const selected = tabs[i][0] === activeTab;
-        node.classList.toggle('active', selected);
-        if (selected) node.setAttribute('aria-current', 'page');
-        else node.removeAttribute('aria-current');
-      });
-      navCache.control.select(Math.max(0, tabs.findIndex(([key]) => key === activeTab)));
-      return navCache.node;
-    }
-    const buttons = tabs.map(([key, label]) => {
-      const node = btn(
-        [icon(key), el("span", {}, label)],
-        () => control?.activate(tabs.findIndex(([tab]) => tab === key)),
-        "nav-item " + (activeTab === key ? "active" : ""),
-      );
-      if (activeTab === key) node.setAttribute("aria-current", "page");
-      return node;
-    });
-    let control;
-    const nav = el(
-      "nav",
-      { class: "bottom-nav", "aria-label": "Основні розділи" },
-      buttons,
-    );
-    control = attachLiquidLens(nav, {
-      buttons,
-      selectedIndex: Math.max(0, tabs.findIndex(([key]) => key === activeTab)),
-      persistent: true,
-      onSelect: (index) => navigate(tabs[index][0]),
-    });
-    navCache = {node: nav, buttons, control};
-    return nav;
+    const node = design.navigation();
+    if (navCache?.node !== node) navCache?.node.remove?.();
+    navCache = {node};
+    return node;
   }
   function empty(title, text) {
     return el(
@@ -704,6 +439,14 @@
       el("p", {}, text),
     );
   }
+  // Екрани з окремих модулів (schedule.js, queue.js) створюються після design.js.
+  function loadSchedule(value) { return scheduleScreen.loadSchedule(value); }
+  function loadWeek(value) { return scheduleScreen.loadWeek(value); }
+  function refreshSchedule() { return scheduleScreen.refreshSchedule(); }
+  function schedulePage() { return scheduleScreen.schedulePage(); }
+  function queuePage() { return queueScreen.queuePage(); }
+  function completionForm(q, own) { return queueScreen.completionForm(q, own); }
+  function adminEntryForm(q, row) { return queueScreen.adminEntryForm(q, row); }
   function sectionTitle(title, meta) {
     return el(
       "div",
@@ -721,121 +464,6 @@
   }
   const consultation = (q) =>
     q.type === "consultation" || q.subject.includes("Курсова");
-  function subjectCard(q) {
-    const joined = q.my_position !== null;
-    return btn(
-      [
-        el(
-          "span",
-          { class: "subject-icon tone-" + (q.id % 3) },
-          window.PI231SubjectIcon
-            ? window.PI231SubjectIcon(q.subject)
-            : icon(consultation(q) ? "profile" : "queues"),
-        ),
-        el(
-          "div",
-          { class: "subject-copy" },
-          el("h3", {}, q.subject),
-          el("p", {}, q.teacher),
-          small(
-            (consultation(q) ? "Консультація · " : "") + q.count + " у черзі",
-          ),
-          q.pair_plan ? small(pairPlanText(q)) : null,
-        ),
-        el(
-          "span",
-          { class: "join-label " + (joined ? "joined" : "") },
-          isAdmin()
-            ? "Керувати"
-            : joined
-              ? "Додано ✓"
-              : q.status === "open"
-                ? "+ Стати"
-                : "Закрито",
-        ),
-      ],
-      () => openQueue(q.id),
-      "subject-row",
-    );
-  }
-  function homePage() {
-    if(design) return design.homePage();
-    const own = mine(), primary = own[0], lesson = S.data.next_lesson;
-    const rooms = lesson?.lessons.flatMap(item => item.teachers_raw?.map(t => t.room).filter(Boolean) || [item.room].filter(Boolean)) || [];
-    const subjects = [...new Set(lesson?.lessons.map(item => item.subject) || [])];
-    const lessonDate = lesson ? new Date(lesson.date + 'T12:00:00Z').toLocaleDateString('uk-UA', {day:'numeric',month:'long',timeZone:'Europe/Kyiv'}) : '';
-    return el('main', {class:'home-page'},
-      el('section', {class:'welcome'},
-        el('p',{class:'eyebrow'},new Date(S.data.today+'T12:00:00Z').toLocaleDateString('uk-UA',{weekday:'long',day:'numeric',month:'long',timeZone:'Europe/Kyiv'})),
-        el('h1',{},'Привіт, '+ S.data.me.name.split(' ').slice(0,2).join(' ')),
-        el('p',{},'Твій навчальний день — під контролем.'),
-      ),
-      btn([
-        el('span',{class:'eyebrow hero-eyebrow'},icon('schedule'),lesson?.exam_time?'ЕКЗАМЕН':lesson?.ongoing?'ЗАРАЗ ТРИВАЄ':'НАЙБЛИЖЧА ПАРА'),
-        el('strong',{}, lesson ? subjects.join(' / ') : 'Переглянути розклад'),
-        small(lesson ? [lesson.date !== S.data.today ? lessonDate : null, lesson.exam_time||lesson.startTime+'–'+lesson.endTime, rooms.length ? 'ауд. '+[...new Set(rooms)].join(' / ') : null].filter(Boolean).join(' · ') : 'Пари, заміни та твій навчальний тиждень'),
-      ],()=>{S.scheduleDate=lesson?.date || S.data.today; navigate('schedule');},'card upcoming-card'),
-      primary ? btn([
-        el('div',{class:'hero-top'},el('span',{class:'eyebrow hero-eyebrow'},icon('queues'),'ТВІЙ ЗАПИС'),primary.status==='archived'?el('span',{class:'status archived'},'Архівна черга'):null),
-        el('h2',{},primary.subject),
-        el('div',{class:'hero-position'},el('strong',{},primary.my_position),el('div',{},small('місце в черзі'),el('p',{},labText({labs:primary.my_labs,planned_minutes:primary.my_planned_minutes}) || (consultation(primary)?'Консультація':primary.teacher)))),
-        el('span',{class:'hero-open'},icon('arrow'),'Відкрити чергу'),
-      ],()=>openQueue(primary.id),'card home-queue-hero') : el('section',{class:'card home-empty'},el('h2',{},'Займи своє місце'),small('Обери предмет і запишись, коли готовий до здачі.'),btn('Знайти чергу',()=>navigate('queues'),'button primary')),
-      own.length>1 ? sectionTitle('Інші записи',String(own.length-1)) : null,
-      own.length>1 ? el('div',{class:'compact-records'},own.slice(1).map(q=>btn([
-        el('span',{class:'subject-icon'},window.PI231SubjectIcon?window.PI231SubjectIcon(q.subject):icon('queues')),
-        el('div',{class:'subject-copy'},el('strong',{},q.subject),small(labText({labs:q.my_labs,planned_minutes:q.my_planned_minutes}) || (consultation(q)?'Консультація':q.teacher))),
-        el('strong',{class:'compact-position'},'#'+q.my_position),icon('arrow'),
-      ],()=>openQueue(q.id),'compact-record'))) : null,
-    );
-  }
-  function queuesPage() {
-    if(design) return design.queuesPage();
-    const own = mine(), list = el('div',{class:'subject-list'}),
-      count = small(''), search = el('input',{type:'search',value:S.search,
-        placeholder:'Знайти предмет або викладача','aria-label':'Знайти предмет або викладача'});
-    const update = () => {
-      S.search = search.value;
-      const qs = filteredQueues();
-      count.replaceChildren('Знайдено: '+qs.length);
-      list.replaceChildren(...(qs.length ? qs.map(subjectCard)
-        : [empty('Нічого не знайдено','Спробуй змінити запит або фільтр.')]));
-    };
-    search.addEventListener('input',update);
-    update();
-    return el(
-      "main",
-      {},
-      el(
-        "div",
-        { class: "page-title" },
-        el('h1',{},'Черги'),
-        small('Обери предмет і своє місце.'),
-      ),
-      el('div',{class:'segments queue-filters'},
-        el('button',{type:'button',class:S.queueFilter==='all'?'selected':'','aria-pressed':String(S.queueFilter==='all'),onclick:()=>{S.queueFilter='all';render();}},icon('queues'),'Усі'),
-        el('button',{type:'button',class:S.queueFilter==='mine'?'selected':'','aria-pressed':String(S.queueFilter==='mine'),onclick:()=>{S.queueFilter='mine';render();}},icon('profile'),'Мої · '+own.length),
-      ),
-      el('div',{class:'segments queue-type-filters',role:'group','aria-label':'Тип черги'},
-        queueTypes.map(([key,label])=>el('button',{type:'button',
-          'aria-pressed':String(S.queueTypeFilter===key),class:S.queueTypeFilter===key?'selected':'',
-          onclick:()=>{S.queueTypeFilter=key;render();}},label))),
-      el('label',{class:'search'},icon('queues'),search),
-      btn(
-        [icon("plus"), "Відкрити чергу"],
-        () => openFeature("create"),
-        "button secondary create-queue",
-      ),
-      sectionTitle('Доступні черги'),
-      count,
-      list,
-      el(
-        "p",
-        { class: "footnote" },
-        "Ті самі черги, що й у боті. Обирай, як зручніше сьогодні.",
-      ),
-    );
-  }
   const queueTypes = [['all','Усі типи'],['lesson','Звичайні пари'],['consultation','Консультації']];
   function filteredQueues() {
     const query = (S.search || '').trim().toLocaleLowerCase('uk');
@@ -856,282 +484,6 @@
     ]
       .filter(Boolean)
       .join(" · ");
-  }
-  function queuePage() {
-    const q = S.queue,
-      own = q.entries.find((e) => e.is_me),
-      back = btn(
-        [icon("back"), "До предметів"],
-        () => {
-          S.queue = null;
-          load();
-        },
-        "back-button",
-      ),
-      controls = el("div", { class: "queue-tools" }),
-      otherActions = el('div',{class:'action-stack'}),
-      dock = el('div',{class:'queue-dock'});
-    const canMarkLabs = q.labs.length && (!consultation(q) || own?.labs?.length);
-    if (own) {
-      const resultActions = !q.lesson || q.lesson.own?.state === 'serving' ? dock : otherActions;
-      resultActions.append(
-        btn(
-          [icon('check'), canMarkLabs
-            ? "Здав" + (own.labs?.length > 1 ? " лабораторні" : "")
-            : "Завершити запис"],
-          () => {
-            if (q.labs.length && own.labs?.length > 1) completionForm(q, own);
-            else mutate("/queues/" + q.id + "/complete", reference(own));
-          },
-          "button primary",
-        ),
-      );
-      if (q.labs.length)
-        otherActions.append(
-          btn([icon('code-slash'),"Лабораторні та час"], () => labForm(q, own), "button secondary"),
-        );
-      otherActions.append(
-        el(
-          "div",
-          { class: "button-row" },
-          btn(
-            [icon('up'),own.swap_wish === "higher" ? "Зняти «Хочу вище»" : "Хочу вище ↑"],
-            () =>
-              mutate("/queues/" + q.id + "/wish", {
-                ...reference(own),
-                wish: own.swap_wish === "higher" ? null : "higher",
-                remove_only: own.swap_wish === "higher" ? "higher" : undefined,
-              }),
-            "button secondary",
-          ),
-          btn(
-            [icon('down'),own.swap_wish === "lower" ? "Зняти «Хочу нижче»" : "Хочу нижче ↓"],
-            () =>
-              mutate("/queues/" + q.id + "/wish", {
-                ...reference(own),
-                wish: own.swap_wish === "lower" ? null : "lower",
-                remove_only: own.swap_wish === "lower" ? "lower" : undefined,
-              }),
-            "button secondary",
-          ),
-        ),
-      );
-      otherActions.append(btn([icon('swap'),'Обмін місцями'],()=>{
-        const panel=sheet('Обмін місцями','Натисни на учасника у списку, щоб запропонувати обмін. На відповідь є 10 хвилин.');
-        panel.append(btn('Обрати учасника',()=>{closeSheet();document.querySelector('.entry-list')?.scrollIntoView({behavior:'smooth',block:'start'});},'button primary'));
-      },'button secondary'));
-      otherActions.append(
-        btn(
-          [icon('close'),"Вийти з черги"],
-          () =>
-            confirmSheet(
-              "Вийти з черги?",
-              "Поточне місце буде звільнено.",
-              () => mutate("/queues/" + q.id + "/leave", reference(own)),
-            ),
-          "text-button danger",
-        ),
-      );
-    } else if (q.status === "open") {
-      if (!isAdmin()) dock.append(btn([icon('plus'),"Стати в чергу"], () => labForm(q), "button primary queue-join-action"));
-    } else
-      controls.append(
-        el(
-          "p",
-          { class: "notice" },
-          "Архівна черга доступна для перегляду.",
-        ),
-      );
-    if (q.lesson) {
-      const ownState = q.lesson.own;
-      const summary = el('section', {class:'card action-stack'},
-        el('strong',{},'Здача на парі активна'),
-        small('На підтвердження присутності та виклику — 10 хвилин.'),
-        q.lesson.collecting ? small('Збираємо присутність до '+new Date(q.lesson.check_in_until*1000).toLocaleTimeString('uk-UA',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit'})+' або до відповіді всіх. Перший виклик — за порядком черги.') : null,
-        small('Присутніх викликаємо за збереженою чергою. «Не готовий» одразу пропускає до наступного.'),
-        small('До '+new Date(q.lesson.ends_at*1000).toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})),
-        q.lesson.current_name ? small('Викликано / зараз здає: '+q.lesson.current_name) : small('Очікуємо готових студентів.'),
-        ownState ? small(q.lesson.states[String(own.id)] || '') : null,
-        q.lesson.people_ahead != null ? small('Людей попереду: '+q.lesson.people_ahead) : null);
-      if (ownState) {
-        const answer = (response, minutes) => mutate('/queues/'+q.id+'/attendance', {token:ownState.token,response,minutes});
-        const durationForm = (response) => {
-          const panel=sheet(response==='extend'?'Ще здаю':'Час підходу',
-            response==='extend'?'Скільки додаткових хвилин потрібно?':'Скільки хвилин плануєте здавати?');
-          const minutes=el('input',{type:'number',min:1,max:240,step:1,value:10,required:true,'aria-label':'Тривалість у хвилинах'});
-          const form=el('form',{},minutes,el('button',{type:'submit',class:'button primary'},'Підтвердити час'));
-          form.addEventListener('submit',event=>{event.preventDefault();answer(response,Number(minutes.value));});
-          panel.append(form);
-        };
-        if (ownState.state === 'serving') {
-          const clock = value => new Date(value*1000).toLocaleTimeString('uk-UA',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit'});
-          if(ownState.turn_due>0) summary.append(small('Нагадування про завершення о '+clock(ownState.turn_due)));
-          else if(ownState.turn_due===0) summary.append(small(ownState.deadline
-            ? 'Підтвердьте завершення або продовжіть час до '+clock(ownState.deadline)
-            : 'Ваш час минув. Завершили чи ще здаєте? На відповідь після повідомлення — 10 хвилин.'));
-          otherActions.append(btn('Ще здаю — додати час',()=>durationForm('extend'),'button secondary'));
-        }
-        if (ownState.state === 'called') summary.append(
-          btn('Готовий здавати',()=>own.planned_minutes?answer('ready'):durationForm('ready'),'button primary'),
-          btn('Не готовий, пропустити мене',()=>answer('skip'),'button secondary'));
-        else if (ownState.state !== 'serving') {
-          summary.append(
-          ownState.state === 'present'
-            ? btn('Поки не готовий, пропустити мене',()=>answer('skip'),'button secondary')
-            : btn(['not_ready','skipped'].includes(ownState.state)?'Вже готовий, повернути до виклику':'Я вже на місці',()=>answer('present'),'button primary'));
-          (ownState.state === 'pending' ? summary : otherActions).append(
-          btn('Запізнююсь',()=>{
-            const panel=sheet('Запізнююсь','Через скільки хвилин будете? Місце зберігається, інші поки можуть здавати.');
-            const minutes=el('input',{type:'number',min:1,max:240,step:1,value:10,required:true,'aria-label':'Хвилин до приходу'});
-            const form=el('form',{},minutes,el('button',{type:'submit',class:'button primary'},'Підтвердити запізнення'));
-            form.addEventListener('submit',event=>{event.preventDefault();answer('late',Number(minutes.value));});panel.append(form);
-          },'button secondary'),
-          btn('На цій парі не буду',()=>answer('absent'),'button secondary'));
-        }
-      }
-      controls.append(summary);
-    }
-    if (own && canMarkLabs)
-      (!q.lesson || q.lesson.own?.state === 'serving' ? dock : otherActions).append(btn('Завершити підхід з рештою робіт',()=>confirmSheet(
-        'Завершити підхід?', 'Решта робіт збережеться, а ви перейдете в кінець черги.',
-        ()=>mutate('/queues/'+q.id+'/finish-turn',reference(own))),'button secondary'));
-    if (isAdmin())
-      controls.append(
-        btn("Додати студентів", () => addStudentsForm(q), "button secondary"),
-        btn(
-          "Історія записів",
-          () => features.open("admin-history", false, "?sid=" + q.id),
-          "button secondary",
-        ),
-        btn("Видалити чергу", () => features.confirmQueueDeletion(q), "text-button danger"),
-      );
-    const readyIds = new Set(q.lesson?.ready_ids || []);
-    let previousGroup = null;
-    const entries = q.entries.flatMap((row) => {
-      const group = q.lesson ? (readyIds.has(row.id) ? 'На місці — порядок виклику'
-        : row.vacant ? 'Вільні місця' : 'Поки пропускаємо — місця збережені') : null;
-      const heading = group && group !== previousGroup
-        ? el('h3',{class:'queue-group-heading'},group) : null;
-      previousGroup = group;
-      const action = isAdmin()
-        ? () => adminEntryForm(q, row)
-        : own && !row.is_me && !row.vacant
-          ? () =>
-              confirmSheet(
-                "Запропонувати обмін?",
-                row.name + ". На відповідь є 10 хвилин.",
-                () =>
-                  mutate("/queues/" + q.id + "/swap", {
-                    ...reference(own),
-                    target_entry_id: row.id,
-                    target_revision: row.entry_revision,
-                    target_position: row.position,
-                    sender_position: own.position,
-                  }),
-              )
-          : null;
-      const entry = el(
-        action ? "button" : "div",
-        {
-          class: "entry " + (row.is_me ? "self" : ""),
-          ...(action ? { type: "button", onclick: action } : {}),
-        },
-        el(
-          "span",
-          { class: "position" },
-          row.position,
-        ),
-        el('span',{class:'entry-avatar','aria-hidden':true},row.vacant ? '+' : row.name.split(' ').filter(Boolean).map(n=>n[0]).slice(0,2).join('')),
-        el(
-          "div",
-          { class: "entry-info" },
-          el(
-            "strong",
-            {},
-            row.name,
-            row.is_me ? el("span", { class: "you" }, "ти") : null,
-          ),
-          q.lesson?.states[String(row.id)] ? small(q.lesson.states[String(row.id)]) : null,
-          row.swap_wish
-            ? badge(row.swap_wish === "higher" ? "Хоче вище ↑" : "Хоче нижче ↓")
-            : null,
-          q.labs.length
-            ? el("small", {}, labText(row) || "Лабораторні не вказані")
-            : null,
-          isAdmin() && row.telegram_id > 0
-            ? el("small", { class: "id-label" }, "ID: " + row.telegram_id)
-            : null,
-        ),
-        design && !isAdmin() && row.wait_minutes > 0
-          ? el('span', {class: 'entry-wait', 'aria-label': 'Орієнтовне очікування '+row.wait_minutes+' хв'}, '≈ '+row.wait_minutes+' хв') : null,
-        action ? icon(isAdmin() ? "admin" : "arrow") : null,
-      );
-      return heading ? [heading, entry] : [entry];
-    });
-    const extra = el('details',{class:'queue-extra'},el('summary',{},'Інші дії'),otherActions);
-    if(design) return design.queuePage(q,own,entries,controls,dock,extra);
-    return el(
-      "main",
-      {class:'queue-detail'+(isAdmin()?' admin-detail':'')},
-      back,
-      el(
-        "div",
-        { class: "detail-title" },
-        q.status==='archived'?el('span',{class:'status archived'},'Архівна черга'):null,
-        el("h1", {}, q.subject),
-        el("p", { class: "muted" }, q.teacher),
-        q.pair_plan ? small(pairPlanText(q)) : null,
-      ),
-      own
-        ? el(
-            "div",
-            { class: "own-banner" },
-            el(
-              "div",
-              {},
-              el("strong", {}, "#" + own.position),
-            ),
-            el(
-              "div",
-              {},
-              el("b", {}, q.lesson ? (q.lesson.own?.state === 'serving' ? 'Зараз ти здаєш'
-                : q.lesson.own?.state === 'called' ? 'Підтвердь готовність'
-                : q.lesson.states[String(own.id)] || 'Твоє збережене місце')
-                : own.position === 1 ? "Твоя черга" : "Твоє місце"),
-              el(
-                "p",
-                {},
-                labText(own) || (consultation(q) ? 'Консультація' : 'Лабораторні не вказані'),
-              ),
-            ),
-          )
-        : null,
-      !own && dock.children.length ? dock : null,
-      el(
-        "div",
-        { class: "section-heading" },
-        el("h2", {}, "Учасники"),
-        badge(q.count),
-      ),
-      q.lesson ? small('Номери — збережені місця. Порядок виклику — зверху вниз серед присутніх.') : null,
-      el("section", { class: "entry-list" }, entries),
-      !entries.length
-        ? empty(
-            "Ти можеш бути першим",
-            "Запишися, коли будеш готовий до здачі.",
-          )
-        : null,
-      controls,
-      own ? el('div',{class:'queue-secondary-actions'},extra) : null,
-      own ? dock : null,
-      own && !isAdmin() && q.count > 1
-        ? el(
-            "p",
-            { class: "footnote" },
-            "Натисни на іншого учасника, щоб запропонувати обмін місцями.",
-          )
-        : null,
-    );
   }
   function closeSheet() {
     const panel=document.getElementById("sheet");
@@ -1181,703 +533,8 @@
       btn("Скасувати", closeSheet, "button secondary"),
     );
   }
-  function choices(labs, selected = []) {
-    return el(
-      "div",
-      { class: "lab-grid" },
-      labs.map((lab) =>
-        el(
-          "label",
-          { class: "lab-choice" },
-          el("input", {
-            type: "checkbox",
-            value: lab.number,
-            checked: selected.includes(lab.number),
-          }),
-          el(
-            "span",
-            {},
-            el("b", {}, "№" + lab.number),
-            el("small", {}, lab.title || "Лабораторна"),
-            el("em", {}, "до " + lab.max_minutes + " хв"),
-          ),
-        ),
-      ),
-    );
-  }
-  function selectedIn(node) {
-    return [...node.querySelectorAll("input[type=checkbox]:checked")].map((n) =>
-      Number(n.value),
-    );
-  }
-  function labForm(q, own) {
-    if(design && !own) return design.joinWizard(q);
-    const panel = sheet(
-        own ? "Твої лабораторні" : "Запис на здачу",
-        q.labs.length
-          ? "Обери роботи й зазнач приблизний час. Місце займеться після підтвердження."
-          : "Це запис без лабораторних та часових лімітів.",
-      ),
-      form = el("form");
-    let grid, minutes, cap;
-    if (q.labs.length) {
-      grid = choices(
-        q.labs.filter((lab) => !own?.passed_labs?.includes(lab.number)),
-        own?.labs || [],
-      );
-      form.append(grid);
-      minutes = el("input", {
-        type: "number",
-        min: 5,
-        step: 1,
-        required: true,
-        inputmode: "numeric",
-        value: own?.planned_minutes || 10,
-        "aria-label": "Час здачі у хвилинах",
-      });
-      cap = el("p", { class: "notice" });
-      const update = () => {
-        const selected = selectedIn(grid),
-          maximum = q.labs
-            .filter((l) => selected.includes(l.number))
-            .reduce((sum, l) => sum + l.max_minutes, 0);
-        cap.textContent = selected.length
-          ? "Можна вказати від 5 до " + maximum + " хв."
-          : "Обери щонайменше одну лабораторну.";
-        minutes.max = maximum;
-      };
-      grid.addEventListener("change", update);
-      update();
-      form.append(
-        el("label", { class: "field" }, "Твій час здачі, хв", minutes),
-        cap,
-      );
-    }
-    let place;
-    if (!own && q.can_pick_position) {
-      place = el("input", {
-        type: "number",
-        min: 1,
-        step: 1,
-        max: 100,
-        inputmode: "numeric",
-        placeholder: "У кінець черги",
-      });
-      form.append(
-        el("label", { class: "field" }, "Місце (необов’язково)", place),
-      );
-    }
-    form.append(
-      el(
-        "button",
-        { type: "submit", class: "button primary" },
-        own ? "Зберегти зміни" : "Підтвердити запис",
-      ),
-    );
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const labs = grid ? selectedIn(grid) : [];
-      if (q.labs.length && !labs.length) {
-        toast("Обери хоча б одну лабораторну.", true);
-        return;
-      }
-      mutate("/queues/" + q.id + (own ? "/edit" : "/join"), {
-        ...(own ? reference(own) : {}),
-        ...(q.labs.length ? { labs, minutes: Number(minutes.value) } : {}),
-        ...(!own && place?.value ? { position: Number(place.value) } : {}),
-      });
-    });
-    panel.append(form);
-  }
-  function completionForm(q, own) {
-    const panel = sheet(
-        "Що вдалося здати?",
-        "Познач фактично здані роботи. З рештою ти залишишся на своєму місці.",
-      ),
-      grid = choices(q.labs.filter((l) => own.labs.includes(l.number)));
-    panel.append(
-      grid,
-      btn(
-        "Здав усі вибрані раніше",
-        () =>
-          mutate("/queues/" + q.id + "/complete", {
-            ...reference(own),
-            labs: own.labs,
-          }),
-        "button secondary",
-      ),
-      btn(
-        "Підтвердити здачу",
-        () => {
-          const labs = selectedIn(grid);
-          if (!labs.length) {
-            toast("Познач здані лабораторні.", true);
-            return;
-          }
-          mutate("/queues/" + q.id + "/complete", { ...reference(own), labs });
-        },
-        "button primary",
-      ),
-    );
-  }
-  function fetchDay(date) {
-    return api("/schedule?date=" + encodeURIComponent(date));
-  }
-
-  function fetchWeek(date) {
-    return api("/schedule?view=week&date=" + encodeURIComponent(date));
-  }
-
-  async function loadScheduleView(view, value) {
-    if (S.busy) return;
-    const epoch = ++S.epoch;
-    S.scheduleView = view;
-    S.scheduleDate = value || S.scheduleDate || S.data.today;
-    S.scheduleLoading = true;
-    S.scheduleError = null;
-    S.loading = true;
-    render();
-    try {
-      const data = await (view === "week" ? fetchWeek(S.scheduleDate) : fetchDay(S.scheduleDate));
-      if (epoch !== S.epoch) return;
-      if (view === "week") S.weekSchedule = data;
-      else S.schedule = data;
-      S.fatal = null;
-    } catch (error) {
-      if (epoch === S.epoch) {
-        if (error.status === 401 || error.status === 403)
-          S.fatal = error.message;
-        else S.scheduleError = error.message;
-      }
-    } finally {
-      if (epoch === S.epoch) {
-        S.scheduleLoading = false;
-        S.loading = false;
-        render();
-      }
-    }
-  }
-
-  function loadSchedule(value) {
-    return loadScheduleView("day", value);
-  }
-
-  function loadWeek(value) {
-    return loadScheduleView("week", value);
-  }
-
-  function refreshSchedule() {
-    return S.scheduleView === "week"
-      ? loadWeek(S.scheduleDate)
-      : loadSchedule();
-  }
-  function lessonCard(slot, date) {
-    if(design) return design.lessonCard(slot, date);
-    const lessons = slot.lessons || [slot];
-    return el(
-      "article",
-      { class: "lesson" + (lessons.length ? "" : " lesson-empty") },
-      el(
-        "div",
-        { class: "lesson-number" },
-        slot.exam_time ? icon("schedule") : slot.number,
-        slot.exam_time ? null : el("small", {}, "пара"),
-      ),
-      el(
-        "div",
-        { class: "lesson-body" },
-        slot.exam_time ? el("small", {class:"lesson-time"}, slot.exam_time) : slot.startTime && slot.endTime
-          ? el(
-              "small",
-              { class: "lesson-time" },
-              slot.startTime + "–" + slot.endTime,
-            )
-          : null,
-        lessons.length
-          ? lessons.map((lesson) =>
-              el(
-                "div",
-                { class: "lesson-content" },
-                lesson.is_replacement ? badge("Заміна", "warning") : null,
-                el("h3", {}, lesson.subject),
-                lesson.teachers_raw?.length
-                  ? lesson.teachers_raw.map((t) =>
-                      el(
-                        "p",
-                        { class: "muted" },
-                        t.name + (t.room ? " · ауд. " + t.room : ""),
-                      ),
-                    )
-                  : el(
-                      "p",
-                      { class: "muted" },
-                      [lesson.teacher, lesson.room && "ауд. " + lesson.room]
-                        .filter(Boolean)
-                        .join(" · "),
-                    ),
-                lesson.note ? el("p", { class: "lesson-note" }, lesson.note) : null,
-              ),
-            )
-          : el("p", { class: "muted empty-lesson-label" }, "Заняття немає"),
-      ),
-    );
-  }
-  function dayTimeline(day) {
-    // Slots come from the server's bell schedule; actual lessons stay separate.
-    const slots = day.slots || day.lessons;
-    return slots.length ? el(
-      "div",
-      { class: "timeline" },
-      slots.map(slot => lessonCard(slot, day.date)),
-    ) : el("p", { class: "notice" }, "Занять немає.");
-  }
-  function scheduleDateLabel(date) {
-    return new Date(date + "T12:00:00Z").toLocaleDateString("uk-UA", {
-      day: "numeric",
-      month: "long",
-      timeZone: "Europe/Kyiv",
-    });
-  }
-  function weekView() {
-    return el(
-      "div",
-      { class: "week-schedule" },
-      (S.weekSchedule || []).map((day) =>
-        el(
-          "section",
-          {},
-          sectionTitle(day.day, scheduleDateLabel(day.date)),
-          day.source_day
-            ? el(
-                "p",
-                { class: "notice" },
-                "За розкладом: " +
-                  day.source_day +
-                  (day.working_day_archived ? " · Завершено" : ""),
-              )
-            : null,
-          day.replacement_status ? el("p", { class: "notice" }, day.replacement_status) : null,
-          dayTimeline(day),
-        ),
-      ),
-    );
-  }
-  function scheduleState() {
-    if (S.scheduleLoading)
-      return el(
-        "div",
-        {
-          class: "schedule-loading",
-          role: "status",
-          "aria-label": "Завантаження розкладу",
-        },
-        [1, 2, 3, 4, 5].map(() =>
-          el(
-            "div",
-            { class: "lesson-skeleton" },
-            el("i"),
-            el("span", {}, el("b"), el("b"), el("b")),
-          ),
-        ),
-      );
-    return el(
-      "div",
-      { class: "schedule-state", role: "alert" },
-      empty("Не вдалося завантажити розклад", S.scheduleError),
-      btn("Спробувати знову", refreshSchedule, "button primary"),
-    );
-  }
-  function tomorrow() {
-    const date = new Date(S.data.today + "T12:00:00Z");
-    date.setUTCDate(date.getUTCDate() + 1);
-    return date.toISOString().slice(0, 10);
-  }
-  function schedulePage() {
-    const data =
-        S.scheduleView === "day" &&
-        S.schedule?.date === S.scheduleDate &&
-        !S.scheduleLoading &&
-        !S.scheduleError
-          ? S.schedule
-          : null;
-    const segmentChoices = [
-      {
-        label: "Сьогодні",
-        selected: S.scheduleView === "day" && S.scheduleDate === S.data.today,
-        select: () => loadSchedule(S.data.today),
-      },
-      {
-        label: "Завтра",
-        selected: S.scheduleView === "day" && S.scheduleDate === tomorrow(),
-        select: () => loadSchedule(tomorrow()),
-      },
-      {
-        label: "Тиждень",
-        selected: S.scheduleView === "week",
-        select: () => loadWeek(),
-      },
-    ];
-    let segmentControl;
-    const segmentButtons = segmentChoices.map((choice, index) =>
-      btn(
-        choice.label,
-        () => segmentControl?.activate(index),
-        choice.selected ? "selected" : "",
-      ),
-    );
-    const segmentContainer = el("div", { class: "segments" }, segmentButtons);
-    segmentControl = attachLiquidLens(segmentContainer, {
-      buttons: segmentButtons,
-      selectedIndex: segmentChoices.findIndex((choice) => choice.selected),
-      onSelect: (index) => segmentChoices[index].select(),
-    });
-    return el(
-      "main",
-      {class:"schedule-screen"},
-      el(
-        "div",
-        { class: "page-title" },
-        design ? null : small("ТВІЙ НАВЧАЛЬНИЙ ДЕНЬ"),
-        el("h1", {}, "Розклад"),
-      ),
-      segmentContainer,
-      data?.source_day
-        ? el(
-            "p",
-            { class: "notice" },
-            (data.working_day_archived ? "Архівна робоча субота за розкладом: " : "Навчальний день за розкладом: ") +
-              data.source_day +
-              (data.working_day_archived ? " · Завершено" : ""),
-          )
-        : null,
-      data
-        ? el(
-            "div",
-            { class: "section-heading schedule-day" },
-            el("div", {}, el("h2", {}, data.day), small(scheduleDateLabel(data.date))),
-            badge(data.week_type === "denominator" ? "Знаменник" : "Чисельник"),
-          )
-        : null,
-      S.scheduleLoading || S.scheduleError
-        ? scheduleState()
-        : S.scheduleView === "week"
-          ? weekView()
-          : data
-            ? [
-                data.replacement_status ? el("p", { class: "notice" }, data.replacement_status) : null,
-                dayTimeline(data),
-              ]
-            : el("p", { class: "notice" }, "Занять немає."),
-    );
-  }
-  function inbox() {
-    const requests = S.data.swaps;
-    if (!requests.length) return null;
-    return el(
-      "section",
-      {},
-      el(
-        "div",
-        { class: "section-heading" },
-        el("h2", {}, "Обміни"),
-        badge(requests.length),
-      ),
-      requests.map((inv) =>
-        el(
-          "article",
-          { class: "request-card" },
-          el("strong", {}, inv.sender_name),
-          el(
-            "p",
-            { class: "muted" },
-            "Пропонує обмін місцями. Відповідь до " +
-                  new Date(inv.expires_at).toLocaleTimeString("uk-UA", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: "Europe/Kyiv",
-                  }),
-          ),
-          el(
-            "div",
-            { class: "button-row" },
-            btn(
-              "Погодитися",
-              () => mutate("/swaps/" + inv.token, { accept: true }),
-              "button primary",
-            ),
-            inv.status === "pending"
-              ? btn(
-                  "Відхилити",
-                  () => mutate("/swaps/" + inv.token, { accept: false }),
-                  "button secondary",
-                )
-              : null,
-          ),
-        ),
-      ),
-    );
-  }
-  function swapsPage(){
-    if(design)return design.swapsPage();
-    return el("main",{class:"page swaps-page"},btn("Назад",goBack,"back-button"),el("h1",{},"Обміни місцями"),inbox());
-  }
   async function logout(){
     try {const response=await fetch("/auth/logout",{method:"POST",credentials:"same-origin",headers:authHeaders()});if(!response.ok)throw new Error("Не вдалося вийти. Оновіть сторінку.");location.reload();}catch(error){toast(error.message,true);}
-  }
-  function profilePage() {
-    if(design) return design.profilePage();
-    const name = S.data.me.name;
-    return el(
-      "main",
-      {},
-      el(
-        "section",
-        { class: "profile-heading" },
-        el(
-          "div",
-          { class: "avatar" },
-          avatarFace(
-            "me",
-            name
-              .split(" ")
-              .map((n) => n[0])
-              .join("")
-              .slice(0, 2),
-          ),
-        ),
-        el("h1", {}, name),
-        small(isAdmin() ? "Режим адміністратора · ПІ-231" : "Студент · ПІ-231"),
-      ),
-      inbox(),
-      el(
-        "div",
-        { class: "notice" },
-        "Звичні кнопки залишилися в чаті. Твої дані однакові в боті та мініапці.",
-      ),
-      el(
-        "div",
-        { class: "action-stack" },
-        btn("Електронний журнал", () => openFeature("journal"), "button secondary"),
-        btn(
-          "Мої пропозиції предметів і викладачів",
-          () => openFeature("proposals"),
-          "button secondary",
-        ),
-        btn(
-          "Звернення та відповіді",
-          () => openFeature("bugs"),
-          "button secondary",
-        ),
-        btn("Допомога", () => openFeature("help"), "button secondary"),
-        S.data.me.is_admin ? btn("Керування групою", () => {
-          S.mode = 'admin';
-          navigate('admin');
-        }, "button secondary") : null,
-      ),
-      btn(initData ? "Повернутися до бота" : "До черг", () => initData ? tg?.close() : navigate('queues'), "button secondary"),
-      !initData ? btn("Вийти з акаунта", async () => {
-        try {
-          const response = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin', headers: authHeaders() });
-          if (!response.ok) throw new Error('Не вдалося вийти. Оновіть сторінку.');
-          location.reload();
-        } catch (error) { toast(error.message, true); }
-      }, "button secondary") : null,
-    );
-  }
-  function banForm(userId, name) {
-    const panel = sheet(
-        "Тимчасовий бан",
-        name + ". Студента буде прибрано з активних черг.",
-      ),
-      days = el("input", {
-        type: "number",
-        min: 1,
-        max: 36500,
-        value: 1,
-        required: true,
-        step: 1,
-        inputmode: "numeric",
-      }),
-      form = el(
-        "form",
-        {},
-        el("label", { class: "field" }, "На скільки днів?", days),
-        el(
-          "button",
-          { type: "submit", class: "button primary" },
-          "Підтвердити бан",
-        ),
-      );
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      mutate("/admin/users/" + userId, {
-        action: "ban",
-        days: Number(days.value),
-      });
-    });
-    panel.append(form);
-  }
-  function adminEntryForm(q, row) {
-    const panel = sheet(
-        row.name,
-        "Місце #" +
-          row.position +
-          (row.telegram_id > 0 ? " · ID: " + row.telegram_id : ""),
-      ),
-      position = el("input", {
-        type: "number",
-        min: 1,
-        step: 1,
-        value: row.position,
-        required: true,
-        inputmode: "numeric",
-      }),
-      move = el(
-        "form",
-        {},
-        el("label", { class: "field" }, "Перемістити на місце", position),
-        el(
-          "button",
-          { type: "submit", class: "button secondary" },
-          "Перемістити",
-        ),
-      );
-    move.addEventListener("submit", (event) => {
-      event.preventDefault();
-      mutate("/admin/entries/" + row.id, {
-        action: "move",
-        revision: row.entry_revision,
-        position: Number(position.value),
-      });
-    });
-    panel.append(move);
-    if(q.lesson && !row.vacant) {
-      const correct = response => mutate('/admin/entries/'+row.id,{action:'attendance',response,run_id:q.lesson.id,revision:row.entry_revision});
-      panel.append(small(q.lesson.states[String(row.id)] || 'Оновіть чергу'),
-        btn('Підтвердити присутність',()=>correct('present'),'button secondary'),
-        btn('Пропустити на цій парі',()=>correct('skipped'),'button secondary'),
-        btn('Завершити підхід з рештою робіт',()=>correct('finish'),'button secondary'));
-    }
-    if (!row.vacant)
-      panel.append(
-        btn(
-          "Позначити «Здав»",
-          () =>
-            mutate("/admin/entries/" + row.id, {
-              action: "complete",
-              revision: row.entry_revision,
-            }),
-          "button primary",
-        ),
-        btn(
-          "Тимчасовий бан",
-          () => banForm(row.user_id, row.name),
-          "button secondary",
-        ),
-      );
-    panel.append(
-      btn(
-        "Видалити з черги",
-        () =>
-          confirmSheet("Видалити запис?", row.name, () =>
-            mutate("/admin/entries/" + row.id, {
-              action: "remove",
-              revision: row.entry_revision,
-            }),
-          ),
-        "text-button danger",
-      ),
-    );
-  }
-  function addStudentsForm(q) {
-    const panel = sheet(
-        "Додати студентів",
-        "Кожне прізвище та ім’я — з нового рядка. Буде додано в кінець черги.",
-      ),
-      names = el("textarea", {
-        rows: 5,
-        maxlength: 4000,
-        required: true,
-        "aria-label": "Список студентів",
-      }),
-      form = el(
-        "form",
-        {},
-        el("label", { class: "field" }, "Прізвище та ім’я", names),
-        el(
-          "button",
-          { type: "submit", class: "button primary" },
-          "Додати студентів",
-        ),
-      );
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      mutate("/admin/queues/" + q.id, {
-        action: "add_students",
-        names: names.value
-          .split(/\r?\n/)
-          .map((n) => n.trim())
-          .filter(Boolean),
-      });
-    });
-    panel.append(form);
-  }
-  function adminPage() {
-    if(design) return design.adminPage();
-    const sections = [
-      [
-        "admin-history",
-        "Активні черги",
-        "Учасники та результати здачі",
-      ],
-      ["admin-group", "Студенти групи", "Пошук, ПІБ, обмеження та бан"],
-      [
-        "admin-subjects",
-        "Предмети й викладачі",
-        "Каталог предметів та викладачів",
-      ],
-      [
-        "admin-replacements",
-        "Розклад і заміни",
-        "Автоматичні заміни, підтвердження та редагування",
-      ],
-      ["admin-saturdays", "Робочі суботи", "Дата, день розкладу та тип тижня"],
-    ];
-    if (S.data.me.is_owner)
-      sections.push([
-        "owner",
-        "Налаштування власника",
-        "Оголошення, техроботи, адміністратори та звернення",
-      ]);
-    return el(
-      "main",
-      {},
-      el(
-        "div",
-        { class: "modebar" },
-        "Режим адміністратора · ID доступні лише тут",
-      ),
-      el(
-        "div",
-        { class: "page-title" },
-        el("h1", {}, "Керування"),
-        small("Усі інструменти групи в одному місці."),
-      ),
-      el(
-        "div",
-        { class: "more-list admin-categories" },
-        sections.map(([key, title, description]) =>
-          btn(
-            [icon(({'admin-history':'queues','admin-group':'users','admin-subjects':'mortarboard','admin-replacements':'schedule','admin-saturdays':'schedule',owner:'owner'})[key]),el('span',{},el("strong", {}, title), small(description)), icon("arrow")],
-            () => openFeature(key),
-            "more-row admin-nav-row",
-          ),
-        ),
-      ),
-      sectionTitle("Поточні черги", String(S.data.queues.length)),
-      btn("Створити чергу", () => openFeature("create"), "button secondary"),
-      el("div", { class: "subject-list" }, S.data.queues.map(subjectCard)),
-    );
   }
   function registrationPage() {
     const name = el("input", {
@@ -1919,27 +576,11 @@
         submit.textContent = "Зареєструватися";
       }
     });
-    if (design) return design.accessPage(
+    return design.accessPage(
       el("div", {class: "access-actions"},
-        el("h2", {}, "Ти тут уперше"),
-        el("p", {}, "Вкажи прізвище та ім’я, щоб знайти твій запис у групі."),
+        el("h2", {}, "Ви тут уперше"),
+        el("p", {}, "Вкажіть прізвище та ім’я, щоб знайти ваш запис у групі."),
         form),
-    );
-    return el(
-      "main",
-      {},
-      el(
-        "div",
-        { class: "page-title" },
-        badge("Перший вхід"),
-        el("h1", {}, "Вітаємо в ПІ-231"),
-        el(
-          "p",
-          { class: "muted" },
-          "Вкажи справжні прізвище та ім’я. Якщо тебе вже додали до черги, запис буде під’єднано автоматично.",
-        ),
-      ),
-      form,
     );
   }
   const studentProfiles=new Map();
@@ -1997,11 +638,11 @@
     // Keep navigation connected: detaching its lens cancels CSS interpolation.
     if (root.removeChild && navCache?.node.parentNode === root) {
       [...root.children].forEach(node => { if (node !== navCache.node) root.removeChild(node); });
-      if (design ? Boolean(S.data && (initData || browserSession.authenticated)) : !S.queue) root.insertBefore(topbar(), navCache.node);
-    } else root.replaceChildren(...((design ? !S.data || (!initData && !browserSession.authenticated) : S.queue) ? [] : [topbar()]));
+      if (S.data && (initData || browserSession.authenticated)) root.insertBefore(topbar(), navCache.node);
+    } else root.replaceChildren(...(!S.data || (!initData && !browserSession.authenticated) ? [] : [topbar()]));
     if (!initData && !browserSession.authenticated) {
       root.append(
-        loginPage(),
+        design.loginPage(),
       );
       return;
     }
@@ -2031,7 +672,7 @@
           "div",
           { class: "loading", role: "status" },
           el("span", { class: "spinner" }),
-          "Збираємо твій простір…",
+          "Завантажуємо…",
         ),
       );
       return;
@@ -2041,19 +682,19 @@
       return;
     }
     const page = S.feature
-        ? (design && S.feature==='help' ? design.helpPage() : features.page(S.feature))
+        ? (S.feature==='help' ? design.helpPage() : features.page(S.feature))
         : S.queue
           ? queuePage()
           : S.tab === "schedule"
             ? schedulePage()
             : S.tab === "swaps"
-            ? swapsPage()
+            ? design.swapsPage()
             : S.tab === "profile"
-              ? profilePage()
+              ? design.profilePage()
               : S.tab === "admin" && isAdmin()
-                ? adminPage()
-                : S.tab === 'home' ? homePage() : queuesPage();
-    design?.decorate(page);
+                ? design.adminPage()
+                : S.tab === 'home' ? design.homePage() : design.queuesPage();
+    design.decorate(page);
     const nav = bottomnav();
     if (root.insertBefore && nav.parentNode === root) root.insertBefore(page, nav);
     else root.append(page, nav);
@@ -2099,9 +740,12 @@
     enrichStudents,
     pairPlanText,
   });
-  design = window.createPI231Design?.({S, el, btn, small, api, sheet, closeSheet, navigate, goBack, openFeature, openQueue,
+  design = window.createPI231Design({S, el, btn, small, api, sheet, closeSheet, navigate, goBack, openFeature, openQueue,
     avatarFace, consultation, labText, pairPlanText, isAdmin, render, toast, appearanceSettings, setAppearance,
     mutate, load, logout, completionForm, adminEntryForm, confirmSheet, reference, download, browserSession, loginFailureMessage, initData, filteredQueues, queueTypes});
+  const scheduleScreen = window.createPI231Schedule({S, api, attachLiquidLens, badge, btn, design, el, empty, render, sectionTitle, small});
+  const queueScreen = window.createPI231Queue({S, badge, btn, closeSheet, confirmSheet, consultation, design, el, features,
+    icon, isAdmin, labText, mutate, reference, sheet, small, tg, toast});
   window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change',()=>{if(presentation.theme==='system')theme();});
   async function openInitialFeature() {
     if (S.fatal || !S.data?.me.is_registered) return;
@@ -2120,7 +764,7 @@
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !S.busy) closeSheet();
   });
-  window.setInterval(() => {features?.tick?.();design?.tick?.();}, 1000);
+  window.setInterval(() => {features?.tick?.();design.tick();}, 1000);
   window.setInterval(() => {
     if(document.visibilityState === 'visible' && S.queue && !S.busy && !S.loading && !document.querySelector('.sheet')) void load();
   }, 15000);
@@ -2145,22 +789,6 @@
   tg?.ready();
   tg?.expand();
   render();
-  function loginPage() {
-    if(design) return design.loginPage();
-    const panel = el('main', {class: 'login-page'},
-      el('h1', {}, 'Твій простір ПІ-231'),
-      el('p', {class: 'muted'}, 'Черги, розклад і оцінки — з телефона чи комп’ютера.'),
-    );
-    if (!browserSession.ready) panel.append(el('p', {role: 'status'}, 'Перевіряю вхід…'));
-    else if (browserSession.enabled) {
-      if (new URLSearchParams(location.search).get('login') === 'failed')
-        panel.append(el('p', {class: 'notice', role: 'alert'}, loginFailureMessage(new URLSearchParams(location.search).get('reason'))));
-      panel.append(el('a', {href: '/auth/telegram/start', class: 'button primary'}, 'Увійти через Telegram'),
-        el('p', {class: 'muted'}, 'Підтвердь свій акаунт у Telegram. Твої записи під’єднаються автоматично.'));
-    } else panel.append(el('p', {class: 'notice'}, 'Вхід у браузері поки не налаштовано. Відкрий мініапку через меню бота в Telegram.'));
-    panel.append(btn('Додати на головний екран', async () => toast(await window.PI231PWA?.install() || 'Скористайся меню браузера → Встановити застосунок.'), 'button secondary'));
-    return panel;
-  }
   async function startApp() {
     if (!initData) {
       try {

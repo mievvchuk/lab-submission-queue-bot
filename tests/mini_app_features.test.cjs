@@ -69,13 +69,11 @@ function setup(transport, helpers = {}) {
     Date,
     FileReader: class {},
   });
-  vm.runInContext(
-    fs.readFileSync(
-      path.join(__dirname, "../queue_bot/mini_app/static/features.js"),
-      "utf8",
-    ),
-    context,
-  );
+  for (const file of ["journal.js", "features.js"])
+    vm.runInContext(
+      fs.readFileSync(path.join(__dirname, "../queue_bot/mini_app/static", file), "utf8"),
+      context,
+    );
   const S = {
     epoch: 0,
     busy: false,
@@ -186,7 +184,7 @@ test('back follows the entry tab and nested feature routes', async () => {
   for (const tab of ['home', 'schedule', 'profile']) {
     S.tab = tab;
     await features.open('help');
-    descendants(features.page('help')).find(n => n.tag === 'button' && n.textContent === 'Назад').events.click();
+    descendants(features.page('help')).find(n => n.tag === 'button' && n.textContent.trim() === 'Назад').events.click();
     assert.equal(targets.at(-1), tab);
   }
   S.mode = 'admin';

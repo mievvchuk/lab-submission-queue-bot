@@ -208,8 +208,8 @@ async def test_pwa_assets_are_public_and_real_api_stays_private(client):
 @pytest.mark.asyncio
 async def test_video_guides_are_seekable_public_media_without_exposing_api(client):
     from queue_bot.web import GUIDE_ASSETS
-    topics = ('join', 'complete', 'swap', 'appearance', 'install-phone', 'install-desktop')
-    assert len(GUIDE_ASSETS) == 18
+    topics = ('join', 'install-phone', 'install-desktop')
+    assert len(GUIDE_ASSETS) == 9
     for topic in topics:
         url = '/app/guide-' + topic
         response = await client.get(url + '.mp4?v=voice-2', headers={'Range': 'bytes=0-127'})
