@@ -37,7 +37,7 @@ def migrate_example(conn):
     assert subjects.load_subjects(conn) == original
 
 
-def test_sqlite_catalog(conn):
+def test_catalog_tables_round_trip(conn):
     migrate_example(conn)
 
 
