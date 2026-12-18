@@ -57,12 +57,12 @@ async def test_starts_at_0835_kyiv_once_and_stops_at_end(conn, queue):
     assert queues.get_user_position(conn, 1, queue) == 1
 
 
-def test_restart_during_pair_does_not_reset_attendance(conn, queue, db_path):
+def test_restart_during_pair_does_not_reset_attendance(conn, queue, db_url):
     check(conn, '2026-11-03T08:35:00')
     run = attendance.active_run(conn, queue, now=at('2026-11-03T08:35:00'))
     row = attendance.members(conn, run['id'])[0]
     attendance.respond(conn, 1, row['token'], 'late', minutes=15, now=at('2026-11-03T08:35:00'))
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         check(reopened, '2026-11-03T08:35:00')
         current = attendance.active_run(reopened, queue, now=at('2026-11-03T08:35:00'))
@@ -314,9 +314,9 @@ def test_empty_queue_is_active_before_student_joins_during_scheduled_pair(conn, 
     assert conn.execute('SELECT COUNT(*) FROM lesson_messages').fetchone()[0] == 1
 
 
-def test_permanent_signup_survives_restart_and_next_pair(conn, queue, db_path):
+def test_permanent_signup_survives_restart_and_next_pair(conn, queue, db_url):
     check(conn, '2026-11-03T08:35:00')
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         check(reopened, '2026-11-03T08:40:00')
         assert queues.get_session(reopened, queue)['status'] == 'open'
@@ -385,12 +385,12 @@ async def test_end_keeps_signup_and_preserves_partial_results_and_pending_approa
     assert attendance.members(conn, run['id'])[0]['state'] == 'pending'
 
 
-def test_stopped_lesson_keeps_signup_after_restart(conn, queue, db_path, monkeypatch):
+def test_stopped_lesson_keeps_signup_after_restart(conn, queue, db_url, monkeypatch):
     check(conn, '2026-11-03T08:35:00')
     monkeypatch.setattr(attendance, 'now_seconds', lambda: at('2026-11-03T08:40:00'))
     attendance.stop(conn, 100, queue)
     assert queues.get_session(conn, queue)['status'] == 'open'
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         # Direct tick stops only the lesson when timetable JSON is unavailable.
         attendance.tick(reopened, now=at('2026-11-03T09:50:00'))

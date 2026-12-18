@@ -11,28 +11,6 @@ from tests.test_mini_app import client, headers
 SUBJECTS = [{'id':1,'name':'Програмування','teachers':[]}]
 
 
-def test_sqlite_additive_migration_preserves_existing_users(tmp_path):
-    import sqlite3
-    from queue_bot.storage import database
-    path = str(tmp_path / 'legacy.db')
-    old = sqlite3.connect(path)
-    cutoff = next(i for i,s in enumerate(database.MIGRATIONS) if 'ALTER TABLE users ADD COLUMN deleted_at' in s)
-    for migration in database.MIGRATIONS[:cutoff]:
-        old.executescript(migration)
-    old.execute(f'PRAGMA user_version = {cutoff}')
-    old.execute("INSERT INTO users(telegram_id,full_name) VALUES (1,'Петренко Іван')")
-    old.commit()
-    old.close()
-    migrated = database.connect(path)
-    try:
-        assert users.get_user(migrated,1)['full_name'] == 'Петренко Іван'
-        assert users.get_user(migrated,1)['deleted_at'] is None
-        journal.submit(migrated,1,SUBJECTS,payload())
-        assert journal.view(migrated,1,SUBJECTS,period='2026-2027:1')['records'][0]['grade'] == 5
-    finally:
-        migrated.close()
-
-
 def payload(**values):
     return {'period':'2026-2027:1','subject_key':'програмування','kind':'lab','number':1,
             'grade':5,'note':'Захистив на парі',**values}

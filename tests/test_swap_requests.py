@@ -35,10 +35,10 @@ def test_pending_duplicate_and_reverse_blocked_until_exact_deadline(conn, pair):
     assert queues.get_entry(conn, a)['position'] == 1
 
 
-def test_request_survives_restart_and_expires_for_both_answers(conn, pair, db_path):
+def test_request_survives_restart_and_expires_for_both_answers(conn, pair, db_url):
     a, b = pair
     request = swap_requests.create(conn, 1, a, b, now=NOW)
-    reopened = database.connect(db_path)
+    reopened = database.connect(db_url)
     try:
         for accept in (False, True):
             with pytest.raises(BotError, match='10 хв'):

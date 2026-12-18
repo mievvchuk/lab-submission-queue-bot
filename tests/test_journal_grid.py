@@ -1,5 +1,4 @@
 import json
-import sqlite3
 
 import pytest
 
@@ -7,7 +6,6 @@ from queue_bot.services import journal, users
 from queue_bot.services.errors import BotError, PermissionDenied
 from queue_bot.services.journal_layout import layout, summary
 from queue_bot.storage import database
-from queue_bot.storage.journal_grid_schema import GRID_COPY
 
 
 SUBJECTS = [{'id':1,'name':'Тестовий модуль Епсилон','teachers':[]}]
@@ -70,34 +68,6 @@ def test_invalid_cell_is_rejected_without_creating_a_grade(conn,make_user,extra)
     with pytest.raises(BotError):
         journal.submit(conn,1,SUBJECTS,values(**extra))
     assert conn.execute('SELECT COUNT(*) FROM journal_cells').fetchone()[0] == 0
-
-
-def test_v1_records_and_audit_migrate_without_overwriting_later_edits(tmp_path):
-    path = str(tmp_path/'old-journal.db')
-    old=sqlite3.connect(path)
-    cutoff = next(i for i, migration in enumerate(database.MIGRATIONS) if 'CREATE TABLE IF NOT EXISTS journal_cells' in migration)
-    for migration in database.MIGRATIONS[:cutoff]: old.executescript(migration)
-    old.execute(f'PRAGMA user_version = {cutoff}')
-    old.execute("INSERT INTO users(id,telegram_id,full_name) VALUES (1,1,'Петренко Іван')")
-    old.execute('''INSERT INTO journal_records(id,user_id,period,subject_key,subject_name,kind,number,grade,status)
-        VALUES (7,1,'2026-2027:1',?,'Тестовий модуль Епсилон','lab',1,4,'approved')''',(KEY,))
-    old.execute("INSERT INTO journal_events(record_id,actor_id,action,snapshot) VALUES (7,100,'approved','{}')")
-    old.commit();old.close()
-    conn=database.connect(path)
-    try:
-        result=journal.view(conn,1,SUBJECTS,period='2026-2027:1')
-        assert result['records'][0]['id']=='legacy:7'
-        assert result['records'][0]['part']==1
-        journal.submit(conn,1,SUBJECTS,values(record_id=7,revision=0,number=2,grade=5))
-        new=journal.submit(conn,1,SUBJECTS,values(grade=3))
-        conn.executescript(GRID_COPY)
-        assert conn.execute('SELECT COUNT(*) FROM journal_cells').fetchone()[0] == 2
-        assert conn.execute('SELECT COUNT(*) FROM journal_cell_events').fetchone()[0] == 3
-        assert conn.execute('SELECT grade FROM journal_records WHERE id=7').fetchone()[0] == 4
-        assert conn.execute('SELECT grade FROM journal_cells WHERE id=?',(new,)).fetchone()[0] == 3
-        result=journal.view(conn,1,SUBJECTS,period='2026-2027:1')
-        assert next(r for r in result['records'] if r['id']=='legacy:7')['number']==2
-    finally: conn.close()
 
 
 @pytest.mark.parametrize('name,first,second',[

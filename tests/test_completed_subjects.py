@@ -37,12 +37,12 @@ def test_final_class_stays_until_end_and_does_not_reappear_at_next_slot(conn, fi
     assert schedule.read_schedule(conn) == data
 
 
-def test_hidden_subject_count_stays_zero_after_restart_and_can_be_restored(conn, db_path, finished_course):
+def test_hidden_subject_count_stays_zero_after_restart_and_can_be_restored(conn, db_url, finished_course):
     start, data = finished_course
     now = start.replace(hour=10)
     next_week = (start+timedelta(days=7)).date()
     schedule.get_actual_schedule(conn, data, next_week, now=now)
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         plan, = schedule.get_remaining_pairs(reopened, now=now, project_finish=False).values()
         assert plan['remaining'] == 0
@@ -103,7 +103,7 @@ async def test_bot_and_miniapp_hide_zero_count_subjects(conn, client):
     assert 'МН' not in schedule.format_schedule_for_date(conn, schedule.read_schedule(conn), target)
 
 
-def test_completed_subject_stays_hidden_after_timetable_is_replaced_and_reopened(conn, db_path, finished_course):
+def test_completed_subject_stays_hidden_after_timetable_is_replaced_and_reopened(conn, db_url, finished_course):
     start, data = finished_course
     after_last = start.replace(hour=9, minute=50)
     next_week = (start + timedelta(days=7)).date()
@@ -114,7 +114,7 @@ def test_completed_subject_stays_hidden_after_timetable_is_replaced_and_reopened
     schedule.replace_schedule_from_backup(conn, {'friday': [
         {'pair': 2, 'subject': 'МН'}, {'pair': 3, 'subject': 'ТБМ'}]})
 
-    with closing(connect(db_path)) as reopened:
+    with closing(connect(db_url)) as reopened:
         updated = schedule.read_schedule(reopened)
         lessons, _ = schedule.get_actual_schedule(reopened, updated, next_week, now=after_last)
         assert [lesson['subject'] for lesson in lessons] == ['ТБМ']

@@ -433,7 +433,7 @@ def test_lesson_note_from_schedule_json_reaches_text_and_mini_app(conn):
     assert '📝 <i>Остання пара</i>' in schedule.format_schedule_for_date(conn, data, thursday)
     assert all(not item['note'] for item in lessons if item is not web)
 
-def test_schedule_import_preserves_legacy_edits_and_runs_once(tmp_path):
+def test_schedule_import_preserves_legacy_edits_and_runs_once(tmp_path, db_url):
     import json
 
     from queue_bot.storage import database as db
@@ -447,8 +447,7 @@ def test_schedule_import_preserves_legacy_edits_and_runs_once(tmp_path):
             "denominator": [{"number": 2, "subject": "Знаменник", "teacher": "Третій", "room": "102"}],
         },
     }), encoding="utf-8")
-    database = str(tmp_path / "schedule.db")
-    conn = db.connect(database)
+    conn = db.connect(db_url)
     schedule.import_legacy_schedule(conn, str(source))
     data = schedule.read_schedule(conn)
     numerator = schedule.get_base_schedule_for_day(data, "wednesday", "numerator")
@@ -457,7 +456,7 @@ def test_schedule_import_preserves_legacy_edits_and_runs_once(tmp_path):
     conn.close()
 
     source.unlink()
-    conn = db.connect(database)
+    conn = db.connect(db_url)
     try:
         schedule.import_legacy_schedule(conn, str(source))
         data = schedule.read_schedule(conn)
@@ -669,7 +668,7 @@ async def test_remaining_pairs_list_uses_catalog_names(conn, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_remaining_pair_notices_send_once_at_each_threshold(conn, monkeypatch, db_path):
+async def test_remaining_pair_notices_send_once_at_each_threshold(conn, monkeypatch, db_url):
     from unittest.mock import AsyncMock
     from queue_bot.services import schedule_notifier, updates
     from queue_bot.storage.database import connect
@@ -684,7 +683,7 @@ async def test_remaining_pair_notices_send_once_at_each_threshold(conn, monkeypa
     monkeypatch.setattr(updates, "get_active_user_ids", lambda conn: [100])
     bot = object()
     await schedule_notifier.notify_remaining_pairs(bot, conn, now=before)
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         await schedule_notifier.notify_remaining_pairs(bot, reopened, now=before)
         after_first = before.replace(hour=9, minute=50)

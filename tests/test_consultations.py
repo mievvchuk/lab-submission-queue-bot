@@ -47,11 +47,11 @@ async def test_manual_start_uses_presence_and_existing_call_order(conn, consulta
     assert [dict(e) for e in queues.get_entries(conn, sid)] == before
 
 
-def test_scheduled_start_survives_restart_and_is_consumed_once(conn, consultation, db_path):
+def test_scheduled_start_survives_restart_and_is_consumed_once(conn, consultation, db_url):
     sid, clock = consultation
     begins = clock[0] + 600
     consultations.configure(conn, 100, sid, minutes=60, starts_at=begins)
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         consultations.tick(reopened, now=begins - 1)
         assert attendance.active_run(reopened, sid, now=begins) is None

@@ -2,6 +2,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from tests.conftest import fail_admin_log
+
 from queue_bot.storage import database as db
 from queue_bot.services import queues, restrictions, users
 from queue_bot.services.errors import BotError
@@ -41,15 +43,14 @@ def test_delete_queue_requires_admin_and_rolls_back_on_audit_failure(conn, make_
     queues.join_queue(conn, 1, session)
     with pytest.raises(BotError):
         queues.delete_session(conn, 1, session)
-    conn.execute("CREATE TRIGGER fail_delete_log BEFORE INSERT ON admin_log "
-                 "WHEN NEW.action = 'delete_session' BEGIN SELECT RAISE(ABORT, 'audit failure'); END")
+    fail_admin_log(conn, 'delete_session', 'audit failure')
     with pytest.raises(Exception, match="audit failure"):
         queues.delete_session(conn, 100, session)
     assert queues.get_session(conn, session)
     assert queues.get_user_position(conn, 1, session) == 1
 
 
-def test_subgroup_persists_and_validates(conn, db_path, make_user):
+def test_subgroup_persists_and_validates(conn, db_url, make_user):
     make_user(1, "Петренко Іван")
     conn.execute("UPDATE users SET subgroup = NULL WHERE telegram_id = 1")
     assert users.get_user(conn, 1)["subgroup"] is None
@@ -57,7 +58,7 @@ def test_subgroup_persists_and_validates(conn, db_path, make_user):
         with pytest.raises(BotError):
             users.set_subgroup(conn, 1, invalid)
     users.set_subgroup(conn, 1, 2)
-    reopened = db.connect(db_path)
+    reopened = db.connect(db_url)
     assert users.get_user(reopened, 1)["subgroup"] == 2
     reopened.close()
     users.set_subgroup(conn, 1, 1)
@@ -124,24 +125,6 @@ async def test_delete_confirmation_clears_state(conn, make_user):
     await admin_queue_callback(callback, state, conn, [])
     assert queues.get_session(conn, session) is None
     state.clear.assert_awaited()
-
-
-def test_migration_preserves_existing_users_and_queues(tmp_path):
-    import sqlite3
-
-    conn = sqlite3.connect(str(tmp_path / "legacy.db"), isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    for script in db.MIGRATIONS[:-1]:
-        conn.executescript(script)
-    conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 1}")
-    conn.execute("INSERT INTO users (telegram_id, full_name) VALUES (1, 'Петренко Іван')")
-    conn.execute("INSERT INTO queue_sessions (subject_id, teacher_id) VALUES (1, 1)")
-    db.migrate_sqlite(conn)
-    db.migrate_sqlite(conn)
-    assert users.get_user(conn, 1)["full_name"] == "Петренко Іван"
-    assert users.get_user(conn, 1)["subgroup"] is None
-    assert queues.get_session(conn, 1)
-    conn.close()
 
 
 @pytest.mark.asyncio

@@ -11,7 +11,7 @@ from queue_bot.services import admins, users, schedule
 from queue_bot.services.errors import BotError, PermissionDenied
 from queue_bot.services.lesson_scheduler import subject_name
 from queue_bot.services.journal_layout import layout, summary
-from queue_bot.storage.database import transaction, PGConnectionWrapper
+from queue_bot.storage.database import transaction
 
 
 def current_period():
@@ -111,8 +111,7 @@ def _record(conn, record_id):
         record_id = f'legacy:{record_id}'
     if not isinstance(record_id, str) or not re.fullmatch(r'(?:[a-f0-9]{32}|legacy:[1-9][0-9]*)', record_id):
         raise BotError('Оберіть запис журналу.')
-    lock = ' FOR UPDATE' if isinstance(conn, PGConnectionWrapper) else ''
-    row = conn.execute('SELECT * FROM journal_cells WHERE id = ? AND deleted_at IS NULL' + lock, (record_id,)).fetchone()
+    row = conn.execute('SELECT * FROM journal_cells WHERE id = ? AND deleted_at IS NULL FOR UPDATE', (record_id,)).fetchone()
     if not row:
         raise BotError('Запис журналу не знайдено.')
     return row

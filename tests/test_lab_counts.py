@@ -1,4 +1,3 @@
-import sqlite3
 
 import pytest
 
@@ -77,28 +76,6 @@ def test_edit_is_own_only_closed_allowed_banned_rejected(conn, make_user):
     restrictions.set_restriction(conn, 100, users.get_user(conn, 1)['id'], days=1)
     with pytest.raises(BotError):
         queues.set_own_lab_selection(conn, 1, sid, [3], planned_minutes=20)
-
-
-def test_old_sqlite_migrates_without_filling_unknown_counts(tmp_path):
-    path = str(tmp_path / 'old.db')
-    raw = sqlite3.connect(path, isolation_level=None)
-    # Before the four additive workload migrations: count, minutes, passed count, identities.
-    for migration in database.MIGRATIONS[:-5]:
-        raw.executescript(migration)
-    raw.execute(f'PRAGMA user_version = {len(database.MIGRATIONS) - 5}')
-    raw.execute("INSERT INTO users (telegram_id, full_name) VALUES (1, 'Петренко Іван')")
-    raw.execute('INSERT INTO queue_sessions (subject_id, teacher_id) VALUES (1, 1)')
-    raw.execute('INSERT INTO queue_entries (session_id, user_id, position) VALUES (1, 1, 1)')
-    raw.close()
-    conn = database.connect(path)
-    try:
-        assert queues.get_entries(conn, 1)[0]['lab_count'] is None
-        assert queues.get_entries(conn, 1)[0]['planned_minutes'] is None
-        assert queues.get_entries(conn, 1)[0]['labs_passed'] == 0
-        assert queues.get_entries(conn, 1)[0]['selected_labs'] is None
-        assert queues.get_entries(conn, 1)[0]['full_name'] == 'Петренко Іван'
-    finally:
-        conn.close()
 
 
 @pytest.mark.parametrize('count,minutes,want', [(None, None, ''), (1, 5, '1 лаб. · ≈5 хв'), (2, 17, '2 лаб. · ≈17 хв'), (None, 20, '≈20 хв'), (3, None, '3 лаб.')])

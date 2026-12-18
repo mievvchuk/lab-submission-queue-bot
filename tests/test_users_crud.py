@@ -1,5 +1,4 @@
 import pytest
-import sqlite3
 
 from queue_bot.services import admins, queues, restrictions, users
 from queue_bot.services.errors import BotError, PermissionDenied

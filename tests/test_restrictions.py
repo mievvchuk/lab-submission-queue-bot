@@ -31,10 +31,10 @@ def test_timed_ban_removes_entries_and_expires_without_restoring_places(conn, st
     assert queues.get_user_position(conn, 1, sid) is None
 
 
-def test_ban_survives_connection_restart(conn, db_path, student):
+def test_ban_survives_connection_restart(conn, db_url, student):
     now = datetime.now(timezone.utc)
     restrictions.set_restriction(conn, 100, student['id'], days=1, now=now)
-    other = db.connect(db_path)
+    other = db.connect(db_url)
     try:
         assert restrictions.restriction_message(other, 1, now=now)
         assert restrictions.restriction_message(other, 1, now=now + timedelta(days=1)) is None
@@ -125,26 +125,6 @@ def test_unblock_from_blocked_list_is_explicit_not_toggle(conn):
     restrictions.clear_restriction(conn, 100, user['id'])
     restrictions.clear_restriction(conn, 100, user['id'])
     assert restrictions.restriction_message(conn, 5) is None
-
-
-def test_sqlite_upgrade_preserves_existing_user_and_queue(tmp_path):
-    import sqlite3
-    path = str(tmp_path / 'older.db')
-    old = sqlite3.connect(path, isolation_level=None)
-    for migration in db.MIGRATIONS[:-1]:
-        old.executescript(migration)
-    old.execute(f'PRAGMA user_version = {len(db.MIGRATIONS) - 1}')
-    old.execute("INSERT INTO users (telegram_id, full_name) VALUES (1, 'Петренко Іван')")
-    old.execute('INSERT INTO queue_sessions (subject_id, teacher_id) VALUES (1, 1)')
-    old.execute('INSERT INTO queue_entries (session_id, user_id, position) VALUES (1, 1, 1)')
-    old.close()
-    upgraded = db.connect(path)
-    try:
-        assert users.get_user(upgraded, 1)['banned_until'] is None
-        assert queues.get_user_position(upgraded, 1, 1) == 1
-        assert queues.get_session(upgraded, 1)['status'] == 'open'
-    finally:
-        upgraded.close()
 
 
 def test_expired_ban_restores_notifications_without_student_message(conn, student, monkeypatch):

@@ -15,18 +15,19 @@ from queue_bot.services import restrictions
 from tests.test_mini_app import client, headers
 
 
-def test_postgres_session_insert_uses_hash_key_without_returning_id():
-    from queue_bot.storage.database import PGConnectionWrapper, BROWSER_SESSIONS_SCHEMA, PG_SCHEMA
+def test_session_insert_is_sent_as_written_without_returning_id():
+    from queue_bot.storage.database import Database
+    from queue_bot.storage.schema import SCHEMA
     raw = MagicMock()
     raw.closed = False
-    conn = PGConnectionWrapper(raw, 'unused-offline-dsn')
+    conn = Database(raw, 'unused-offline-dsn')
     raw.cursor.return_value.execute.reset_mock()
     conn.execute('INSERT INTO browser_sessions (token_hash, uid, csrf, expires) VALUES (?, ?, ?, ?)',
                  ('hash', 1, 'csrf', 123))
     raw.cursor.return_value.execute.assert_called_once_with(
         'INSERT INTO browser_sessions (token_hash, uid, csrf, expires) VALUES (%s, %s, %s, %s)',
         ('hash', 1, 'csrf', 123))
-    assert BROWSER_SESSIONS_SCHEMA in PG_SCHEMA
+    assert 'CREATE TABLE IF NOT EXISTS browser_sessions' in SCHEMA
 
 
 @pytest.fixture
@@ -126,7 +127,7 @@ async def test_browser_session_still_enforces_late_ban_and_expiry(client, conn, 
 
 
 @pytest.mark.asyncio
-async def test_login_survives_new_app_and_database_connection(client, db_path, login_config, monkeypatch, signing_key):
+async def test_login_survives_new_app_and_database_connection(client, db_url, login_config, monkeypatch, signing_key):
     from aiohttp.test_utils import TestClient, TestServer
     from queue_bot.storage.database import connect
     from queue_bot.web import create_web_app
@@ -134,7 +135,7 @@ async def test_login_survives_new_app_and_database_connection(client, db_path, l
     response, _ = await login(client, monkeypatch, signing_key)
     sid = response.cookies[auth.SESSION_COOKIE].value
     assert int(response.cookies[auth.SESSION_COOKIE]['max-age']) == 7 * 86400
-    conn = connect(db_path)
+    conn = connect(db_url)
     try:
         stored = conn.execute('SELECT * FROM browser_sessions').fetchone()
         assert stored['token_hash'] == auth.digest(sid) and stored['token_hash'] != sid

@@ -23,12 +23,12 @@ def test_saturday_moves_to_archive_at_1330_without_losing_history(conn, monkeypa
     assert working_days.get_working_saturday(conn, '2026-11-14') is None
 
 
-def test_archive_survives_restart_and_uses_kyiv_clock(conn, db_path):
+def test_archive_survives_restart_and_uses_kyiv_clock(conn, db_url):
     from queue_bot.storage.database import connect
     working_days.set_working_saturday(conn, '2026-10-31', 'monday')
     # 11:30 UTC is 13:30 Kyiv after the October clock change.
     now = datetime.fromisoformat('2026-10-31T11:30:00+00:00')
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         active, archived = working_days.split_working_saturdays(reopened, now=now)
         assert active == [] and archived[0]['date'] == '2026-10-31'

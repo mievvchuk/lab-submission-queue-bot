@@ -223,9 +223,9 @@ async def test_unresolved_announcement_cannot_be_reported_as_no_changes(vision):
         await recognize()
 
 
-def test_source_note_migration_preserves_existing_replacements(tmp_path):
+def test_source_note_migration_preserves_existing_replacements(db_url):
     from queue_bot.storage.database import connect
-    path = str(tmp_path / 'notes.db')
+    path = db_url
     conn = connect(path)
     item = dict(date='2026-11-17', lesson_number=1, new_subject='Предмет', source_note='Оголошення')
     replacements.save_replacement(conn, item)

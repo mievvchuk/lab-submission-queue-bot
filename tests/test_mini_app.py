@@ -484,11 +484,12 @@ def test_card_query_count_does_not_grow_with_list(conn, make_user):
         if active:
             attendance.start(conn, 100, sessions[-1]['id'])
         queries = []
-        conn.set_trace_callback(queries.append)
+        execute = conn.execute
+        conn.execute = lambda sql, params=(): (queries.append(sql), execute(sql, params))[1]
         try:
             cards = queue_cards(conn, subjects, sessions, 1, {})
         finally:
-            conn.set_trace_callback(None)
+            del conn.execute
         assert len(queries) == (3 if active else 2)
         assert cards == [queue_view(conn, subjects, row, 1, pair_plans={}) for row in sessions]
         assert cards[-1]['my_position'] == 3 and cards[-1]['count'] == 1

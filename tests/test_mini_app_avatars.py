@@ -106,8 +106,7 @@ async def test_student_photo_not_returned_after_admin_loses_permission(client, c
     original = bot.download_file.side_effect
     def late_ban(*args, **kwargs):
         uid = conn.execute('SELECT id FROM users WHERE telegram_id=100').fetchone()[0]
-        conn.execute('UPDATE users SET is_blocked=1 WHERE id=?', (uid,))
-        conn.commit()
+        conn.execute('UPDATE users SET is_blocked=TRUE WHERE id=?', (uid,))
         return original(*args, **kwargs)
     bot.download_file.side_effect = late_ban
     uid = conn.execute('SELECT id FROM users WHERE telegram_id=1').fetchone()[0]

@@ -33,7 +33,7 @@ async def test_signup_is_permanent_and_legacy_close_finish_requests_do_not_chang
 
 
 @pytest.mark.asyncio
-async def test_deleted_queue_is_absent_from_bootstrap_and_after_reopening_database(client, conn, db_path):
+async def test_deleted_queue_is_absent_from_bootstrap_and_after_reopening_database(client, conn, db_url):
     deleted = queues.create_session(conn, 100, 1, 1)
     survivor = queues.create_session(conn, 100, 1, 1, queue_type='consultation')
     queues.join_queue(conn, 1, deleted)
@@ -47,7 +47,7 @@ async def test_deleted_queue_is_absent_from_bootstrap_and_after_reopening_databa
         assert response.status == 200
         assert [queue['id'] for queue in (await response.json())['queues']] == [survivor]
 
-    restarted = connect(db_path)
+    restarted = connect(db_url)
     try:
         assert queues.get_session(restarted, deleted) is None
         assert queues.get_entries(restarted, deleted) == []

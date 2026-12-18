@@ -6,7 +6,7 @@ import pytest
 from psycopg._queries import PostgresQuery
 from psycopg.adapt import Transformer
 
-from queue_bot.storage.database import PGConnectionWrapper
+from queue_bot.storage.database import Database
 
 
 @pytest.mark.parametrize('sql,params,expected', [
@@ -22,7 +22,7 @@ from queue_bot.storage.database import PGConnectionWrapper
 def test_wrapper_preserves_literal_percents_and_binds_only_actual_parameters(sql, params, expected):
     raw = MagicMock()
     raw.closed = False
-    conn = PGConnectionWrapper(raw, 'unused-offline-dsn')
+    conn = Database(raw, 'unused-offline-dsn')
     converted = []
     def execute(query, values):
         parsed = PostgresQuery(Transformer())
@@ -41,7 +41,7 @@ def test_original_scheduler_query_reproduces_reported_programming_error():
 def test_failed_query_adds_template_but_never_bound_values_to_traceback():
     raw = MagicMock()
     raw.closed = False
-    conn = PGConnectionWrapper(raw, 'unused-offline-dsn')
+    conn = Database(raw, 'unused-offline-dsn')
     raw.cursor.return_value.execute.side_effect = psycopg.ProgrammingError('invalid SQL')
     with pytest.raises(psycopg.ProgrammingError) as caught:
         conn.execute('SELECT value FROM bot_state WHERE key = ?', ('private-bound-value',))
@@ -52,25 +52,26 @@ def test_failed_query_adds_template_but_never_bound_values_to_traceback():
 def test_busy_connection_is_not_pinged_before_every_query(monkeypatch):
     from queue_bot.storage import database
     clock = [1000.0]
-    monkeypatch.setattr(database, '_monotonic', lambda: clock[0])
+    monkeypatch.setattr(database.time, 'monotonic', lambda: clock[0])
     raw = MagicMock()
     raw.closed = False
-    conn = PGConnectionWrapper(raw, 'unused-offline-dsn')
+    conn = Database(raw, 'unused-offline-dsn')
     for _ in range(5):
         conn.execute('SELECT value FROM bot_state WHERE key = ?', ('k',))
     assert raw.execute.call_count == 0  # no extra SELECT 1 round trips
-    clock[0] += PGConnectionWrapper.PING_IDLE_SECONDS
+    clock[0] += Database.PING_IDLE_SECONDS
     conn.execute('SELECT value FROM bot_state WHERE key = ?', ('k',))
     raw.execute.assert_called_once_with('SELECT 1')
 
 
 def test_dropped_connection_reconnects_without_waiting_for_idle(monkeypatch):
+    from queue_bot.storage import database
     raw = MagicMock()
     raw.closed = False
-    conn = PGConnectionWrapper(raw, 'unused-offline-dsn')
+    conn = Database(raw, 'unused-offline-dsn')
     fresh = MagicMock()
     fresh.closed = False
-    monkeypatch.setattr(conn, '_connect_raw', lambda: fresh)
+    monkeypatch.setattr(database, '_open', lambda url, delay: fresh)
     raw.closed = True
     conn.execute('SELECT 1 FROM bot_state')
     assert conn.raw is fresh

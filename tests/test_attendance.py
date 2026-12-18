@@ -217,10 +217,10 @@ def test_stale_foreign_and_stopped_buttons_cannot_change_presence(conn, lesson):
 
 
 @pytest.mark.asyncio
-async def test_restart_resumes_deadlines_and_next_lesson_resets_presence(conn, db_path, lesson):
+async def test_restart_resumes_deadlines_and_next_lesson_resets_presence(conn, db_url, lesson):
     sid, clock = lesson
     await deliver(AsyncMock(), conn, [])
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         clock[0] += 600
         a.tick(reopened)
@@ -270,21 +270,17 @@ def test_reused_vacant_slot_does_not_inherit_absence(conn, lesson, make_user):
     assert own(conn, sid, 5)['state'] == 'pending'
 
 
-def test_additive_upgrade_preserves_existing_queue_and_labs(tmp_path, monkeypatch):
+def test_additive_upgrade_preserves_existing_queue_and_labs(db_url, conn):
     from queue_bot.storage import database as db
-    from queue_bot.services import admins, users
-    path = str(tmp_path / 'upgrade.db')
-    all_migrations = db.MIGRATIONS
-    monkeypatch.setattr(db, 'MIGRATIONS', all_migrations[:-1])
-    legacy = db.connect(path)
-    admins.init_admins(legacy, [100])
-    users.register_user(legacy, 1, 'Петренко Іван')
-    sid = queues.create_session(legacy, 100, 1, 1)
-    queues.join_queue(legacy, 1, sid, lab_numbers=[1, 2], planned_minutes=15)
-    before = dict(queues.get_entries(legacy, sid)[0])
-    legacy.close()
-    monkeypatch.setattr(db, 'MIGRATIONS', all_migrations)
-    upgraded = db.connect(path)
+    from queue_bot.services import users
+    users.register_user(conn, 1, 'Петренко Іван')
+    sid = queues.create_session(conn, 100, 1, 1)
+    queues.join_queue(conn, 1, sid, lab_numbers=[1, 2], planned_minutes=15)
+    before = dict(queues.get_entries(conn, sid)[0])
+    # Як у базі, розгорнутій до появи пріоритету курсових: колонку додає запуск.
+    conn.execute('ALTER TABLE queue_entries DROP COLUMN coursework_priority')
+    conn.close()
+    upgraded = db.connect(db_url)
     try:
         assert dict(queues.get_entries(upgraded, sid)[0]) == before
         assert a.active_run(upgraded, sid) is None

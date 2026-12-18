@@ -92,7 +92,7 @@ async def test_telegram_all_queues_show_own_subgroup_and_shared(conn, app):
     assert f'findq:{first}' not in links
 
 
-def test_remaining_pairs_decrement_at_start_once_and_survive_restart(conn, db_path):
+def test_remaining_pairs_decrement_at_start_once_and_survive_restart(conn, db_url):
     from queue_bot.storage.database import connect
     schedule.replace_schedule_from_backup(conn, {'thursday': [
         {'pair': 1, 'subject': 'ТЕХ'}, {'pair': 1, 'subject': 'Тестовий модуль Епсилон'}]})
@@ -103,7 +103,7 @@ def test_remaining_pairs_decrement_at_start_once_and_survive_restart(conn, db_pa
     assert remaining(conn, begin - timedelta(seconds=1)) == 2
     for now in (begin, begin + timedelta(minutes=1), begin + timedelta(hours=2)):
         assert remaining(conn, now) == 1
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         assert remaining(reopened, begin) == 1
     finally:

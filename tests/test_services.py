@@ -251,19 +251,21 @@ def test_initial_admins_only_when_empty(conn):
 
 
 # 16. Повторні й одночасні запити
-def test_concurrent_joins_get_unique_positions(db_path, conn, make_user, session):
+def test_concurrent_joins_get_unique_positions(db_url, conn, make_user, session):
     for number in range(1, 9):
         make_user(number, f"Студент{'абвгдежз'[number - 1]} Тест")
     results, errors = [], []
 
     def join(telegram_id):
-        own = db.connect(db_path)
+        own = None
         try:
+            own = db.connect(db_url, init_schema=False)
             results.append(queues.join_queue(own, telegram_id, session)[0])
         except Exception as error:  # noqa: BLE001
             errors.append(error)
         finally:
-            own.close()
+            if own:
+                own.close()
 
     threads = [threading.Thread(target=join, args=(n,)) for n in range(1, 9)]
     [t.start() for t in threads]
@@ -272,12 +274,12 @@ def test_concurrent_joins_get_unique_positions(db_path, conn, make_user, session
     assert sorted(results) == list(range(1, 9))
 
 
-def test_concurrent_double_click_joins_once(db_path, conn, make_user, session):
+def test_concurrent_double_click_joins_once(db_url, conn, make_user, session):
     make_user(1, "Петренко Іван")
     outcomes = []
 
     def join():
-        own = db.connect(db_path)
+        own = db.connect(db_url)
         try:
             queues.join_queue(own, 1, session)
             outcomes.append("ok")
@@ -293,9 +295,9 @@ def test_concurrent_double_click_joins_once(db_path, conn, make_user, session):
     assert len(queues.get_entries(conn, session)) == 1
 
 
-def test_migration_keeps_data(db_path):
-    first = db.connect(db_path)
+def test_migration_keeps_data(db_url):
+    first = db.connect(db_url)
     users.register_user(first, 1, "Петренко Іван")
     first.close()
-    second = db.connect(db_path)  # повторне відкриття не чіпає дані
+    second = db.connect(db_url)  # повторне відкриття не чіпає дані
     assert users.get_user(second, 1) is not None

@@ -113,11 +113,11 @@ async def test_reminder_waits_for_delivery_and_does_not_repeat(conn, lesson):
 
 
 @pytest.mark.asyncio
-async def test_restart_preserves_turn_and_response_timers(conn, db_path, lesson):
+async def test_restart_preserves_turn_and_response_timers(conn, db_url, lesson):
     sid, clock = lesson
     begin(conn, sid)
     due = own(conn, sid, 1)['turn_due']
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         clock[0] = due
         a.tick(reopened)
@@ -212,24 +212,20 @@ def test_stopping_pair_cancels_timers_without_reordering(conn, lesson):
     assert a.active_run(conn, sid) is None
 
 
-def test_upgrade_of_already_serving_student_keeps_results_and_starts_from_known_estimate(tmp_path, monkeypatch):
+def test_upgrade_of_already_serving_student_keeps_results_and_starts_from_known_estimate(db_url, conn, monkeypatch):
     from queue_bot.storage import database as db
-    from queue_bot.services import admins, users
+    from queue_bot.services import users
     monkeypatch.setattr(a, 'now_seconds', lambda: 10000)
-    migrations = db.MIGRATIONS
-    monkeypatch.setattr(db, 'MIGRATIONS', migrations[:-1])
-    path = str(tmp_path / 'legacy_turn.db')
-    old = db.connect(path)
-    admins.init_admins(old, [100])
-    users.register_user(old, 1, 'Петренко Іван')
-    sid = queues.create_session(old, 100, 1, 1)
-    queues.join_queue(old, 1, sid, lab_numbers=[1,2], planned_minutes=15)
-    entry = queues.get_entries(old, sid)[0]
-    rid = old.execute('INSERT INTO lesson_runs(session_id,started_at,ends_at) VALUES (?,9000,20000)', (sid,)).lastrowid
-    old.execute("INSERT INTO lesson_attendance(run_id,entry_id,user_id,state,token) VALUES (?,?,?,'serving','legacy-turn')", (rid,entry['id'],entry['user_id']))
-    old.close()
-    monkeypatch.setattr(db, 'MIGRATIONS', migrations)
-    new = db.connect(path)
+    users.register_user(conn, 1, 'Петренко Іван')
+    sid = queues.create_session(conn, 100, 1, 1)
+    queues.join_queue(conn, 1, sid, lab_numbers=[1,2], planned_minutes=15)
+    entry = queues.get_entries(conn, sid)[0]
+    # База до появи нагадувань: колонки turn_due ще немає, студент уже здає.
+    conn.execute('ALTER TABLE lesson_attendance DROP COLUMN turn_due')
+    rid = conn.execute('INSERT INTO lesson_runs(session_id,started_at,ends_at) VALUES (?,9000,20000) RETURNING id', (sid,)).fetchone()['id']
+    conn.execute("INSERT INTO lesson_attendance(run_id,entry_id,user_id,state,token) VALUES (?,?,?,'serving','legacy-turn')", (rid,entry['id'],entry['user_id']))
+    conn.close()
+    new = db.connect(db_url)
     try:
         a.tick(new)
         assert own(new, sid, 1)['turn_due'] == 10900

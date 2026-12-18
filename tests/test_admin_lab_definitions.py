@@ -1,6 +1,8 @@
 from unittest.mock import AsyncMock
 
 import pytest
+
+from tests.conftest import fail_admin_log
 from aiogram.fsm.storage.base import StorageKey
 
 from queue_bot import config
@@ -29,11 +31,11 @@ def test_batch_updates_titles_adds_numbers_and_keeps_limits_and_other_labs(conn,
     assert conn.execute("SELECT action FROM admin_log WHERE action = 'save_lab_definitions'").fetchone()
 
 
-def test_titles_and_new_subject_labs_survive_restart_without_cross_database_cache(conn, db_path, tmp_path, catalog):
+def test_titles_and_new_subject_labs_survive_restart_without_cross_database_cache(conn, db_url, new_db_url, catalog):
     assert lab_catalog.labs_for_session({'subject_id':6}, conn=conn) == ()
     lab_definitions.save_batch(conn, 100, catalog, 6, '1. Проєктування інтерфейсу\n2. Прототип')
-    reopened = connect(db_path)
-    other = connect(str(tmp_path/'other.db'))
+    reopened = connect(db_url)
+    other = connect(new_db_url())
     try:
         assert [l['title'] for l in lab_catalog.labs_for_session({'subject_id':6}, conn=reopened)] == ['Проєктування інтерфейсу', 'Прототип']
         assert lab_catalog.selection_limit({'subject_id':6}, [1,2], conn=reopened) == 40
@@ -59,7 +61,7 @@ def test_batch_permissions_total_limit_and_audit_rollback(conn, catalog):
     lab_definitions.save_batch(conn, 100, catalog, 6, '\n'.join(f'{n}. Робота {n}' for n in range(1,21)))
     with pytest.raises(BotError):
         lab_definitions.save_batch(conn, 100, catalog, 6, '21. Зайва робота')
-    conn.execute("CREATE TRIGGER fail_lab_audit BEFORE INSERT ON admin_log WHEN NEW.action = 'save_lab_definitions' BEGIN SELECT RAISE(ABORT, 'audit error'); END")
+    fail_admin_log(conn, 'save_lab_definitions', 'audit error')
     with pytest.raises(Exception, match='audit error'):
         lab_definitions.save_batch(conn, 100, catalog, 6, '1. Оновлена назва\n2. Ще одна')
     assert lab_catalog.labs_for_session({'subject_id':6}, conn=conn)[0]['title'] == 'Робота 1'

@@ -38,7 +38,7 @@ async def test_lifecycle_closes_resources_without_external_calls(monkeypatch):
     conn.close.assert_called_once()
 
 
-def test_catalog_settings_follow_database_and_clear_on_empty_database(conn):
+def test_catalog_settings_follow_database_and_clear_on_empty_database(conn, new_db_url):
     import json
     from queue_bot.services import catalog_settings, lab_catalog, recognition, subgroups
 
@@ -58,7 +58,7 @@ def test_catalog_settings_follow_database_and_clear_on_empty_database(conn):
     catalog_settings.initialize(conn)
     assert subgroups.queue_subgroup(session) == 2
     from queue_bot.storage.database import connect
-    empty = connect(':memory:')
+    empty = connect(new_db_url())
     try:
         catalog_settings.initialize(empty)
     finally:
