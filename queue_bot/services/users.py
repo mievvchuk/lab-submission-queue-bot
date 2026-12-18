@@ -1,8 +1,7 @@
 import re
-import sqlite3
 import unicodedata
 
-from queue_bot.storage.database import transaction
+from queue_bot.storage.database import Database, transaction
 from queue_bot.services import admins
 from queue_bot.services.errors import BotError
 
@@ -18,7 +17,7 @@ def ukrainian_name_key(name):
 
 
 def sort_users(rows):
-    """The same Ukrainian ordering for SQLite, PostgreSQL and every user list."""
+    """The same Ukrainian ordering for the database and every user list."""
     return sorted(rows, key=lambda row: (ukrainian_name_key(row['full_name']), row['id']))
 
 
@@ -33,7 +32,7 @@ def validate_full_name(text: str) -> str:
     return " ".join(word[0].upper() + word[1:] for word in words)
 
 
-def get_user(conn: sqlite3.Connection, telegram_id: int):
+def get_user(conn: Database, telegram_id: int):
     return conn.execute(
         "SELECT * FROM users WHERE telegram_id = ? AND deleted_at IS NULL", (telegram_id,)
     ).fetchone()
@@ -58,7 +57,7 @@ def set_subgroup(conn, telegram_id: int, subgroup: int):
     return get_user(conn, telegram_id)
 
 
-def register_user(conn: sqlite3.Connection, telegram_id: int, full_name: str):
+def register_user(conn: Database, telegram_id: int, full_name: str):
     from queue_bot.services.restrictions import require_available
     require_available(conn, telegram_id)
     existing = get_user(conn, telegram_id)
@@ -192,9 +191,7 @@ def admin_delete_user(conn, actor_id: int, user_id: int) -> None:
     """Remove an inactive account from the roster without destroying its history."""
     admins.require_admin(conn, actor_id)
     with transaction(conn):
-        from queue_bot.storage.database import PGConnectionWrapper
-        lock = ' FOR UPDATE' if isinstance(conn, PGConnectionWrapper) else ''
-        user = conn.execute('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL' + lock,
+        user = conn.execute('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE',
                             (user_id,)).fetchone()
         if not user:
             raise BotError('Користувача не знайдено.')

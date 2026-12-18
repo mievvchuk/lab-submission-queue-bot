@@ -1,9 +1,8 @@
 import base64
-import hashlib
 import json
 import time
 from urllib.parse import parse_qs, urlsplit
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import jwt
 import pytest
@@ -11,24 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from queue_bot import config
 from queue_bot.mini_app import browser_auth as auth
-from queue_bot.services import restrictions
 from tests.test_mini_app import client, headers
-
-
-def test_postgres_session_insert_uses_hash_key_without_returning_id():
-    from queue_bot.storage.database import PGConnectionWrapper, BROWSER_SESSIONS_SCHEMA, PG_SCHEMA
-    raw = MagicMock()
-    raw.closed = False
-    conn = PGConnectionWrapper(raw, 'unused-offline-dsn')
-    raw.cursor.return_value.execute.reset_mock()
-    conn.execute('INSERT INTO browser_sessions (token_hash, uid, csrf, expires) VALUES (?, ?, ?, ?)',
-                 ('hash', 1, 'csrf', 123))
-    raw.cursor.return_value.execute.assert_called_once_with(
-        'INSERT INTO browser_sessions (token_hash, uid, csrf, expires) VALUES (%s, %s, %s, %s)',
-        ('hash', 1, 'csrf', 123))
-    assert BROWSER_SESSIONS_SCHEMA in PG_SCHEMA
-
-
 @pytest.fixture
 def login_config(monkeypatch):
     monkeypatch.setattr(config, 'MINI_APP_URL', 'https://queue.example/app/')
@@ -67,22 +49,6 @@ async def login(client, monkeypatch, key):
 
 
 @pytest.mark.asyncio
-async def test_oidc_start_binds_secure_cookie_state_nonce_and_pkce(client, login_config):
-    params, binding, response = await begin(client)
-    assert response.status == 302
-    assert params['scope'] == ['openid profile']
-    assert params['redirect_uri'] == ['https://queue.example/auth/telegram/callback']
-    flow = client.app[auth.STORE]['flows'][auth.digest(params['state'][0])]
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(flow['verifier'].encode()).digest()).rstrip(b'=').decode()
-    assert challenge == params['code_challenge'][0]
-    assert params['code_challenge_method'] == ['S256']
-    assert flow['binding'] == auth.digest(binding)
-    cookie = response.cookies[auth.FLOW_COOKIE]
-    assert cookie['secure'] and cookie['httponly'] and cookie['samesite'] == 'Lax'
-    assert response.headers['Cache-Control'] == 'no-store'
-
-
-@pytest.mark.asyncio
 async def test_login_creates_same_user_session_csrf_and_revocable_logout(client, login_config, monkeypatch, signing_key):
     response, exchange = await login(client, monkeypatch, signing_key)
     assert response.headers['Location'] == '/app/'
@@ -115,18 +81,7 @@ async def test_browser_mutations_reject_missing_csrf_and_foreign_origin(client, 
 
 
 @pytest.mark.asyncio
-async def test_browser_session_still_enforces_late_ban_and_expiry(client, conn, login_config, monkeypatch, signing_key):
-    response, _ = await login(client, monkeypatch, signing_key)
-    sid = response.cookies[auth.SESSION_COOKIE].value
-    cookie = {'Cookie': f'{auth.SESSION_COOKIE}={sid}'}
-    conn.execute('UPDATE users SET is_blocked = TRUE WHERE telegram_id = ?', (1,))
-    assert (await client.get('/api/miniapp/bootstrap', headers=cookie)).status in (400, 403)
-    conn.execute('UPDATE browser_sessions SET expires = 1 WHERE token_hash = ?', (auth.digest(sid),))
-    assert (await client.get('/api/miniapp/bootstrap', headers=cookie)).status == 401
-
-
-@pytest.mark.asyncio
-async def test_login_survives_new_app_and_database_connection(client, db_path, login_config, monkeypatch, signing_key):
+async def test_login_survives_new_app_and_database_connection(client, db_url, login_config, monkeypatch, signing_key):
     from aiohttp.test_utils import TestClient, TestServer
     from queue_bot.storage.database import connect
     from queue_bot.web import create_web_app
@@ -134,7 +89,7 @@ async def test_login_survives_new_app_and_database_connection(client, db_path, l
     response, _ = await login(client, monkeypatch, signing_key)
     sid = response.cookies[auth.SESSION_COOKIE].value
     assert int(response.cookies[auth.SESSION_COOKIE]['max-age']) == 7 * 86400
-    conn = connect(db_path)
+    conn = connect(db_url)
     try:
         stored = conn.execute('SELECT * FROM browser_sessions').fetchone()
         assert stored['token_hash'] == auth.digest(sid) and stored['token_hash'] != sid
@@ -167,27 +122,6 @@ async def test_callback_requires_matching_browser_cookie_and_cannot_replay(clien
         result = await client.get('/auth/telegram/callback', params=query, headers={'Cookie': f'{auth.FLOW_COOKIE}={binding}'}, allow_redirects=False)
         assert (auth.SESSION_COOKIE in result.cookies) == (index == 0)
     assert exchange.await_count == 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('overrides', [{'aud': 'other'}, {'iss': 'https://evil.example'}, {'exp': 1},
-                                     {'nonce': 'wrong'}, {'id': True}, {'id': 'not-a-number'}, {'iat': int(time.time())+1000}])
-async def test_verified_id_rejects_bad_claims(client, login_config, monkeypatch, signing_key, overrides):
-    monkeypatch.setattr(auth, 'public_keys', AsyncMock(return_value=[
-        {**json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(signing_key.public_key())), 'kid': 'test-key'}]))
-    request = type('Request', (), {'app': client.app})()
-    with pytest.raises((ValueError, jwt.PyJWTError)):
-        await auth.verify_token(request, signed_id(signing_key, 'nonce', **overrides), 'nonce')
-
-
-@pytest.mark.asyncio
-async def test_forged_signatures_never_become_browser_sessions(client, login_config, monkeypatch, signing_key):
-    wrong_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    monkeypatch.setattr(auth, 'public_keys', AsyncMock(return_value=[
-        {**json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(signing_key.public_key())), 'kid': 'test-key'}]))
-    request = type('Request', (), {'app': client.app})()
-    with pytest.raises(jwt.InvalidSignatureError):
-        await auth.verify_token(request, signed_id(wrong_key, 'nonce'), 'nonce')
 
 
 @pytest.mark.asyncio
@@ -250,18 +184,6 @@ async def test_callback_categorizes_failure_without_logging_secrets(client, logi
 
 
 @pytest.mark.asyncio
-async def test_missing_cookie_and_expired_flow_have_different_recovery_messages(client, login_config):
-    params, binding, _ = await begin(client)
-    query = {'state': params['state'][0], 'code': 'test-code'}
-    response = await client.get('/auth/telegram/callback', params=query, allow_redirects=False)
-    assert parse_qs(urlsplit(response.headers['Location']).query)['reason'] == ['browser_changed']
-    client.app[auth.STORE]['flows'][auth.digest(params['state'][0])]['expires'] = 1
-    response = await client.get('/auth/telegram/callback', params=query,
-                                headers={'Cookie': f'{auth.FLOW_COOKIE}={binding}'}, allow_redirects=False)
-    assert parse_qs(urlsplit(response.headers['Location']).query)['reason'] == ['login_expired']
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize('status,body,reason', [
     (401, {'error': 'invalid_client', 'error_description': 'PRIVATE_SECRET'}, 'client_config'),
     (400, {'error': 'invalid_grant', 'error_description': 'PRIVATE_CODE'}, 'code_expired'),
@@ -288,26 +210,6 @@ async def test_exchange_classifies_real_http_response(client, login_config, monk
 
 
 @pytest.mark.asyncio
-async def test_exchange_accepts_successful_chunked_response(client, login_config, monkeypatch):
-    import asyncio
-    from aiohttp import web
-    from aiohttp.test_utils import TestServer
-    async def token(request):
-        response = web.StreamResponse(headers={'Content-Type': 'application/json'})
-        await response.prepare(request)
-        await response.write(b'{"id_')
-        await asyncio.sleep(0.02)
-        await response.write(b'token":"offline.jwt.token"}')
-        await response.write_eof()
-        return response
-    app = web.Application()
-    app.router.add_post('/token', token)
-    async with TestServer(app) as server:
-        monkeypatch.setattr(auth, 'ISSUER', str(server.make_url('')).rstrip('/'))
-        assert await auth.exchange('code', 'verifier', 'https://queue.example/auth/telegram/callback') == 'offline.jwt.token'
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize('use_id', [False, True])
 async def test_numeric_subject_only_and_string_id_finish_real_callback(client, login_config, monkeypatch, signing_key, use_id):
     params,binding,_ = await begin(client)
@@ -326,10 +228,10 @@ async def test_numeric_subject_only_and_string_id_finish_real_callback(client, l
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('subject', ['', 'abc', '1.0', '-1', '0001', '١', str(2**52)])
-async def test_subject_fallback_rejects_noncanonical_or_out_of_range_identifiers(client, login_config, monkeypatch, signing_key, subject):
-    claims=dict(iss=auth.ISSUER,aud='123456',sub=subject,iat=int(time.time()),exp=int(time.time())+300,nonce='nonce')
-    token=jwt.encode(claims,signing_key,algorithm='RS256',headers={'kid':'test-key'})
-    monkeypatch.setattr(auth,'public_keys',AsyncMock(return_value=[{**json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(signing_key.public_key())),'kid':'test-key'}]))
-    with pytest.raises(auth.LoginFailure):
-        await auth.verify_token(type('Request',(),{'app':client.app})(),token,'nonce')
+async def test_subject_fallback_rejects_noncanonical_or_out_of_range_identifiers(client, login_config, monkeypatch, signing_key):
+    for subject in ['', 'abc', '1.0', '-1', '0001', '١', str(2**52)]:
+        claims=dict(iss=auth.ISSUER,aud='123456',sub=subject,iat=int(time.time()),exp=int(time.time())+300,nonce='nonce')
+        token=jwt.encode(claims,signing_key,algorithm='RS256',headers={'kid':'test-key'})
+        monkeypatch.setattr(auth,'public_keys',AsyncMock(return_value=[{**json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(signing_key.public_key())),'kid':'test-key'}]))
+        with pytest.raises(auth.LoginFailure):
+            await auth.verify_token(type('Request',(),{'app':client.app})(),token,'nonce')

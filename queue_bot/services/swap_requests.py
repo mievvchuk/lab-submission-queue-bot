@@ -6,7 +6,7 @@ from hashlib import blake2s
 from queue_bot.services import queues
 from queue_bot.services.errors import BotError
 from queue_bot.services.restrictions import require_available
-from queue_bot.storage.database import PGConnectionWrapper, transaction
+from queue_bot.storage.database import transaction
 
 
 def utc_now():
@@ -15,8 +15,7 @@ def utc_now():
 
 def _lock_session(conn, sid):
     # Serialize invitations and answers across bot processes as well as tasks.
-    suffix = ' FOR UPDATE' if isinstance(conn, PGConnectionWrapper) else ''
-    conn.execute('SELECT id FROM queue_sessions WHERE id = ?' + suffix, (sid,)).fetchone()
+    conn.execute('SELECT id FROM queue_sessions WHERE id = ? FOR UPDATE', (sid,)).fetchone()
 
 
 def _expire(conn, now):
@@ -63,11 +62,11 @@ def create(conn, actor_id, sender_id, target_id, *, now=None, expected=None):
             '''INSERT INTO swap_requests (token, session_id, sender_entry_id, target_entry_id,
                sender_user_id, target_user_id, sender_revision, target_revision,
                sender_position, target_position, pair_left, pair_right, expires_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id''',
             (token, sender['session_id'], sender_id, target_id, sender['user_id'], target['user_id'],
              sender['entry_revision'], target['entry_revision'], sender['position'], target['position'],
              left, right, (now + timedelta(minutes=10)).isoformat()),
-        ).lastrowid
+        ).fetchone()['id']
         return conn.execute('SELECT * FROM swap_requests WHERE id = ?', (request_id,)).fetchone()
 
 
@@ -98,9 +97,8 @@ def respond(conn, actor_id, token, *, accept, now=None):
             error = 'Цей запит уже закрито. Для нового обміну надішліть новий запит.'
         else:
             try:
-                if isinstance(conn, PGConnectionWrapper):
-                    conn.execute('SELECT id FROM queue_entries WHERE id IN (?, ?) ORDER BY id FOR UPDATE',
-                                 (request['sender_entry_id'], request['target_entry_id'])).fetchall()
+                conn.execute('SELECT id FROM queue_entries WHERE id IN (?, ?) ORDER BY id FOR UPDATE',
+                             (request['sender_entry_id'], request['target_entry_id'])).fetchall()
                 for role in ('sender', 'target'):
                     entry = queues._require_active_entry(conn, request[f'{role}_entry_id'])
                     fields = [('user_id', 'user_id'), ('entry_revision', 'revision'), ('position', 'position')]

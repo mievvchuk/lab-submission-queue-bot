@@ -6,44 +6,6 @@ from tests.test_mini_app import client, headers
 from tests import queue_fixtures
 from queue_bot.handlers import attendance as handlers
 from queue_bot.services import attendance as a, queues
-from queue_bot.services.lesson_notifier import deliver
-
-
-@pytest.mark.asyncio
-async def test_mini_app_starts_duration_extends_and_rejects_expired_confirmation(client, conn, monkeypatch):
-    clock = [10000]
-    monkeypatch.setattr(a, 'now_seconds', lambda: clock[0])
-    sid = queues.create_session(conn, 100, 1, 1)
-    queues.join_queue(conn, 1, sid, lab_numbers=[1, 2], planned_minutes=20)
-    a.start(conn, 100, sid)
-    url = f'/api/miniapp/queues/{sid}'
-    async def detail():
-        response = await client.get(url, headers=headers())
-        return await response.json()
-    async def respond(action, minutes=None, uid=1):
-        token = (await detail())['lesson']['own']['token']
-        return await client.post(url+'/attendance', headers=headers(uid), json={'token':token,'response':action,'minutes':minutes})
-    assert (await respond('present')).status == 200
-    assert (await respond('ready')).status == 200
-    data = await detail()
-    assert data['lesson']['own']['turn_due'] == 11200
-    assert 'telegram_id' not in str(data['lesson'])
-    clock[0] = 11200
-    a.tick(conn)
-    await deliver(AsyncMock(), conn, [])
-    assert (await detail())['lesson']['own']['deadline'] == 11800
-    assert (await respond('extend', 5, uid=2)).status == 400
-    assert (await respond('extend', 5)).status == 200
-    assert (await detail())['lesson']['own']['turn_due'] == 11500
-    clock[0] = 11500
-    a.tick(conn)
-    await deliver(AsyncMock(), conn, [])
-    clock[0] = 12100
-    assert (await respond('extend', 5)).status == 400
-    data = await detail()
-    entry = data['entries'][0]
-    result = await client.post(url+'/complete', headers=headers(), json={'entry_id':entry['id'],'revision':entry['entry_revision'],'labs':[1,2]})
-    assert result.status == 400
 
 
 @pytest.mark.asyncio

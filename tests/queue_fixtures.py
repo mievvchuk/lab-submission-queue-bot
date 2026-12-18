@@ -1,11 +1,10 @@
 """Database observations and setup for scenarios without public bot actions."""
-import sqlite3
 
 from queue_bot.services import queues
 from queue_bot.storage.database import transaction
 
 
-def get_history(conn: sqlite3.Connection, session_id: int) -> list[sqlite3.Row]:
+def get_history(conn, session_id: int) -> list:
     return conn.execute(
         """SELECT e.status, e.completed_at, e.lab_count, e.planned_minutes, e.labs_passed,
                   e.selected_labs, e.passed_labs, u.full_name FROM queue_entries e

@@ -4,7 +4,7 @@ Describe the problem and how the new behavior affects users.
 
 ## Verification
 
-- [ ] SQLite and PostgreSQL tests pass.
+- [ ] Tests pass against PostgreSQL.
 - [ ] Migrations preserve users, queues, grades, and history.
 - [ ] The server enforces permissions.
 - [ ] The change sends no update announcements.

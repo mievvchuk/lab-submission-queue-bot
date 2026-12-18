@@ -36,10 +36,10 @@ def create_bug_report(
     with transaction(conn):
         cur = conn.execute(
             """INSERT INTO bug_reports (user_telegram_id, user_name, username, text, photo_file_id, status)
-               VALUES (?, ?, ?, ?, ?, 'open')""",
+               VALUES (?, ?, ?, ?, ?, 'open') RETURNING id""",
             (telegram_id, user_name, username, clean_text, photo_file_id),
         )
-        report_id = cur.lastrowid
+        report_id = cur.fetchone()['id']
         from queue_bot.services import diagnostics
         diagnostic = diagnostics.latest(telegram_id)
         if diagnostic:

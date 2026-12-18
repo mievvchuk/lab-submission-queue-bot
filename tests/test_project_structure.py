@@ -4,7 +4,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -277,17 +276,17 @@ def test_env_file_configures_owner_model_and_port_independent_of_cwd(tmp_path):
                       'subjects_exist': False, 'port': 9090, 'admins': [100, 200]}
 
 
-@pytest.mark.parametrize('values, provider', [
-    ('', 'disabled'),
-    ('RECOGNITION_PROVIDER=ocr\n', 'disabled'),
-    ('RECOGNITION_PROVIDER=ocr\nRECOGNITION_API_KEY=nvapi-test\n', 'nvidia'),
-    ('RECOGNITION_API_KEY=nvapi-deployment\n', 'nvidia'),
-    ('RECOGNITION_API_KEY=sk-or-other-provider\n', 'disabled'),
-    ('OPENAI_API_KEY=nvapi-wrong-variable\n', 'disabled'),
-    ('NVIDIA_API_KEY=nvapi-test\nRECOGNITION_API_KEY=sk-or-other-provider\n', 'nvidia'),
-])
-def test_replacement_recognition_requires_an_nvidia_key(tmp_path, values, provider):
-    assert read_config(tmp_path, values)['recognition_provider'] == provider
+def test_replacement_recognition_requires_an_nvidia_key(tmp_path):
+    for values, provider in [
+        ('', 'disabled'),
+        ('RECOGNITION_PROVIDER=ocr\n', 'disabled'),
+        ('RECOGNITION_PROVIDER=ocr\nRECOGNITION_API_KEY=nvapi-test\n', 'nvidia'),
+        ('RECOGNITION_API_KEY=nvapi-deployment\n', 'nvidia'),
+        ('RECOGNITION_API_KEY=sk-or-other-provider\n', 'disabled'),
+        ('OPENAI_API_KEY=nvapi-wrong-variable\n', 'disabled'),
+        ('NVIDIA_API_KEY=nvapi-test\nRECOGNITION_API_KEY=sk-or-other-provider\n', 'nvidia'),
+    ]:
+        assert read_config(tmp_path, values)['recognition_provider'] == provider
 
 
 def test_owner_has_no_personal_fallback(tmp_path):

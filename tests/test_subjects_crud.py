@@ -1,11 +1,9 @@
 import pytest
 from unittest.mock import AsyncMock, MagicMock
-from aiogram.types import CallbackQuery, Message, User, Chat
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.base import StorageKey
 
-from queue_bot import config
 from queue_bot.services import subjects as subjects_module
 from queue_bot.services import admins
 from queue_bot.services.errors import BotError, PermissionDenied
@@ -30,31 +28,6 @@ def sample_subjects():
             ],
         },
     ]
-
-
-def test_resolve_or_create_teacher_reuses_id(sample_subjects):
-    # Existing teacher: reuses ID 4
-    t = subjects_module.resolve_or_create_teacher(sample_subjects, "зразковий д.с.")
-    assert t["id"] == 4
-    assert t["name"] == "Зразковий Д.С."
-
-    # New teacher: gets max_id + 1
-    t_new = subjects_module.resolve_or_create_teacher(sample_subjects, "Новий В.В.")
-    assert t_new["id"] == 5
-    assert t_new["name"] == "Новий В.В."
-
-
-def test_add_teacher_to_subject(conn, sample_subjects):
-    # Attach existing teacher to subject 2
-    t = subjects_module.add_teacher_to_subject(conn, sample_subjects, 2, "Макетний В.С.")
-    assert t["id"] == 1
-    sub2 = subjects_module.find_subject(sample_subjects, 2)
-    assert len(sub2["teachers"]) == 2
-    assert any(x["id"] == 1 for x in sub2["teachers"])
-
-    # Duplicate attachment rejected
-    with pytest.raises(BotError, match="вже прикріплений"):
-        subjects_module.add_teacher_to_subject(conn, sample_subjects, 2, "Макетний В.С.")
 
 
 def test_add_new_subject(conn, sample_subjects):

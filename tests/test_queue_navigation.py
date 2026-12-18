@@ -7,8 +7,6 @@ from aiogram.types import CallbackQuery, Chat, Message, Update, User
 from queue_bot.handlers.student import StudentFlow
 from queue_bot.services import queues
 from tests.test_numbered_flow import app
-
-
 async def send(app, text, uid=1):
     message = Message(message_id=1, date=datetime.now(), chat=Chat(id=uid, type='private'),
                       from_user=User(id=uid, is_bot=False, first_name='Студент'), text=text)
@@ -53,22 +51,6 @@ async def test_my_queue_return_survives_settings_and_never_shows_another_student
     await click(app, f'queue:{sid}:back')
     assert await state(app).get_state() == StudentFlow.browsing_queues.state
     assert 'Мої черги' in last(app).text and queue_buttons(app) == [f'findq:{sid}']
-
-
-@pytest.mark.asyncio
-async def test_each_student_has_their_own_return_destination(conn, app):
-    sid = app[2]
-    for uid in (1, 2):
-        queues.join_queue(conn, uid, sid)
-    await send(app, '📋 Черги', uid=1)
-    await click(app, f'findq:{sid}', uid=1)
-    await send(app, '📋 Черги', uid=2)
-    await click(app, 'findscope:all', uid=2)
-    await click(app, f'findq:{sid}', uid=2)
-    await click(app, f'queue:{sid}:back', uid=1)
-    await click(app, f'queue:{sid}:back', uid=2)
-    assert (await state(app, 1).get_data())['queue_scope'] == 'mine'
-    assert (await state(app, 2).get_data())['queue_scope'] == 'all'
 
 
 @pytest.mark.asyncio

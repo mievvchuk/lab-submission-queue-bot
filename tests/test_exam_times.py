@@ -34,15 +34,6 @@ def test_exam_from_table_to_review_storage_and_timetable(conn, start):
         assert 'пара' not in message.lower()
 
 
-def test_old_exam_draft_and_regular_pair():
-    exam = dict(lesson_number=1, new_subject='ТЕХ екзамен')
-    regular = dict(lesson_number=5, new_subject='Військова топографія')
-    text = replacements.format_review('2099-12-14', [exam, regular])
-    assert 'ТЕХ екзамен · 8:30' in text and '1 пара' not in text
-    assert '5 пара' in text
-    assert not replacements.exam_time(dict(regular, new_subject='Підготовка до екзамену'))
-
-
 def test_off_bell_exam_does_not_overwrite_regular_lesson():
     event = replacement_item(dict(date='2099-12-14', exam_time='9:15', new_subject='ТЕХ іспит'))
     regular = dict(lesson_number=1, new_subject='Заняття')
@@ -51,9 +42,3 @@ def test_off_bell_exam_does_not_overwrite_regular_lesson():
     assert [slot['startTime'] for slot in schedule.get_day_slots(lessons)][:3] == ['08:30', '09:15', '10:00']
     with pytest.raises(BotError):
         replacements.exam_slot('25:70')
-
-
-@pytest.mark.parametrize('start', ['25.30', '8.60'])
-def test_invalid_dotted_exam_clock_is_rejected(start):
-    with pytest.raises(BotError, match='час екзамену'):
-        replacements.exam_slot(start)

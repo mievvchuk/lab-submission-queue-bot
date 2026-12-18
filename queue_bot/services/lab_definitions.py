@@ -5,7 +5,7 @@ import re
 from queue_bot.services import admins, lab_catalog
 from queue_bot.services.errors import BotError
 from queue_bot.services.subjects import find_subject
-from queue_bot.storage.database import transaction, PGConnectionWrapper
+from queue_bot.storage.database import transaction
 
 
 def parse_batch(text):
@@ -72,8 +72,7 @@ def save_batch(conn, actor, subjects, subject_id, text):
         # Serialize edits to one subject so parallel batches cannot exceed its limit.
         lock_key = f'lab_catalog_lock:{subject_id}'
         conn.execute('INSERT INTO bot_state(key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', (lock_key, '1'))
-        if isinstance(conn, PGConnectionWrapper):
-            conn.execute('SELECT key FROM bot_state WHERE key = ? FOR UPDATE', (lock_key,)).fetchone()
+        conn.execute('SELECT key FROM bot_state WHERE key = ? FOR UPDATE', (lock_key,)).fetchone()
         # Read again at confirmation, preserving unspecified limits and all other works.
         prepared = prepare(conn, subject_id, batch)
         catalog.save_labs(conn, ((subject_id, lab) for lab in prepared))
