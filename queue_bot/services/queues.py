@@ -608,6 +608,11 @@ def find_active_session_by_subject_teacher(conn, subject_id: int, teacher_id: in
 
 
 def _insert_session(conn, subject_id: int, teacher_id: int, lesson_title: str, queue_type: str = "lesson") -> int:
+    archived = conn.execute(
+        "SELECT name FROM catalog_subjects WHERE id = ? AND is_archived", (subject_id,)
+    ).fetchone()
+    if archived:
+        raise BotError(f"Предмет «{archived['name']}» в архіві: нові черги для нього не створюються.")
     existing = find_active_session_by_subject_teacher(conn, subject_id, teacher_id, queue_type)
     if existing:
         type_label = "на консультацію" if queue_type == "consultation" else "на пару"

@@ -16,7 +16,7 @@ def text(value, label, *, maximum=2000, minimum=1):
 
 
 def public_catalog(ctx):
-    return [{'id':s['id'], 'name':s['name'], 'teachers':[{'id':t['id'],'name':t['name']} for t in s['teachers']]} for s in ctx['subjects']]
+    return [{'id':s['id'], 'name':s['name'], 'teachers':[{'id':t['id'],'name':t['name']} for t in s['teachers']]} for s in subjects.active_subjects(ctx['subjects'])]
 
 
 async def catalog(request):

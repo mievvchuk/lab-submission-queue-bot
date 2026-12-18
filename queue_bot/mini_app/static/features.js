@@ -761,7 +761,8 @@ window.createPI231Features = function (H) {
             ),
         ),
       ),
-      list(rows(data.subjects), (subject) =>
+      el("h2", { class: "section-title" }, "Поточний семестр"),
+      list(rows(data.subjects).filter((subject) => !subject.archived), (subject) =>
         card(
           el("h3", {}, subject.name),
           rows(subject.teachers).map((t) =>
@@ -845,9 +846,44 @@ window.createPI231Features = function (H) {
                 ),
               )
             : null,
+          btn(
+            "Перенести в архів",
+            () =>
+              confirm(
+                "Перенести в архів?",
+                subject.name + "\nНові черги для предмета не створюватимуться, відкриті черги закриються. Журнал і оцінки лишаються.",
+                path,
+                { action: "archive", subject_id: subject.id },
+              ),
+            "button secondary",
+          ),
         ),
       ),
+      archivedSubjects(path, rows(data.subjects).filter((subject) => subject.archived)),
     ];
+  }
+  function archivedSubjects(path, archived) {
+    if (!archived.length) return null;
+    return el("section", { class: "subject-archive" },
+      el("h2", { class: "section-title" }, "Архів"),
+      el("p", { class: "notice" }, "Для цих предметів не можна створити чергу."),
+      list(archived, (subject) =>
+        card(
+          el("div", { class: "button-row" },
+            el("h3", {}, subject.name),
+            btn(
+              "Повернути",
+              () =>
+                confirm("Повернути з архіву?", subject.name, path, {
+                  action: "restore",
+                  subject_id: subject.id,
+                }),
+              "button secondary",
+            ),
+          ),
+        ),
+      ),
+    );
   }
   function saturdaysPage(data) {
     const path = adminPath("admin-saturdays"),

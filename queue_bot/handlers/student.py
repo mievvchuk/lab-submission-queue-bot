@@ -527,7 +527,7 @@ async def start_open_queue(target, state: FSMContext, conn, subjects):
 
 def _subject_choices(subjects, kind):
     q_type = QUEUE_TYPES[kind][0]
-    available = [s for s in subjects if q_type != 'lesson' or 'курсов' not in s['name'].lower()]
+    available = [s for s in subjects_module.active_subjects(subjects) if q_type != 'lesson' or 'курсов' not in s['name'].lower()]
     rows = [[(f"📚 {s['name']}", f"newq:subj:{kind}:{s['id']}")] for s in available]
     rows.append([('💡 Запропонувати предмет чи викладача', 'newq:suggest')])
     rows.append([(ui.BACK, 'newq:start')])

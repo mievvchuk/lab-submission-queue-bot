@@ -48,6 +48,11 @@ def validate_subjects(subjects: list[dict]) -> None:
                 raise ValueError(f"Teacher id {teacher['id']} has two names")
 
 
+def active_subjects(subjects: list[dict]) -> list[dict]:
+    """Предмети поточного семестру: для архівних черги не створюються."""
+    return [s for s in subjects if not s.get("archived")]
+
+
 def find_subject(subjects: list[dict], subject_id: int) -> dict | None:
     return next((s for s in subjects if s["id"] == subject_id), None)
 
@@ -171,6 +176,44 @@ def delete_subject(
         raise BotError("Предмет не знайдено.")
     subjects.remove(sub)
     return sub
+
+
+@_persist
+def _set_archived(conn, subjects: list[dict], subject_id: int, archived: bool) -> dict:
+    sub = find_subject(subjects, subject_id)
+    if not sub:
+        raise BotError("Предмет не знайдено.")
+    if bool(sub.get("archived")) == archived:
+        raise BotError(f"Предмет «{sub['name']}» уже {'в архіві' if archived else 'активний'}.")
+    if archived:
+        sub["archived"] = True
+    else:
+        sub.pop("archived", None)
+    return sub
+
+
+def set_subject_archived(conn, actor_id: int, subjects: list[dict], subject_id: int, archived: bool) -> int:
+    """Переносить предмет в архів або повертає з нього.
+
+    Під час архівації відкриті черги предмета закриваються й ідуть в історію.
+    Повертає кількість закритих черг."""
+    from queue_bot.services import queues
+    from queue_bot.services.admins import log_action, require_admin
+    with transaction(conn):
+        require_admin(conn, actor_id)
+        closed = 0
+        if archived:
+            rows = conn.execute(
+                "SELECT id FROM queue_sessions WHERE subject_id = ? AND status IN ('open', 'closed') FOR UPDATE",
+                (subject_id,),
+            ).fetchall()
+            for row in rows:
+                queues._archive(conn, row["id"])
+            closed = len(rows)
+        # Каталог змінюємо останнім: якщо збереження впаде, закриття черг теж відкотиться.
+        _set_archived(conn, subjects, subject_id, archived)
+        log_action(conn, actor_id, "archive_subject" if archived else "restore_subject", str(subject_id))
+    return closed
 
 
 def _load_requests(conn) -> dict:

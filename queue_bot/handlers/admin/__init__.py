@@ -8,6 +8,7 @@ from .presentation import get_open_session, admin_queue_keyboard, admin_student_
 from .panels import admin_panel_open, admin_category_queues
 from .subjects import admin_view_subjects_menu, admin_add_teacher_start, admin_add_teacher_subject_picked, admin_add_teacher_name_received, admin_add_new_subject_start, admin_add_new_subject_name_received, admin_add_new_subject_teacher_received, admin_rename_subject_start, admin_rename_subject_picked, admin_rename_subject_name_received, admin_remove_teacher_start, admin_remove_teacher_subject_picked, admin_remove_teacher_confirmed, admin_delete_subject_start, admin_delete_subject_picked, admin_delete_subject_confirmed
 from .subjects import admin_pick_pair_plan, admin_pair_plan_subject_selected, admin_save_pair_plan
+from .subjects import ARCHIVE_BUTTON, admin_subject_archive_menu, admin_subject_archive_callback
 from .users import admin_category_users
 from .users import admin_list_users_start, admin_paginate_users, admin_open_user_card, admin_back_to_users, admin_start_add_user, admin_finish_add_user, admin_start_search_user, admin_finish_search_user, admin_ask_edit_name, admin_receive_new_name, admin_confirm_new_name, admin_toggle_user_block, admin_ask_delete_user, admin_confirm_delete_user, show_blocked_list, unblock_student_click
 from .settings import admin_category_settings
@@ -28,6 +29,8 @@ router.callback_query(F.data.startswith('aqlist:') | (F.data == 'aqsubjects'))(a
 router.callback_query(F.data.startswith('aq:'))(admin_queue_callback)
 router.callback_query(F.data.startswith('ae:'))(admin_entry_callback)
 router.message(F.text == '📚 Предмети та викладачі', StateFilter('*'))(admin_view_subjects_menu)
+router.message(F.text == ARCHIVE_BUTTON, StateFilter('*'))(admin_subject_archive_menu)
+router.callback_query(F.data.startswith('subjarch:'))(admin_subject_archive_callback)
 router.message(F.text == '📅 Внести залишок пар', StateFilter('*'))(admin_pick_pair_plan)
 router.message(AdminSubjectsState.picking_pair_plan, F.text.startswith('📘 '))(admin_pair_plan_subject_selected)
 router.message(AdminSubjectsState.entering_pair_plan, F.text)(admin_save_pair_plan)

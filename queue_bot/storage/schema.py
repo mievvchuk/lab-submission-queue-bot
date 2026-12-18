@@ -270,7 +270,8 @@ SELECT 'legacy:' || CAST(id AS TEXT), 'legacy:' || CAST(record_id AS TEXT), acto
 WHERE EXISTS (SELECT 1 FROM journal_cells c WHERE c.id = 'legacy:' || CAST(journal_events.record_id AS TEXT))
 ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS catalog_subjects (
-    id INTEGER PRIMARY KEY, name TEXT NOT NULL, ordinal INTEGER NOT NULL
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, ordinal INTEGER NOT NULL,
+    is_archived BOOLEAN NOT NULL DEFAULT FALSE
 );
 CREATE TABLE IF NOT EXISTS catalog_teachers (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL
@@ -374,6 +375,7 @@ UPGRADES = [
     'ALTER TABLE queue_entries ADD COLUMN IF NOT EXISTS ready_to_swap BOOLEAN NOT NULL DEFAULT FALSE;',
     'ALTER TABLE queue_entries ADD COLUMN IF NOT EXISTS swap_wish TEXT DEFAULT NULL;',
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE;',
+    'ALTER TABLE catalog_subjects ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE;',
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS source_note TEXT;',
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS exam_time TEXT;',
     # Стара версія індексу не враховувала тип черги. Перебудовуємо лише її, а не на кожному старті.

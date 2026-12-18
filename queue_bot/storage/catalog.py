@@ -19,11 +19,14 @@ def batch(conn, sql, rows):
 def subjects(conn):
     result = {}
     for row in conn.execute("""
-        SELECT s.id, s.name, t.id AS teacher_id, t.name AS teacher
+        SELECT s.id, s.name, s.is_archived, t.id AS teacher_id, t.name AS teacher
         FROM catalog_subjects s JOIN catalog_assignments a ON a.subject_id=s.id
         JOIN catalog_teachers t ON t.id=a.teacher_id ORDER BY s.ordinal, a.ordinal
     """):
         item = result.setdefault(row['id'], dict(id=row['id'], name=row['name'], teachers=[]))
+        if row['is_archived']:
+            # Ключ є лише в архівних предметах, тож нові предмети в пам'яті збігаються з базою.
+            item['archived'] = True
         item['teachers'].append(dict(id=row['teacher_id'], name=row['teacher']))
     return list(result.values())
 
@@ -33,7 +36,7 @@ def insert_subjects(conn, items):
 
 
 def _rows(items):
-    names = {s['id']: (s['name'], i) for i, s in enumerate(items)}
+    names = {s['id']: (s['name'], i, bool(s.get('archived'))) for i, s in enumerate(items)}
     teachers = {t['id']: t['name'] for s in items for t in s['teachers']}
     assignments = {(s['id'], t['id']): i for s in items for i, t in enumerate(s['teachers'])}
     return names, teachers, assignments
@@ -47,8 +50,9 @@ def save_changes(conn, previous, items):
           old_links.keys() - links.keys())
     batch(conn, 'DELETE FROM catalog_subjects WHERE id=?', ((i,) for i in old_names.keys() - names.keys()))
     batch(conn, 'DELETE FROM catalog_teachers WHERE id=?', ((i,) for i in old_teachers.keys() - teachers.keys()))
-    batch(conn, """INSERT INTO catalog_subjects(id,name,ordinal) VALUES (?,?,?)
-          ON CONFLICT(id) DO UPDATE SET name=excluded.name, ordinal=excluded.ordinal""",
+    batch(conn, """INSERT INTO catalog_subjects(id,name,ordinal,is_archived) VALUES (?,?,?,?)
+          ON CONFLICT(id) DO UPDATE SET name=excluded.name, ordinal=excluded.ordinal,
+          is_archived=excluded.is_archived""",
           ((i, *row) for i, row in names.items() if old_names.get(i) != row))
     batch(conn, """INSERT INTO catalog_teachers(id,name) VALUES (?,?)
           ON CONFLICT(id) DO UPDATE SET name=excluded.name""",

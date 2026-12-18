@@ -208,6 +208,12 @@ async def manage(request):
         elif action == 'rename': subjects.rename_subject(conn, catalog, api.integer(data.get('subject_id')), text(data.get('name'), 80, 2))
         elif action == 'remove_teacher': subjects.remove_teacher_from_subject(conn, catalog, api.integer(data.get('subject_id')), api.integer(data.get('teacher_id')))
         elif action == 'delete': subjects.delete_subject(conn, catalog, api.integer(data.get('subject_id')))
+        elif action in ('archive', 'restore'):
+            closed = subjects.set_subject_archived(conn, uid, catalog, api.integer(data.get('subject_id')), action == 'archive')
+            message = 'Предмет перенесено в архів.' if action == 'archive' else 'Предмет повернуто з архіву.'
+            if closed:
+                message += f' Закрито черг: {closed}.'
+            return response({'message': message})
         else: raise BotError('Невідома дія.')
         admins.log_action(conn, uid, 'miniapp_subjects', action)
     elif section == 'replacements':

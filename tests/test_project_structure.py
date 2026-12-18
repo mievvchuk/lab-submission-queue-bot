@@ -108,6 +108,7 @@ EXPECTED_ROUTER_ORDER = [
         "message": [
             "admin_category_queues",
             "admin_view_subjects_menu",
+            "admin_subject_archive_menu",
             "admin_pick_pair_plan",
             "admin_pair_plan_subject_selected",
             "admin_save_pair_plan",
@@ -166,6 +167,7 @@ EXPECTED_ROUTER_ORDER = [
             "admin_queue_list_callback",
             "admin_queue_callback",
             "admin_entry_callback",
+            "admin_subject_archive_callback",
             "admin_set_working_saturday_day",
             "admin_pick_working_saturday_day",
             "admin_parity_working_saturday",

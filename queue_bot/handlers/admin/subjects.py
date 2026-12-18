@@ -14,6 +14,8 @@ from .common import (
     make_reply_keyboard,
     subjects_module,
 )
+from aiogram.types import CallbackQuery
+from queue_bot.handlers.common import make_keyboard, show
 
 from queue_bot.services import schedule
 from queue_bot.services.lesson_scheduler import subject_name
@@ -39,7 +41,8 @@ async def admin_view_subjects_menu(message: Message, state: FSMContext, conn, su
     remaining = schedule.get_remaining_pairs(conn)
     for idx, s in enumerate(subjects, 1):
         teachers_str = ", ".join(t["name"] for t in s.get("teachers", [])) or "— немає викладачів —"
-        lines.append(f"{idx}. <b>{html.escape(s['name'])}</b>\n   👨‍🏫 {html.escape(teachers_str)}")
+        mark = " 🗄 <i>архів</i>" if s.get("archived") else ""
+        lines.append(f"{idx}. <b>{html.escape(s['name'])}</b>{mark}\n   👨‍🏫 {html.escape(teachers_str)}")
 
         plan = remaining.pop(subject_name(s["name"]), None)
         if plan:
@@ -363,3 +366,58 @@ async def admin_delete_subject_confirmed(message: Message, state: FSMContext, co
         await message.answer(f"⚠️ {e}")
 
     await admin_view_subjects_menu(message, state, conn, subjects)
+
+
+ARCHIVE_BUTTON = "🗄 Архів предметів"
+
+
+def _archive_panel(subjects):
+    rows = [[(("🗄 " if s.get("archived") else "📚 ") + s["name"], f"subjarch:{s['id']}:ask")] for s in subjects]
+    text = ("🗄 <b>Архів предметів</b>\n\n"
+            "📚 — предмет поточного семестру, 🗄 — в архіві.\n"
+            "Для архівних предметів нові черги не створюються, а журнал і оцінки лишаються.\n\n"
+            "Натисніть на предмет, щоб перенести його в архів або повернути.")
+    return text, make_keyboard(rows)
+
+
+async def admin_subject_archive_menu(message: Message, state: FSMContext, subjects):
+    await state.clear()
+    text, markup = _archive_panel(subjects)
+    await message.answer(text, reply_markup=markup)
+
+
+async def admin_subject_archive_callback(callback: CallbackQuery, conn, subjects):
+    _, raw_id, action = callback.data.split(":")
+    subject = subjects_module.find_subject(subjects, int(raw_id))
+    if subject is None:
+        await callback.answer("Предмет не знайдено.", show_alert=True)
+        return
+    name = html.escape(subject["name"])
+    if action == "ask":
+        if subject.get("archived"):
+            text = f"Повернути «{name}» з архіву?\nДля нього знову можна буде створювати черги."
+            confirm = ("♻️ Повернути", f"subjarch:{subject['id']}:restore")
+        else:
+            opened = conn.execute(
+                "SELECT COUNT(*) FROM queue_sessions WHERE subject_id = ? AND status IN ('open', 'closed')",
+                (subject["id"],),
+            ).fetchone()[0]
+            text = f"Перенести «{name}» в архів?\nНові черги для нього не створюватимуться."
+            if opened:
+                text += f"\n\n⚠️ Відкритих черг: {opened}. Вони закриються й підуть в історію."
+            confirm = ("🗄 В архів", f"subjarch:{subject['id']}:archive")
+        await show(callback, text, make_keyboard([[confirm, ("Скасувати", "subjarch:0:list")]]))
+        await callback.answer()
+        return
+    if action in ("archive", "restore"):
+        try:
+            closed = subjects_module.set_subject_archived(conn, callback.from_user.id, subjects, subject["id"], action == "archive")
+        except BotError as error:
+            await callback.answer(str(error), show_alert=True)
+            return
+        note = f"Предмет «{subject['name']}» " + ("перенесено в архів." if action == "archive" else "повернуто з архіву.")
+        if closed:
+            note += f" Закрито черг: {closed}."
+        await callback.answer(note, show_alert=True)
+    text, markup = _archive_panel(subjects)
+    await show(callback, text, markup)
