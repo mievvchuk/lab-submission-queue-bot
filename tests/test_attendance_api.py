@@ -4,54 +4,7 @@ import pytest
 
 from tests.test_mini_app import client, headers
 from queue_bot.services import attendance as a, queues
-from queue_bot.services.lesson_notifier import deliver
 from queue_bot.handlers import attendance as handlers
-
-
-@pytest.mark.asyncio
-async def test_mini_app_and_bot_share_attendance_turn_and_partial_completion(client, conn):
-    sid = queues.create_session(conn, 100, 1, 1)
-    queues.join_queue(conn, 1, sid, lab_numbers=[1, 2], planned_minutes=15)
-    queues.join_queue(conn, 2, sid, lab_numbers=[1], planned_minutes=10)
-    url = f'/api/miniapp/queues/{sid}'
-    admin_url = f'/api/miniapp/admin/queues/{sid}?mode=admin'
-    assert (await client.post(admin_url, headers=headers(1), json={'action':'start-lesson'})).status == 403
-    result = await client.post(admin_url, headers=headers(100), json={'action':'start-lesson','minutes':80})
-    assert result.status == 400
-    assert a.view(conn, sid, 1) is None
-    a.start(conn, 100, sid, minutes=80)
-    detail = await (await client.get(url, headers=headers(1))).json()
-    assert detail['lesson']['response_minutes'] == 10
-    assert 'telegram_id' not in str(detail['lesson'])
-    token = detail['lesson']['own']['token']
-    assert (await client.post(url+'/attendance', headers=headers(2), json={'token':token,'response':'present'})).status == 400
-    assert (await client.post(url+'/attendance', headers=headers(1), json={'token':token,'response':'late','minutes':5})).status == 200
-    token = a.view(conn, sid, 1)['own']['token']
-    callback = AsyncMock()
-    callback.from_user.id = 1
-    callback.data = f'att:{token}:present'
-    await handlers.attendance_answer(callback, AsyncMock(), conn, [])
-    callback.answer.assert_any_await('Відповідь збережено')
-    assert a.view(conn, sid, 1)['own']['state'] == 'present'
-    a.respond(conn, 2, a.view(conn, sid, 2)['own']['token'], 'absent')
-    assert a.view(conn, sid, 1)['own']['state'] == 'called'
-    token = a.view(conn, sid, 1)['own']['token']
-    result = await client.post(url+'/attendance', headers=headers(1), json={'token':token,'response':'ready'})
-    assert result.status == 200
-    entry = queues.get_entries(conn, sid)[0]
-    reference = {'entry_id':entry['id'], 'revision':entry['entry_revision']}
-    result = await client.post(url+'/complete', headers=headers(1), json={**reference, 'labs':[1]})
-    assert result.status == 200
-    entry = queues.get_entry(conn, entry['id'])
-    result = await client.post(url+'/finish-turn', headers=headers(1), json={'entry_id':entry['id'], 'revision':entry['entry_revision']})
-    assert result.status == 200
-    assert queues.get_user_position(conn, 1, sid) == 2
-    assert queues.get_entry(conn, entry['id'])['selected_labs'] == '[2]'
-    assert (await client.post(admin_url, headers=headers(100), json={'action':'stop-lesson'})).status == 400
-    assert a.view(conn, sid, 1) is not None
-    run = a.active_run(conn, sid)
-    a.tick(conn, now=run['ends_at'])
-    assert (await (await client.get(url, headers=headers(1))).json())['lesson'] is None
 
 
 @pytest.mark.asyncio

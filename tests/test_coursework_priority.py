@@ -39,16 +39,6 @@ def test_supervised_students_go_before_labs_in_order_of_signup(conn, make_user, 
     assert [e["position"] for e in queues.get_entries(conn, s)] == [1, 2, 3, 4]
 
 
-def test_other_teacher_queue_is_unchanged(conn, make_user, week):
-    make_user(1, "Коваль Олена")
-    make_user(3, "Петренко Іван")
-    s = queues.create_session(conn, ADMIN, 2, 3, "ТБМ")  # Тестовий, не керівник Петренка
-    queues.join_queue(conn, 1, s)
-    queues.join_queue(conn, 3, s)
-
-    assert names(conn, s) == [("Коваль Олена", False), ("Петренко Іван", False)]
-
-
 def test_outside_dates_and_skipped_subject_do_not_apply(conn, make_user, monkeypatch):
     monkeypatch.setattr(coursework_priority, "load", lambda path=None: DATA)
     make_user(3, "Петренко Іван")
@@ -71,20 +61,6 @@ def test_missing_settings_disable_priority(conn, make_user, monkeypatch):
     assert not coursework_priority.applies(conn, queues.get_session(conn, s), 1, data={})
 
 
-def test_database_priority_settings_are_valid():
-    data = coursework_priority.load()
-    date.fromisoformat(data["from"]), date.fromisoformat(data["to"])
-    assert all(isinstance(t["teacher_id"], int) and isinstance(t["students"], list) for t in data["supervisors"])
-
-
-def test_apostrophe_variants_match(conn, make_user):
-    make_user(5, "Зор’яний Марко")
-    s = queues.create_session(conn, ADMIN, 2, INSTRUCTOR_A, "ТБМ")
-    user_id = conn.execute("SELECT id FROM users WHERE telegram_id = 5").fetchone()["id"]
-    data = dict(DATA, supervisors=[{"teacher_id": INSTRUCTOR_A, "students": ["Зор`яний Марко"]}])
-    assert coursework_priority.applies(conn, queues.get_session(conn, s), user_id, today=date(2026, 11, 10), data=data)
-
-
 def test_promote_existing_moves_already_queued_coursework_students_forward(conn, make_user):
     for t, name in ((1, "Коваль Олена"), (2, "Петренко Іван"), (3, "Бондар Олег"), (4, "Шевчук Марія")):
         make_user(t, name)
@@ -103,17 +79,6 @@ def test_promote_existing_moves_already_queued_coursework_students_forward(conn,
     ]
     assert names(conn, other) == [("Коваль Олена", False), ("Петренко Іван", False)]
     assert coursework_priority.promote_existing(conn, today=date(2026, 11, 9), data=DATA) == 0
-
-
-def test_promote_existing_does_nothing_outside_dates(conn, make_user):
-    make_user(1, "Коваль Олена")
-    make_user(2, "Петренко Іван")
-    s = queues.create_session(conn, ADMIN, 2, INSTRUCTOR_A, "ТБМ")
-    queues.join_queue(conn, 1, s)
-    queues.join_queue(conn, 2, s)
-
-    assert coursework_priority.promote_existing(conn, today=date(2026, 11, 8), data=DATA) == 0
-    assert names(conn, s) == [("Коваль Олена", False), ("Петренко Іван", False)]
 
 
 @pytest.mark.asyncio

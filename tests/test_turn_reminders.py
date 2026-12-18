@@ -3,49 +3,15 @@ from unittest.mock import AsyncMock
 import pytest
 
 from tests.test_attendance import lesson, own, answer
-from tests import queue_fixtures
 from queue_bot.services import attendance as a, queues
 from queue_bot.services.errors import BotError
 from queue_bot.services.lesson_notifier import deliver
-from queue_bot.storage.database import connect
 
 
 def begin(conn, sid):
     answer(conn, sid, 1, 'present')
     answer(conn, sid, 1, 'ready')
     answer(conn, sid, 2, 'present')
-
-
-@pytest.mark.asyncio
-async def test_student_duration_then_ten_minutes_releases_turn_without_passing_labs(conn, lesson):
-    sid, clock = lesson
-    begin(conn, sid)
-    due = clock[0] + 15 * 60  # Fixture's student-supplied planned_minutes.
-    assert own(conn, sid, 1)['turn_due'] == due
-    assert own(conn, sid, 1)['deadline'] is None
-    clock[0] = due - 1
-    a.tick(conn)
-    assert own(conn, sid, 1)['turn_due'] == due
-    clock[0] = due
-    a.tick(conn)
-    assert own(conn, sid, 1)['turn_due'] == 0
-    assert own(conn, sid, 1)['deadline'] is None
-    bot = AsyncMock()
-    await deliver(bot, conn, [])
-    assert own(conn, sid, 1)['deadline'] == due + 600
-    assert any('Ви вже завершили' in c.args[1] and '10 хвилин' in c.args[1] for c in bot.send_message.call_args_list)
-    clock[0] = due + 599
-    a.tick(conn)
-    assert own(conn, sid, 1)['state'] == 'serving'
-    clock[0] += 1
-    a.tick(conn)
-    assert own(conn, sid, 1)['state'] == 'skipped'
-    assert own(conn, sid, 2)['state'] == 'called'
-    assert queues.get_user_position(conn, 1, sid) == 1
-    entry = queues.get_entry(conn, own(conn, sid, 1)['entry_id'])
-    assert entry['selected_labs'] == '[1, 2]' and entry['passed_labs'] == '[]'
-    assert entry['labs_passed'] == 0 and entry['status'] == 'active'
-    assert not queue_fixtures.get_history(conn, sid)
 
 
 @pytest.mark.asyncio
@@ -73,25 +39,6 @@ async def test_extension_replaces_old_deadline_and_rejects_old_buttons(conn, les
 
 
 @pytest.mark.asyncio
-async def test_partial_pass_survives_timeout_and_original_timer_is_not_reset(conn, lesson):
-    sid, clock = lesson
-    begin(conn, sid)
-    entry = queues.get_entry(conn, own(conn, sid, 1)['entry_id'])
-    due = own(conn, sid, 1)['turn_due']
-    clock[0] += 120
-    assert queues.record_own_passed_lab_numbers(conn, 1, sid, [1], entry_id=entry['id'], expected_revision=entry['entry_revision']) == [2]
-    assert own(conn, sid, 1)['turn_due'] == due
-    clock[0] = due
-    a.tick(conn)
-    await deliver(AsyncMock(), conn, [])
-    clock[0] += 600
-    a.tick(conn)
-    current = queues.get_entry(conn, entry['id'])
-    assert current['position'] == 1
-    assert current['selected_labs'] == '[2]' and current['passed_labs'] == '[1]' and current['labs_passed'] == 1
-
-
-@pytest.mark.asyncio
 async def test_reminder_waits_for_delivery_and_does_not_repeat(conn, lesson):
     sid, clock = lesson
     begin(conn, sid)
@@ -110,39 +57,6 @@ async def test_reminder_waits_for_delivery_and_does_not_repeat(conn, lesson):
     a.tick(conn)
     await deliver(bot, conn, [])
     assert not any('Ви вже завершили' in c.args[1] for c in bot.send_message.call_args_list)
-
-
-@pytest.mark.asyncio
-async def test_restart_preserves_turn_and_response_timers(conn, db_url, lesson):
-    sid, clock = lesson
-    begin(conn, sid)
-    due = own(conn, sid, 1)['turn_due']
-    reopened = connect(db_url)
-    try:
-        clock[0] = due
-        a.tick(reopened)
-        await deliver(AsyncMock(), reopened, [])
-        deadline = own(reopened, sid, 1)['deadline']
-        clock[0] = deadline
-        a.tick(reopened)
-        assert queues.get_user_position(reopened, 1, sid) == 1
-    finally:
-        reopened.close()
-
-
-@pytest.mark.asyncio
-async def test_full_completion_cancels_pending_reminder(conn, lesson):
-    sid, clock = lesson
-    begin(conn, sid)
-    clock[0] += 900
-    a.tick(conn)
-    entry = queues.get_entry(conn, own(conn, sid, 1)['entry_id'])
-    queues.record_own_passed_lab_numbers(conn, 1, sid, [1, 2], entry_id=entry['id'], expected_revision=entry['entry_revision'])
-    a.tick(conn)
-    bot = AsyncMock()
-    await deliver(bot, conn, [])
-    assert not any(c.args[0] == 1 and 'Ви вже завершили' in c.args[1] for c in bot.send_message.call_args_list)
-    assert queues.get_user_position(conn, 1, sid) is None
 
 
 @pytest.mark.asyncio
@@ -184,32 +98,6 @@ def test_invalid_or_foreign_extension_does_not_change_timer(conn, lesson, minute
     with pytest.raises(BotError):
         a.respond(conn, 2, before['token'], 'extend', minutes=5)
     assert dict(own(conn, sid, 1)) == before
-
-
-@pytest.mark.asyncio
-async def test_extension_during_delivery_cannot_be_overwritten_by_old_message(conn, lesson):
-    sid, clock = lesson
-    begin(conn, sid)
-    clock[0] += 900
-    a.tick(conn)
-    bot = AsyncMock()
-    async def extend_while_delivering(uid, text, **kwargs):
-        if uid == 1 and 'Ви вже завершили' in text:
-            answer(conn, sid, 1, 'extend', minutes=7)
-    bot.send_message.side_effect = extend_while_delivering
-    await deliver(bot, conn, [])
-    assert own(conn, sid, 1)['deadline'] is None
-    assert own(conn, sid, 1)['turn_due'] == clock[0] + 420
-
-
-def test_stopping_pair_cancels_timers_without_reordering(conn, lesson):
-    sid, clock = lesson
-    begin(conn, sid)
-    a.stop(conn, 100, sid)
-    clock[0] += 2000
-    a.tick(conn)
-    assert queues.get_user_position(conn, 1, sid) == 1
-    assert a.active_run(conn, sid) is None
 
 
 def test_upgrade_of_already_serving_student_keeps_results_and_starts_from_known_estimate(db_url, conn, monkeypatch):

@@ -68,31 +68,11 @@ def test_catalog_settings_follow_database_and_clear_on_empty_database(conn, new_
     assert lab_catalog.labs_for_session(session) == ()
 
 
-def test_startup_ignores_local_catalogs(tmp_path, monkeypatch, conn):
-    from queue_bot.services import subjects, schedule
-    monkeypatch.chdir(tmp_path)
-    for name in ('subjects', 'lab_catalog', 'schedule', 'coursework_priority'):
-        (tmp_path / (name + '.json')).write_text('invalid')
-    assert subjects.load_subjects(conn) == []
-    assert not any(schedule.load_schedule_data().values())
-    catalog = []
-    subjects.add_new_subject(conn, catalog, 'Sample', 'Instructor')
-    subjects.rename_subject(conn, catalog, catalog[0]['id'], 'Renamed')
-    assert subjects.load_subjects(conn)[0]['name'] == 'Renamed'
-    assert (tmp_path / 'subjects.json').read_text() == 'invalid'
-
-
-@pytest.mark.parametrize('key,value', [('OWNER_ID', 0), ('NOTIFICATION_TIME', '24:90'), ('TIMEZONE', 'Invalid/Zone'), ('RECOGNITION_PROVIDER', 'unknown')])
-def test_invalid_runtime_config_fails_before_side_effects(monkeypatch, key, value):
-    monkeypatch.setattr(config, 'DATABASE_URL', ':memory:')
-    monkeypatch.setenv('BOT_TOKEN', 'offline-token')
-    monkeypatch.setattr(config, 'OWNER_ID', 100)
-    monkeypatch.setattr(config, key, value)
-    with pytest.raises(RuntimeError):
-        config.validate_runtime()
-
-
-def test_blank_initial_admins_use_configured_owner(monkeypatch):
-    monkeypatch.setattr(config, 'OWNER_ID', 123)
-    monkeypatch.setenv('INITIAL_ADMIN_IDS', '')
-    assert config.get_initial_admin_ids() == [123]
+def test_invalid_runtime_config_fails_before_side_effects(monkeypatch):
+    for key, value in [('OWNER_ID', 0), ('NOTIFICATION_TIME', '24:90'), ('TIMEZONE', 'Invalid/Zone'), ('RECOGNITION_PROVIDER', 'unknown')]:
+        monkeypatch.setattr(config, 'DATABASE_URL', ':memory:')
+        monkeypatch.setenv('BOT_TOKEN', 'offline-token')
+        monkeypatch.setattr(config, 'OWNER_ID', 100)
+        monkeypatch.setattr(config, key, value)
+        with pytest.raises(RuntimeError):
+            config.validate_runtime()

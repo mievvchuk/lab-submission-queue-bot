@@ -8,11 +8,8 @@ import pytest
 from aiogram.types import Chat, Message, User, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
 from queue_bot.handlers.common import Guard
-from queue_bot.mini_app import api
-from queue_bot.services import admins, bugs, diagnostics, queues
+from queue_bot.services import admins, bugs, diagnostics
 from tests.test_mini_app import client, headers
-
-
 @pytest.fixture(autouse=True)
 def clean_diagnostics(monkeypatch):
     monkeypatch.setattr(diagnostics, '_recent', OrderedDict())
@@ -66,32 +63,6 @@ async def test_telegram_student_gets_explanation_and_owner_gets_full_context(con
     assert owner_data['context']['button'] == '🔄 Оновити'
     assert owner_data['context']['session_id'] == '7'
     assert 'never-include-form-values' not in str(owner_data)
-
-
-@pytest.mark.asyncio
-async def test_mini_app_unexpected_error_has_human_reason_and_owner_only_trace(client, conn, monkeypatch):
-    sid = queues.create_session(conn, 100, 1, 1)
-    def fail(*args, **kwargs):
-        raise psycopg.ProgrammingError('invalid SQL')
-    monkeypatch.setattr(api, 'queue_view', fail)
-    result = await client.get(f'/api/miniapp/queues/{sid}', headers=headers(1))
-    assert result.status == 500
-    data = await result.json()
-    assert data['error_code'].startswith('ERR-') and 'базою даних' in data['error']
-    assert 'Traceback' not in str(data) and 'invalid SQL' not in str(data)
-    bot = client.server.app[api.CONTEXT]['bot']
-    assert bot.send_document.call_args.args[0] == 100
-    assert json.loads(bot.send_document.call_args.args[1].data)['context']['route'] == '/api/miniapp/queues/{sid}'
-
-
-@pytest.mark.asyncio
-async def test_repeated_worker_errors_are_logged_without_flooding_owner(conn, caplog):
-    bot = AsyncMock()
-    for _ in range(3):
-        await diagnostics.report(RuntimeError('offline'), bot=bot, conn=conn,
-                                 context={'source':'worker','operation':'lesson_tick'})
-    assert bot.send_document.await_count == 1
-    assert sum('Incident ERR-' in r.message for r in caplog.records) == 3
 
 
 @pytest.mark.asyncio

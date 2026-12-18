@@ -1,6 +1,5 @@
 """Upgrades of an older deployed database and restarts, on a disposable PostgreSQL database."""
 from tests import queue_fixtures
-import os
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -12,7 +11,6 @@ from queue_bot.services import swap_requests
 
 
 def test_postgres_administrator_lab_titles_persist_and_students_can_select_new_numbers(pg_conn):
-    from queue_bot import config
     from queue_bot.services import lab_catalog, lab_definitions
     from tests.sample_catalog import sample_catalog
     conn = pg_conn

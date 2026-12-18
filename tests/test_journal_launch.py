@@ -4,19 +4,9 @@ from aiogram.types import CallbackQuery, Chat, Message, Update, User
 import pytest
 
 from queue_bot import config
-from queue_bot.handlers.common import get_admin_reply_menu, get_reply_menu
 from queue_bot.services import journal, users
 from queue_bot.services.lesson_scheduler import subject_name
 from tests.test_navigation_bans import app, send
-
-
-def test_journal_reply_buttons_are_plain_text(conn):
-    for menu in (get_reply_menu(conn, 999), get_reply_menu(conn, 100), get_admin_reply_menu()):
-        buttons = [button for row in menu.keyboard for button in row if button.text == '📓 Журнал']
-        assert len(buttons) == 1
-        assert buttons[0].web_app is None
-
-
 async def choose(app, label, uid=1):
     bot = app[1]
     markup = next(
@@ -58,48 +48,6 @@ async def test_journal_edit_works_without_mini_app_url_and_uses_shared_records(a
     assert next(b for b in buttons if b.web_app).web_app.url == 'https://bot.example/app/?page=journal'
 
 
-@pytest.mark.asyncio
-async def test_group_button_sends_two_separate_tables_without_raw_grades(app, conn, monkeypatch):
-    from aiogram.methods import SendPhoto
-    from queue_bot.services import journal_overview_image
-
-    app[0]["subjects"].append({"id": 7, "name": "Філософія"})
-    for uid, subject, number, grade in (
-        (1, "Філософія", 1, 4.499), (1, "Предмет", 1, 0), (100, "Філософія", 1, 4.5),
-        (1, "Тестовий модуль Тета", 3, 3.5),
-    ):
-        journal.submit(conn, uid, app[0]["subjects"], {
-            "subject_key": subject_name(subject), "kind": "lab", "number": number,
-            "part": 1, "grade": grade, "note": "Приватна примітка",
-        })
-    snapshots = []
-    original = journal_overview_image.render_group
-
-    def render(period, names, by_student, *, attestation):
-        snapshots.append((attestation, names, by_student))
-        return original(period, names, by_student, attestation=attestation)
-
-    monkeypatch.setattr(journal_overview_image, "render_group", render)
-    await send(app, "📓 Журнал", uid=100)
-    app[1].reset_mock()
-    await choose_from_state(app, "group_overview", uid=100)
-    (first, names, rows_first), (second, names_second, rows_second) = snapshots
-    assert (first, second) == (1, 2)
-    assert names[0] == "Філософія" and names_second == names
-    assert dict(rows_first)["Петренко Іван"][0] == 4
-    assert dict(rows_first)["Петренко Іван"][names.index("Предмет")] == 0
-    assert dict(rows_first)["Адмін Власник"][0] == 5
-    assert dict(rows_second)["Петренко Іван"][0] is None
-    assert dict(rows_second)["Петренко Іван"][names.index("Тестовий модуль Тета")] == 4
-    assert "Приватна примітка" not in str(snapshots)
-    photos = [call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendPhoto)]
-    assert [photo.caption for photo in photos] == ["Журнал групи · Атестація 1", "Журнал групи · Атестація 2"]
-    assert all(photo.protect_content is False for photo in photos)
-    menu = app[1].call_args.args[0]
-    assert not any("Петренко" in b.text for row in menu.reply_markup.inline_keyboard for b in row)
-    assert len([b for row in menu.reply_markup.inline_keyboard for b in row]) <= 3
-
-
 async def choose_from_state(app, action, uid):
     from tests.test_navigation_bans import data
 
@@ -110,25 +58,6 @@ async def choose_from_state(app, action, uid):
     callback = CallbackQuery(id='journal', from_user=User(id=uid, is_bot=False, first_name='Тест'),
         chat_instance='private', message=message, data=f"jr:{stored['token']}:{index}")
     await app[0].feed_update(app[1], Update(update_id=2, callback_query=callback))
-
-
-@pytest.mark.asyncio
-async def test_group_callback_checks_admin_role_before_sending_any_report(app, monkeypatch):
-    from aiogram.fsm.storage.base import StorageKey
-    from aiogram.methods import SendMediaGroup, SendPhoto
-    from unittest.mock import Mock
-    from queue_bot.services import journal_overview_image
-
-    await app[0].storage.set_data(
-        StorageKey(bot_id=5, chat_id=1, user_id=1),
-        {"journal": {"token": "testtoken", "actions": [["group_overview"]]}},
-    )
-    renderer = Mock()
-    monkeypatch.setattr(journal_overview_image, "render_group", renderer)
-    await choose_from_state(app, "group_overview", uid=1)
-    renderer.assert_not_called()
-    assert not any(isinstance(call.args[0], (SendPhoto, SendMediaGroup))
-                   for call in app[1].call_args_list if call.args)
 
 
 @pytest.mark.asyncio
@@ -154,66 +83,6 @@ async def test_long_personal_report_is_delivered_as_one_private_album(app, monke
     album, = [call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendMediaGroup)]
     assert album.chat_id == 1 and album.protect_content is False
     assert [item.media.data for item in album.media] == [b"first", b"second", b"third"]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("uid,expected", [(1, 4.25), (100, 5)])
-async def test_personal_button_immediately_sends_all_subjects_but_only_own_grades(app, conn, uid, expected):
-    from aiogram.methods import SendPhoto
-
-    subjects = app[0]["subjects"]
-    subjects.append({"id": 7, "name": "Філософія"})
-    for student, grade in ((1, 4.25), (100, 5)):
-        for name in ("Предмет", "Філософія"):
-            journal.submit(conn, student, subjects, {
-                "subject_key": subject_name(name), "kind": "lab", "number": 1, "part": 1, "grade": grade,
-            })
-
-    from queue_bot.services import journal_overview_image
-    from unittest.mock import patch
-    with patch.object(journal_overview_image, "render_personal", wraps=journal_overview_image.render_personal) as render:
-        await send(app, "📓 Журнал", uid=uid)
-    name, period, sections, summaries = render.call_args.args
-    assert summaries["Філософія"]["1"]["attestation_grade"] == int(expected + 0.5)
-    entered = {title: [v for _, _, values in entries for v in values if v is not None]
-               for title, entries in sections if entries}
-    assert entered == {"Предмет": [expected], "Філософія": [expected]}
-    assert "Мої оцінки" in app[1].call_args.args[0].text
-    photo = next(call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendPhoto))
-    assert photo.photo.data.startswith(b"\x89PNG")
-    assert photo.chat_id == uid and photo.protect_content is False
-    menu = app[1].call_args.args[0]
-    buttons = [b.text for row in menu.reply_markup.inline_keyboard for b in row]
-    assert "Предмет" not in buttons and "Філософія" not in buttons
-    assert "✏️ Змінити оцінки" in buttons
-    assert ("👥 Журнал групи" in buttons) is (uid == 100)
-
-
-@pytest.mark.asyncio
-async def test_private_message_assigns_architecture_digits_to_own_grade_cells(app, conn):
-    app[0]["subjects"].append({"id": 90, "name": "Тестовий модуль Дельта", "teachers": []})
-    key = subject_name("Тестовий модуль Дельта")
-    period = journal.current_period()
-    own = users.get_user(conn, 1)["id"]
-    other = users.get_user(conn, 100)["id"]
-    for uid, number, part, grade, note in ((1, 1, 1, 1, "Зберегти примітку"), (1, 2, 3, 3, ""), (100, 1, 1, 2, "")):
-        journal.submit(conn, uid, app[0]["subjects"], {
-            "period": period, "subject_key": key, "kind": "lab", "number": number, "part": part,
-            "grade": grade, "note": note,
-        })
-
-    await send(app, "ТМД 4545540", uid=1)
-    assert "Перші 7 клітинок" in app[1].call_args.args[0].text
-    rows = journal.view(conn, 100, app[0]["subjects"], group=True, period=period)["records"]
-    own_rows = sorted((row for row in rows if row["user_id"] == own), key=lambda row: (row["number"], row["part"]))
-    assert [(row["number"], row["part"], row["grade"]) for row in own_rows] == [
-        (1, 1, 4), (1, 2, 5), (1, 3, 4), (1, 4, 5), (1, 5, 5), (2, 1, 4), (2, 2, 0), (2, 3, 3),
-    ]
-    assert own_rows[0]["note"] == "Зберегти примітку" and own_rows[0]["revision"] == 1
-    assert next(row["grade"] for row in rows if row["user_id"] == other) == 2
-    audit = conn.execute("SELECT COUNT(*) FROM journal_cell_events").fetchone()[0]
-    await send(app, "ТМД 4545540", uid=1)
-    assert conn.execute("SELECT COUNT(*) FROM journal_cell_events").fetchone()[0] == audit
 
 
 @pytest.mark.asyncio

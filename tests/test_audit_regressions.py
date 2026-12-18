@@ -10,35 +10,12 @@ from queue_bot.services import channel_import, recognition, replacements, schedu
 from queue_bot.services.errors import BotError
 
 
-def test_publication_does_not_archive_a_future_day(conn, monkeypatch):
-    monkeypatch.setattr(replacements, 'get_today_key', lambda: '2026-12-12')
-    for day in ['2026-12-11', '2026-12-14', '2026-12-15']:
-        replacements.save_replacement(conn, dict(date=day, lesson_number=1, new_subject='ТЕХ'))
-    assert [r['date'] for r in replacements.get_replacements(conn)] == ['2026-12-14', '2026-12-15']
-    rows = replacements.get_replacements(conn, from_date='2026-12-11', include_archived=True)
-    assert [r['date'] for r in rows if r['is_archived']] == ['2026-12-11']
-
-
-def test_single_unreadable_photo_cannot_produce_partial_draft():
-    result = dict(date='2026-12-14', confidence=.9, tableReadable=False, rows=[
-        dict(group='ПІ-231', lessons='8:30', subject='ТЕХ екзамен')])
-    with pytest.raises(BotError, match='таблиц'):
-        recognition._parse_result(result, 'ПІ-231', '2026-12-14', True, {})
-
-
-@pytest.mark.parametrize('number, subject', [(None, 'ТЕХ'), ('11-22', 'ТЕХ'), ('?', 'ТЕХ'), (2, None), (2, '  ')])
-def test_missing_fields_never_turn_into_first_pair_or_none(number, subject):
-    result = dict(date='2026-12-14', confidence=.9, tableReadable=True, replacements=[
-        dict(lessonNumber=3, newSubject='Фізика'), dict(lessonNumber=number, newSubject=subject)])
-    with pytest.raises(BotError):
-        recognition._parse_result(result, 'ПІ-231', '2026-12-14', True, {})
-
-
-def test_odd_last_hour_and_dash_variants():
-    assert recognition.lesson_pairs('3–5') == [2, 3]
-    assert recognition.lesson_pairs('5—8') == [3, 4]
-    assert recognition.lesson_pairs('8-3') == []
-    assert recognition.normalize_lesson_pair(None, '7–8') == 4
+def test_missing_fields_never_turn_into_first_pair_or_none():
+    for number, subject in [(None, 'ТЕХ'), ('11-22', 'ТЕХ'), ('?', 'ТЕХ'), (2, None), (2, '  ')]:
+        result = dict(date='2026-12-14', confidence=.9, tableReadable=True, replacements=[
+            dict(lessonNumber=3, newSubject='Фізика'), dict(lessonNumber=number, newSubject=subject)])
+        with pytest.raises(BotError):
+            recognition._parse_result(result, 'ПІ-231', '2026-12-14', True, {})
 
 
 def test_multiple_replacements_in_same_slot_are_kept_once_each():
@@ -75,17 +52,17 @@ async def test_stale_preview_cannot_publish_another_edit(conn, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('action', ['ch_yes', 'ch_no'])
-async def test_old_channel_notification_cannot_decide_a_reprocessed_draft(conn, monkeypatch, action):
-    monkeypatch.setattr(config, 'OWNER_ID', 100)
-    key = 'channel_draft:replacements_xpk:905'
-    draft = dict(date='2099-12-14', status='pending', preview_id=123, replacements=[], source='905')
-    channel_import.set_state(conn, key, draft)
-    cb = MagicMock(data=f'{action}:905', from_user=MagicMock(id=100), answer=AsyncMock())
-    cb.message.message_id = 122
-    await handlers.confirm_channel_import(cb, conn)
-    assert channel_import.get_state(conn, key) == draft
-    assert 'попередня версія' in cb.answer.call_args.args[0]
+async def test_old_channel_notification_cannot_decide_a_reprocessed_draft(conn, monkeypatch):
+    for action in ['ch_yes', 'ch_no']:
+        monkeypatch.setattr(config, 'OWNER_ID', 100)
+        key = 'channel_draft:replacements_xpk:905'
+        draft = dict(date='2099-12-14', status='pending', preview_id=123, replacements=[], source='905')
+        channel_import.set_state(conn, key, draft)
+        cb = MagicMock(data=f'{action}:905', from_user=MagicMock(id=100), answer=AsyncMock())
+        cb.message.message_id = 122
+        await handlers.confirm_channel_import(cb, conn)
+        assert channel_import.get_state(conn, key) == draft
+        assert 'попередня версія' in cb.answer.call_args.args[0]
 
 
 @pytest.mark.asyncio

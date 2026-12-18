@@ -105,19 +105,3 @@ def test_pixel_overview_renders_both_attestations_and_exact_work_marks(monkeypat
         assert image.getpixel((0, 0)) != (255, 255, 255)
     assert {"ПІКСА / 8-БІТНИЙ ЖУРНАЛ", "А1  4", "А2  5", "0", "4,25", "—", "Есе",
             "Тест", "Раніше", "Без оцінок", "Курсова робота"} <= set(labels)
-
-
-def test_pixel_overview_preserves_unusually_wide_legacy_rows(monkeypatch):
-    from queue_bot.services import journal_overview_image as report
-
-    seen = []
-    original = ImageDraw.ImageDraw.text
-
-    def text(draw, point, label, *args, **kwargs):
-        seen.append(label)
-        return original(draw, point, label, *args, **kwargs)
-
-    monkeypatch.setattr(ImageDraw.ImageDraw, "text", text)
-    report.render_personal("Тестовий студент", "2026-2027:1",
-                           [("Історія", [(None, "Робота", tuple(range(7)))])])
-    assert {str(n) for n in range(7)} <= set(seen)

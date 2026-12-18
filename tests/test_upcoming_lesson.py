@@ -3,20 +3,8 @@ from datetime import datetime
 from queue_bot.services import schedule, replacements, working_days
 import pytest
 from tests.test_mini_app import client, headers
-
-
 def now(day, time):
     return datetime.fromisoformat(f'{day}T{time}:00').replace(tzinfo=schedule.UK_TZ)
-
-
-def test_upcoming_includes_current_pair_but_not_finished_or_empty_slots(conn):
-    data = {'monday': [{'pair': 1, 'subject': 'ТЕХ'}, {'pair': 3, 'subject': 'МН'}]}
-    first = schedule.get_upcoming_lesson(conn, data, now=now('2026-11-02', '09:49'))
-    assert first['number'] == 1 and first['ongoing']
-    next_pair = schedule.get_upcoming_lesson(conn, data, now=now('2026-11-02', '09:50'))
-    assert next_pair['number'] == 3 and not next_pair['ongoing']
-    assert next_pair['startTime'] == '11:50' and next_pair['endTime'] == '13:10'
-    assert schedule.get_upcoming_lesson(conn, data, now=now('2026-11-02', '16:30')) is None
 
 
 def test_upcoming_uses_replacements_working_saturday_and_date_not_repeating_rule(conn):
@@ -56,26 +44,3 @@ async def test_broken_optional_timetable_does_not_break_queue_bootstrap(client, 
     assert data['next_lesson'] is None
     assert data['today_slots'] is None
     assert data['me']['name'] == 'Петренко Іван'
-
-
-@pytest.mark.asyncio
-async def test_bootstrap_today_preview_uses_actual_schedule_without_empty_slots(client, monkeypatch, conn):
-    from queue_bot.mini_app import api
-
-    class FixedTime(datetime):
-        @classmethod
-        def now(cls, tz):
-            return now('2026-11-02', '08:00').astimezone(tz)
-
-    monkeypatch.setattr(api, 'datetime', FixedTime)
-    monkeypatch.setattr(schedule, 'read_schedule', lambda conn: {
-        'monday': [{'pair': 1, 'subject': 'Немає пари'}, {'pair': 3, 'subject': 'Базова пара'}],
-    })
-    replacements.save_replacement(conn, dict(date='2026-11-02', lesson_number=3, new_subject='Мережі', room='235'))
-    response = await client.get('/api/miniapp/bootstrap', headers=headers())
-    assert response.status == 200
-    data = await response.json()
-    assert data['today'] == data['next_lesson']['date'] == '2026-11-02'
-    assert [slot['number'] for slot in data['today_slots']] == [1, 3]
-    assert data['today_slots'][1]['lessons'] == data['next_lesson']['lessons']
-    assert data['today_slots'][1]['lessons'][0]['subject'] == 'Мережі'

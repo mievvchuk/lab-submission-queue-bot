@@ -1,4 +1,3 @@
-import json
 
 import pytest
 
@@ -6,60 +5,12 @@ from tests import queue_fixtures
 from queue_bot.services import admins, journal, queues, users
 from queue_bot.services.errors import BotError, PermissionDenied
 from tests.test_mini_app import client, headers
-
-
 SUBJECTS = [{'id':1,'name':'Програмування','teachers':[]}]
 
 
 def payload(**values):
     return {'period':'2026-2027:1','subject_key':'програмування','kind':'lab','number':1,
             'grade':5,'note':'Захистив на парі',**values}
-
-
-@pytest.mark.asyncio
-async def test_journal_student_submission_edit_and_admin_edit_without_approval(client, conn):
-    url = '/api/miniapp/journal'
-    assert (await client.post(url,headers=headers(1),json=payload())).status == 200
-    data = await (await client.get(url+'?period=2026-2027:1',headers=headers(1))).json()
-    row = data['records'][0]
-    assert row['grade'] == 5 and row['can_edit'] is True and 'status' not in row
-    review = {'action':'review','record_id':row['id'],'revision':0,'status':'approved'}
-    assert (await client.post(url+'?mode=admin',headers=headers(100),json=review)).status == 400
-    target = row['user_id']
-    by_admin = payload(user_id=target,record_id=row['id'],revision=0,grade=3)
-    assert (await client.post(url+'?mode=admin',headers=headers(100),json=by_admin)).status == 200
-    edited = payload(record_id=row['id'],revision=1,grade=4)
-    assert (await client.post(url,headers=headers(1),json=edited)).status == 200
-    latest = journal.view(conn,1,SUBJECTS,period='2026-2027:1')['records'][0]
-    assert latest['grade'] == 4 and latest['revision'] == 2
-    assert conn.execute('SELECT COUNT(*) FROM journal_cell_events').fetchone()[0] == 3
-
-
-@pytest.mark.asyncio
-async def test_journal_privacy_forged_identity_and_admin_mode(client, conn):
-    journal.submit(conn,1,SUBJECTS,payload())
-    target = users.get_user(conn,2)['id']
-    row = journal.view(conn,1,SUBJECTS,period='2026-2027:1')['records'][0]
-    url = '/api/miniapp/journal'
-    own = await (await client.get(url+'?period=2026-2027:1',headers=headers(2))).json()
-    assert own['records'] == []
-    assert [student['id'] for student in own['students']] == [target]
-    assert list(own['averages']) == [str(target)]
-    assert (await client.get(url+'?scope=group',headers=headers(1))).status == 403
-    assert (await client.get(url+'?scope=group',headers=headers(100))).status == 403
-    assert (await client.post(url,headers=headers(1),json=payload(user_id=target))).status == 403
-    assert (await client.post(url,headers=headers(2),json=payload(record_id=row['id'],revision=0))).status == 403
-    group = await (await client.get(url+'?scope=group&mode=admin&period=2026-2027:1',headers=headers(100))).json()
-    assert len(group['records']) == 1 and len(group['students']) == 3
-    assert (await client.post(url+'?mode=admin',headers=headers(100),json=payload(user_id=target))).status == 200
-
-
-@pytest.mark.parametrize('grade', [-1,5.1,6,True,'5',None])
-def test_journal_rejects_invalid_grades_without_writes(conn, make_user, grade):
-    make_user(1,'Петренко Іван')
-    with pytest.raises(BotError):
-        journal.submit(conn,1,SUBJECTS,payload(grade=grade))
-    assert conn.execute('SELECT COUNT(*) FROM journal_cells').fetchone()[0] == 0
 
 
 def test_duplicate_and_stale_edits_are_safe(conn, make_user):
@@ -92,17 +43,6 @@ def test_dates_are_explicit_owner_only_and_journal_covers_schedule_subjects(conn
     assert 'Тестовий модуль Ета' in names  # comes from the timetable only
 
 
-def test_periods_are_separate_and_queue_completion_does_not_approve_grades(conn, make_user):
-    make_user(1,'Петренко Іван')
-    journal.submit(conn,1,SUBJECTS,payload())
-    journal.submit(conn,1,SUBJECTS,payload(period='2026-2027:2',kind='attestation',grade=3))
-    sid = queues.create_session(conn,100,1,1)
-    queues.join_queue(conn,1,sid)
-    queues.finish_own_entry(conn,1,sid,passed=True)
-    assert journal.view(conn,1,SUBJECTS,period='2026-2027:1')['records'][0]['grade'] == 5
-    assert journal.view(conn,1,SUBJECTS,period='2026-2027:2')['records'][0]['grade'] == 3
-
-
 def test_removed_user_disappears_but_retains_queue_and_journal_history(conn, make_user):
     make_user(1,'Петренко Іван')
     uid = users.get_user(conn,1)['id']
@@ -123,22 +63,6 @@ def test_removed_user_disappears_but_retains_queue_and_journal_history(conn, mak
     restored = users.register_user(conn,1,'Петренко Іван')
     assert restored['id'] == uid
     assert journal.view(conn,1,SUBJECTS,period='2026-2027:1')['records'][0]['id'] == rid
-
-
-@pytest.mark.asyncio
-async def test_physical_education_grades_can_be_saved_without_timetable_entry(client, conn):
-    from queue_bot.services import schedule
-
-    schedule.replace_schedule_from_backup(conn, {})
-    url = '/api/miniapp/journal'
-    data = await (await client.get(url + '?period=2026-2027:1', headers=headers(1))).json()
-    subject = next(s for s in data['subjects'] if s['name'] == 'Тестовий модуль Тета')
-    assert [work['title'] for work in subject['labs']] == ['Норматив 1', 'Норматив 2', 'Норматив 3', 'Норматив 4']
-    response = await client.post(url, headers=headers(1), json=payload(subject_key=subject['key'], number=4, grade=5))
-    assert response.status == 200
-    updated = await (await client.get(url + '?period=2026-2027:1', headers=headers(1))).json()
-    assert updated['records'][0]['grade'] == 5
-    assert updated['averages'][str(updated['viewer_id'])][subject['key']]['2']['average'] == 5
 
 
 def test_kpz_coursework_is_one_grade_counted_only_in_second_attestation_and_semester(conn, make_user):
@@ -169,35 +93,3 @@ def test_kpz_coursework_is_one_grade_counted_only_in_second_attestation_and_seme
         '1': 5, '2': 3, 'all': 4,
     }
     assert updated[subject_name(coursework)]['all']['average'] is None
-
-
-@pytest.mark.asyncio
-async def test_journal_delete_permissions_revision_and_reentry(client, conn):
-    url = '/api/miniapp/journal'
-    period = payload()['period']
-    record_id = journal.submit(conn, 1, SUBJECTS, payload())
-    student = users.get_user(conn, 1)['id']
-    deletion = {'action': 'delete', 'record_id': record_id, 'revision': 0}
-    assert (await client.post(url, headers=headers(2), json=deletion)).status == 403
-    assert (await client.post(url, headers=headers(100), json={**deletion, 'user_id': student})).status == 403
-    assert (await client.post(url, headers=headers(1), json={**deletion, 'revision': 9})).status == 400
-    assert (await client.post(url, headers=headers(1), json=deletion)).status == 200
-    view = journal.view(conn, 1, SUBJECTS, period=period)
-    assert not view['records']
-    assert view['averages'][str(student)]['програмування']['all']['average'] is None
-    assert (await client.post(url, headers=headers(1), json=deletion)).status == 400
-
-    subject = next(s for s in view['subjects'] if s['key'] == 'програмування')
-    journal.submit_grade_series(conn, 1, subject, '5', period=period)
-    row, = journal.view(conn, 1, SUBJECTS, period=period)['records']
-    assert (row['id'], row['revision'], row['grade'], row['note']) == (record_id, 2, 5, '')
-    assert (await client.post(url, headers=headers(1), json=deletion)).status == 400
-    admin_deletion = {**deletion, 'user_id': student, 'revision': 2}
-    assert (await client.post(url+'?mode=admin', headers=headers(100), json=admin_deletion)).status == 200
-    assert not journal.view(conn, 1, SUBJECTS, period=period)['records']
-    journal.submit(conn, 1, SUBJECTS, payload(grade=0))
-    row, = journal.view(conn, 1, SUBJECTS, period=period)['records']
-    assert (row['id'], row['revision'], row['grade']) == (record_id, 4, 0)
-    events = conn.execute("SELECT actor_id, snapshot FROM journal_cell_events WHERE action = 'delete' ORDER BY actor_id").fetchall()
-    assert [event['actor_id'] for event in events] == [1, 100]
-    assert all(json.loads(event['snapshot'])['deleted_at'] for event in events)

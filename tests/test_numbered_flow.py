@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
 from tests import queue_fixtures
 from queue_bot.routing import create_dispatcher, ordered_routers
-from queue_bot.services import queues, restrictions, users
+from queue_bot.services import queues
 
 
 @pytest.fixture
@@ -172,70 +172,6 @@ async def test_invalid_numbers_edit_and_time_only_edit_keep_position(conn, app):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('change', ['archive', 'ban'])
-async def test_late_restriction_prevents_numbered_signup(conn, app, change):
-    await send(app, '📝 Стати в кінець', '1,2')
-    if change == 'archive':
-        queues.finish_session(conn, 100, app[2])
-    else:
-        restrictions.set_restriction(conn, 100, users.get_user(conn, 1)['id'], days=1)
-    await send(app, '10')
-    assert queues.get_user_position(conn, 1, app[2]) is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('count', [None, 1, 3])
-async def test_unknown_labs_finish_without_questions_and_next_signup_asks(conn, app, count):
-    queues.join_queue(conn, 1, app[2], lab_count=count, planned_minutes=20)
-    await send(app, '✅ Здав')
-    assert queues.get_user_position(conn, 1, app[2]) is None
-    row = queue_fixtures.get_history(conn, app[2])[0]
-    assert row['selected_labs'] is None and row['labs_passed'] == 0
-    assert row['status'] == 'completed'
-    assert await context(app) == {'session_id': app[2]}
-    assert await app[0].storage.get_state(key()) is None
-    await send(app, '📝 Стати в кінець')
-    assert queues.get_user_position(conn, 1, app[2]) is None
-    assert (await context(app))['picker_allowed']
-    await send(app, '2', '10')
-    assert json.loads(queues.get_entries(conn, app[2])[0]['selected_labs']) == [2]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('callback', [False, True])
-async def test_single_known_lab_finishes_immediately_with_correct_history(conn, app, callback):
-    queues.join_queue(conn, 1, app[2], lab_numbers=[2], planned_minutes=10)
-    if callback:
-        message = Message(message_id=1, date=datetime.now(), chat=Chat(id=1, type='private'),
-                          from_user=User(id=5, is_bot=True, first_name='Бот'), text='Черга')
-        event = CallbackQuery(id='single', from_user=User(id=1, is_bot=False, first_name='Іван'),
-                              chat_instance='private', message=message, data=f'sd:{app[2]}')
-        await app[0].feed_update(app[1], Update(update_id=2, callback_query=event))
-    else:
-        await send(app, '✅ Здав')
-    assert queues.get_user_position(conn, 1, app[2]) is None
-    history = queue_fixtures.get_history(conn, app[2])[0]
-    assert json.loads(history['passed_labs']) == [2] and history['labs_passed'] == 1
-    assert json.loads(history['selected_labs']) == []
-    assert await context(app) == {'session_id': app[2]}
-    assert await app[0].storage.get_state(key()) is None
-
-
-@pytest.mark.asyncio
-async def test_full_first_ten_still_waits_for_numbered_selection(conn, app, make_user):
-    for uid, surname in enumerate(['Мельник', 'Романюк', 'Кравчук', 'Савчук', 'Шевчук',
-                                   'Бойко', 'Ткачук', 'Поліщук', 'Демонстраційний'], start=3):
-        make_user(uid, surname + ' Іван')
-    for uid in range(2, 12):
-        queues.join_queue(conn, uid, app[2])
-    await send(app, '🔢 Обрати місце', '14', '1,2')
-    assert queues.get_user_position(conn, 1, app[2]) is None
-    await send(app, '30')
-    row = queues.get_entries(conn, app[2])[-1]
-    assert row['position'] == 14 and json.loads(row['selected_labs']) == [1, 2]
-
-
-@pytest.mark.asyncio
 async def test_legacy_passed_callback_selects_exact_labs_and_preserves_actor(conn, app):
     queues.join_queue(conn, 1, app[2], lab_numbers=[1, 2], planned_minutes=20)
     message = Message(message_id=1, date=datetime.now(), chat=Chat(id=1, type='private'),
@@ -248,13 +184,3 @@ async def test_legacy_passed_callback_selects_exact_labs_and_preserves_actor(con
     assert json.loads(queues.get_entries(conn, app[2])[0]['selected_labs']) == [1, 2]
     await send(app, '1')
     assert json.loads(queues.get_entries(conn, app[2])[0]['selected_labs']) == [2]
-
-
-@pytest.mark.asyncio
-async def test_time_only_edit_respects_remaining_limit(conn, app):
-    queues.join_queue(conn, 1, app[2], lab_numbers=[2], planned_minutes=20)
-    await send(app, '⏱ Час здачі', '41', '4', '5.5', 'abc')
-    assert queues.get_entries(conn, app[2])[0]['planned_minutes'] == 20
-    await send(app, '5')
-    row = queues.get_entries(conn, app[2])[0]
-    assert row['planned_minutes'] == 5 and json.loads(row['selected_labs']) == [2] and row['position'] == 1

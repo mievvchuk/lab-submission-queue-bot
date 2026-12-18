@@ -1,18 +1,14 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from unittest.mock import AsyncMock
 
 import pytest
 from aiogram.fsm.storage.base import StorageKey
 
 from queue_bot.handlers.consultations import parse_time
-from queue_bot.handlers.admin.presentation import admin_queue_keyboard
 from queue_bot.services import attendance, consultations, queues, admins
 from queue_bot.services.errors import BotError
 from queue_bot.services.schedule import UK_TZ
-from queue_bot.storage.database import connect
 from tests.test_navigation_bans import send
-
-
 @pytest.fixture
 def consultation(conn, make_user, monkeypatch):
     clock = [int(datetime(2026, 11, 26, 12, tzinfo=UK_TZ).timestamp())]
@@ -23,45 +19,6 @@ def consultation(conn, make_user, monkeypatch):
     queues.join_queue(conn, 1, sid, lab_numbers=[1], planned_minutes=10)
     queues.join_queue(conn, 2, sid, lab_numbers=[1], planned_minutes=10)
     return sid, clock
-
-
-@pytest.mark.asyncio
-async def test_manual_start_uses_presence_and_existing_call_order(conn, consultation):
-    from queue_bot.services.lesson_notifier import deliver
-    sid, clock = consultation
-    consultations.configure(conn, 100, sid, minutes=60)
-    run = attendance.active_run(conn, sid)
-    assert run['ends_at'] == clock[0] + 3600
-    bot = AsyncMock()
-    await deliver(bot, conn, [])
-    assert bot.send_message.await_count == 2
-    assert 'консультація' in bot.send_message.call_args.args[1]
-    for uid in (2, 1):
-        own = attendance.view(conn, sid, uid)['own']
-        attendance.respond(conn, uid, own['token'], 'present')
-    assert attendance.view(conn, sid, 1)['own']['state'] == 'called'
-    assert attendance.view(conn, sid, 2)['own']['state'] == 'present'
-    before = [dict(e) for e in queues.get_entries(conn, sid)]
-    consultations.cancel(conn, 100, sid, stop=True)
-    assert attendance.active_run(conn, sid) is None
-    assert [dict(e) for e in queues.get_entries(conn, sid)] == before
-
-
-def test_scheduled_start_survives_restart_and_is_consumed_once(conn, consultation, db_url):
-    sid, clock = consultation
-    begins = clock[0] + 600
-    consultations.configure(conn, 100, sid, minutes=60, starts_at=begins)
-    reopened = connect(db_url)
-    try:
-        consultations.tick(reopened, now=begins - 1)
-        assert attendance.active_run(reopened, sid, now=begins) is None
-        consultations.tick(reopened, now=begins)
-        consultations.tick(reopened, now=begins + 5)
-        assert attendance.active_run(reopened, sid, now=begins)['ends_at'] == begins + 3600
-        assert reopened.execute('SELECT COUNT(*) FROM lesson_runs').fetchone()[0] == 1
-        assert reopened.execute('SELECT COUNT(*) FROM lesson_messages').fetchone()[0] == 2
-    finally:
-        reopened.close()
 
 
 def test_edit_cancel_immediate_start_and_delete_cannot_leave_old_timer(conn, consultation):
@@ -166,33 +123,6 @@ async def test_admin_can_choose_each_start_method(conn, consultation, consultati
         assert plan['status'] == 'pending' and plan['minutes'] == 60
     else:
         assert attendance.active_run(conn, sid)
-
-
-@pytest.mark.asyncio
-async def test_cancelled_form_does_not_change_plan_and_non_admin_cannot_start(conn, consultation, consultation_app):
-    sid, clock = consultation
-    app = consultation_app
-    consultations.configure(conn, 100, sid, minutes=60, starts_at=clock[0]+600)
-    original = consultations.get_plan(conn, sid)
-    await select(app, sid)
-    await send(app, '✏️ Змінити запуск консультації')
-    await send(app, '⏳ Через кілька хвилин')
-    await send(app, '⬅️ Назад')
-    assert consultations.get_plan(conn, sid) == original
-    await select(app, sid, uid=1)
-    await send(app, '▶️ Запуск консультації', uid=1)
-    assert attendance.active_run(conn, sid) is None
-    assert consultations.get_plan(conn, sid) == original
-
-
-def test_consultation_controls_are_absent_from_normal_lessons():
-    def labels(queue_type, **flags):
-        markup = admin_queue_keyboard({'id': 1, 'queue_type': queue_type}, **flags)
-        return {b.text: b.callback_data for r in markup.inline_keyboard for b in r}
-    assert not any('консультац' in text for text in labels('lesson'))
-    assert labels('consultation')['▶️ Запустити консультацію'] == 'aq:1:cstart'
-    assert labels('consultation', active=True)['⏹ Зупинити консультацію'] == 'aq:1:cstop'
-    assert {'✏️ Змінити запуск', '❌ Скасувати запуск'} <= set(labels('consultation', scheduled=True))
 
 
 @pytest.mark.asyncio

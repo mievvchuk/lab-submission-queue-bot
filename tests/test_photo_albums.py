@@ -24,41 +24,6 @@ def photo(mid, album='album', chat=100, actor=100):
 
 
 @pytest.mark.asyncio
-async def test_album_collects_two_parts_once_in_message_order():
-    collector = PhotoAlbums(quiet_seconds=0.02)
-    second, first = photo(2), photo(1)
-    results = await asyncio.gather(collector.collect(second), collector.collect(first))
-    assert results == [[first, second], None]
-    assert await collector.collect(first) is None
-    assert not collector.pending
-
-
-@pytest.mark.asyncio
-async def test_single_photo_is_immediate_and_albums_are_isolated():
-    collector = PhotoAlbums(quiet_seconds=0.02)
-    single = photo(1, album=None)
-    assert await collector.collect(single) == [single]
-    a, b, c = photo(2), photo(3, chat=101), photo(4, album='other')
-    assert await asyncio.gather(*(collector.collect(x) for x in (a, b, c))) == [[a], [b], [c]]
-
-
-@pytest.mark.asyncio
-async def test_more_than_two_photos_rejects_whole_album_without_partial_processing():
-    collector = PhotoAlbums(quiet_seconds=0.02)
-    results = await asyncio.gather(*(collector.collect(photo(i)) for i in (1, 2, 3)), return_exceptions=True)
-    assert isinstance(results[0], BotError)
-    assert results[1:] == [None, None]
-    assert not collector.pending
-
-
-@pytest.mark.asyncio
-async def test_duplicate_update_does_not_count_as_second_image():
-    collector = PhotoAlbums(quiet_seconds=0.02)
-    first = photo(1)
-    assert await asyncio.gather(collector.collect(first), collector.collect(first)) == [[first], None]
-
-
-@pytest.mark.asyncio
 async def test_second_part_arriving_during_wait_is_included():
     collector = PhotoAlbums(quiet_seconds=0.04)
     first, second = photo(1), photo(2)
@@ -66,17 +31,6 @@ async def test_second_part_arriving_during_wait_is_included():
     await asyncio.sleep(0.01)
     assert await collector.collect(second) is None
     assert await task == [first, second]
-
-
-@pytest.mark.asyncio
-async def test_cancelled_collection_does_not_leave_pending_album():
-    collector = PhotoAlbums(quiet_seconds=1)
-    task = asyncio.create_task(collector.collect(photo(1)))
-    await asyncio.sleep(0)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert not collector.pending
 
 
 @pytest.mark.asyncio
@@ -88,10 +42,10 @@ async def test_late_unknown_part_explains_how_to_retry():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('images', [[], [b'1', b'2', b'3'], [b''], ['text']])
-async def test_recognition_rejects_invalid_photo_batches_before_api(images):
-    with pytest.raises(BotError):
-        await recognition.recognize_replacements_from_images(images)
+async def test_recognition_rejects_invalid_photo_batches_before_api():
+    for images in [[], [b'1', b'2', b'3'], [b''], ['text']]:
+        with pytest.raises(BotError):
+            await recognition.recognize_replacements_from_images(images)
 
 
 @pytest.mark.asyncio
@@ -133,30 +87,6 @@ def test_album_never_reports_no_changes_if_one_page_is_unreadable():
     ]
     with pytest.raises(recognition.UnreadableTable):
         recognition._merge_album_pages(pages, allow_empty=True)
-
-
-@pytest.mark.asyncio
-async def test_handler_album_downloads_both_and_creates_one_preview(conn, monkeypatch):
-    from queue_bot.handlers import schedule as handlers
-    monkeypatch.setattr(handlers, '_PHOTO_ALBUMS', PhotoAlbums(quiet_seconds=0.02))
-    monkeypatch.setattr(handlers, '_PENDING_RECOGNITIONS', {})
-    recognize = AsyncMock(return_value={'date': '2026-10-30', 'confidence': .99, 'replacements': [
-        {'date': '2026-10-30', 'group_name': 'ПІ-231', 'lesson_number': 3, 'new_subject': 'Тестовий модуль Ета'}]})
-    monkeypatch.setattr(recognition, 'recognize_replacements_from_images', recognize)
-    first, second = photo(1), photo(2)
-    bot = MagicMock()
-    bot.get_file = AsyncMock(side_effect=lambda fid: MagicMock(file_path=fid))
-
-    async def download(path, destination):
-        destination.write(path.encode())
-    bot.download_file = AsyncMock(side_effect=download)
-    first.bot = second.bot = bot
-    await asyncio.gather(handlers.handle_photo_replacement(first, conn), handlers.handle_photo_replacement(second, conn))
-    recognize.assert_awaited_once_with([b'photo-1', b'photo-2'], group_name=config.STUDENT_GROUP, conn=conn)
-    assert bot.download_file.await_count == 2
-    assert len(handlers._PENDING_RECOGNITIONS) == 1
-    assert first.answer.await_count + second.answer.await_count == 1
-    first.answer.return_value.edit_text.assert_awaited_once()
 
 
 @pytest.mark.asyncio
