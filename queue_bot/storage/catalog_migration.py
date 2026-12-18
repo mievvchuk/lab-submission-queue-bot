@@ -2,7 +2,7 @@
 import json
 
 from queue_bot.storage import catalog
-from queue_bot.storage.database import transaction, PGConnectionWrapper
+from queue_bot.storage.database import transaction
 
 
 def _settings(conn, data):
@@ -46,9 +46,7 @@ def migrate(conn):
     with transaction(conn):
         query = """SELECT key,value FROM bot_state WHERE key IN
                    ('subjects_data','catalog_settings_v1','subject_requests')
-                   OR key LIKE 'lab_definition:%'"""
-        if isinstance(conn, PGConnectionWrapper):
-            query += ' FOR UPDATE'
+                   OR key LIKE 'lab_definition:%' FOR UPDATE"""
         rows = {r['key']: json.loads(r['value']) for r in conn.execute(query)}
         if not rows:
             return

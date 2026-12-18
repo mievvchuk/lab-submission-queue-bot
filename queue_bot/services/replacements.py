@@ -143,7 +143,7 @@ def archive_previous_replacements(conn, before_date: str, group_name: str = "ÐŸÐ
            WHERE group_name = ? AND date < ? AND (is_archived = FALSE OR is_archived IS NULL)""",
         (group_name, before_date),
     )
-    return cur.rowcount if hasattr(cur, "rowcount") and cur.rowcount is not None and cur.rowcount >= 0 else 0
+    return max(cur.rowcount, 0)
 
 
 def save_replacement(conn, item: dict, auto_archive_previous: bool = True) -> bool:

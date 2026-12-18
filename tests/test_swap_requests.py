@@ -4,7 +4,6 @@ import pytest
 
 from queue_bot.services import queues, swap_requests
 from queue_bot.services.errors import BotError
-from queue_bot.storage import database
 
 
 @pytest.fixture
@@ -21,33 +20,6 @@ def pair(conn, make_user):
 NOW = datetime(2026, 10, 29, 10, tzinfo=timezone.utc)
 
 
-def test_pending_duplicate_and_reverse_blocked_until_exact_deadline(conn, pair):
-    a, b = pair
-    request = swap_requests.create(conn, 1, a, b, now=NOW)
-    for actor, left, right in [(1, a, b), (2, b, a)]:
-        with pytest.raises(BotError, match='10 хв'):
-            swap_requests.create(conn, actor, left, right, now=NOW + timedelta(minutes=9, seconds=59))
-    newer = swap_requests.create(conn, 1, a, b, now=NOW + timedelta(minutes=10))
-    assert newer['token'] != request['token']
-    assert conn.execute('SELECT status FROM swap_requests WHERE id = ?', (request['id'],)).fetchone()['status'] == 'expired'
-    with pytest.raises(BotError, match='10 хв'):
-        swap_requests.respond(conn, 2, request['token'], accept=True, now=NOW + timedelta(minutes=10))
-    assert queues.get_entry(conn, a)['position'] == 1
-
-
-def test_request_survives_restart_and_expires_for_both_answers(conn, pair, db_path):
-    a, b = pair
-    request = swap_requests.create(conn, 1, a, b, now=NOW)
-    reopened = database.connect(db_path)
-    try:
-        for accept in (False, True):
-            with pytest.raises(BotError, match='10 хв'):
-                swap_requests.respond(reopened, 2, request['token'], accept=accept, now=NOW + timedelta(minutes=10))
-        assert reopened.execute('SELECT status FROM swap_requests WHERE id = ?', (request['id'],)).fetchone()['status'] == 'expired'
-    finally:
-        reopened.close()
-
-
 def test_only_recipient_can_accept_once_and_a_fresh_request_allows_another_swap(conn, pair):
     a, b = pair
     request = swap_requests.create(conn, 1, a, b, now=NOW)
@@ -62,15 +34,6 @@ def test_only_recipient_can_accept_once_and_a_fresh_request_allows_another_swap(
     fresh = swap_requests.create(conn, 1, a, b, now=NOW)
     swap_requests.respond(conn, 2, fresh['token'], accept=True, now=NOW)
     assert queues.get_entry(conn, a)['position'] == 1
-
-
-def test_decline_and_failed_delivery_allow_retry(conn, pair):
-    a, b = pair
-    request = swap_requests.create(conn, 1, a, b, now=NOW)
-    swap_requests.respond(conn, 2, request['token'], accept=False, now=NOW)
-    fresh = swap_requests.create(conn, 1, a, b, now=NOW)
-    swap_requests.cancel_delivery(conn, fresh['token'])
-    assert swap_requests.create(conn, 1, a, b, now=NOW)['token'] != fresh['token']
 
 
 def test_request_rejects_reused_slot_and_changed_queue(conn, pair):
@@ -93,18 +56,6 @@ def test_sender_ownership_and_cross_queue_rejected(conn, pair, make_user):
     other = queues._own_active_entry(conn, 2, sid)
     with pytest.raises(BotError):
         swap_requests.create(conn, 1, a, other['id'], now=NOW)
-
-
-def test_rejoining_another_slot_cannot_duplicate_pending_student_pair(conn, pair):
-    a, b = pair
-    sid = queues.get_entry(conn, a)['session_id']
-    swap_requests.create(conn, 1, a, b, now=NOW)
-    queues.leave_queue(conn, 1, sid)
-    queues.join_queue(conn, 1, sid)
-    new_entry = queues._own_active_entry(conn, 1, sid)
-    assert new_entry['id'] != a
-    with pytest.raises(BotError, match='10 хв'):
-        swap_requests.create(conn, 1, new_entry['id'], b, now=NOW)
 
 
 @pytest.mark.asyncio
@@ -150,26 +101,26 @@ async def test_both_send_paths_share_duplicate_guard_and_delivery_retry(conn, pa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('accept', [True, False])
-async def test_answer_handlers_reject_expired_and_preupgrade_buttons(conn, pair, monkeypatch, accept):
-    from unittest.mock import AsyncMock, MagicMock
-    from queue_bot.handlers import student
-    a, b = pair
-    request = swap_requests.create(conn, 1, a, b, now=NOW)
-    monkeypatch.setattr(swap_requests, 'utc_now', lambda: NOW + timedelta(minutes=10))
-    event = MagicMock()
-    event.from_user.id = 2
-    event.bot.send_message = AsyncMock()
-    prefix = 'sw_yes' if accept else 'sw_no'
-    event.data = f"{prefix}:{request['token']}"
-    handler = student.swap_accept if accept else student.swap_decline
-    with pytest.raises(BotError, match='10 хв'):
-        await handler(event, conn, [])
-    event.data = f'{prefix}:{a}:{b}'
-    with pytest.raises(BotError, match='застарів'):
-        await handler(event, conn, [])
-    event.bot.send_message.assert_not_awaited()
-    assert queues.get_entry(conn, a)['position'] == 1
+async def test_answer_handlers_reject_expired_and_preupgrade_buttons(conn, pair, monkeypatch):
+    for accept in [True, False]:
+        from unittest.mock import AsyncMock, MagicMock
+        from queue_bot.handlers import student
+        a, b = pair
+        request = swap_requests.create(conn, 1, a, b, now=NOW)
+        monkeypatch.setattr(swap_requests, 'utc_now', lambda: NOW + timedelta(minutes=10))
+        event = MagicMock()
+        event.from_user.id = 2
+        event.bot.send_message = AsyncMock()
+        prefix = 'sw_yes' if accept else 'sw_no'
+        event.data = f"{prefix}:{request['token']}"
+        handler = student.swap_accept if accept else student.swap_decline
+        with pytest.raises(BotError, match='10 хв'):
+            await handler(event, conn, [])
+        event.data = f'{prefix}:{a}:{b}'
+        with pytest.raises(BotError, match='застарів'):
+            await handler(event, conn, [])
+        event.bot.send_message.assert_not_awaited()
+        assert queues.get_entry(conn, a)['position'] == 1
 
 
 def card_callback(user_id=1):

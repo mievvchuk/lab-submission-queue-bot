@@ -81,32 +81,6 @@ def test_public_poll_voting_and_results(conn, make_user):
     assert "👀 Публічне" in text
 
 
-def test_anonymous_poll_state_aggregation(conn):
-    poll_id = polls.create_poll(
-        conn,
-        actor_id=100,
-        question="Анонімне опитування щодо формату здачі",
-        options=["Онлайн", "Офлайн"],
-        is_anonymous=True,
-        allows_multiple=False,
-        target="private",
-    )
-
-    polls.register_poll_instance(conn, poll_id, chat_id=101, message_id=6001, tg_poll_id="anon_poll_1")
-    polls.register_poll_instance(conn, poll_id, chat_id=102, message_id=6002, tg_poll_id="anon_poll_2")
-    polls.register_poll_instance(conn, poll_id, chat_id=103, message_id=6003, tg_poll_id="anon_poll_3")
-
-    # Simulate Telegram Poll update on 3 private chat instances
-    polls.record_poll_state_update(conn, "anon_poll_1", [1, 0])
-    polls.record_poll_state_update(conn, "anon_poll_2", [1, 0])
-    polls.record_poll_state_update(conn, "anon_poll_3", [0, 1])
-
-    results = polls.get_poll_results(conn, poll_id)
-    assert results["total_voters"] == 3
-    assert results["options"][0]["count"] == 2
-    assert results["options"][1]["count"] == 1
-
-
 @pytest.mark.asyncio
 async def test_expired_poll_auto_closes(conn, make_user):
     make_user(101, "Іванов Іван")

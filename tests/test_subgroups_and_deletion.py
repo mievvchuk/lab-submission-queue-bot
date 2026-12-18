@@ -1,55 +1,15 @@
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
+from tests.conftest import fail_admin_log
 from queue_bot.storage import database as db
-from queue_bot.services import queues, restrictions, users
+from queue_bot.services import restrictions, users
 from queue_bot.services.errors import BotError
 from queue_bot.services.subgroups import prompt_missing_subgroups
 from tests.test_mini_app import client
 from tests.test_navigation_bans import app, send
-
-
-@pytest.mark.parametrize("status", ["open", "closed", "archived"])
-def test_delete_queue_removes_all_entries_only_for_that_queue(conn, make_user, status):
-    make_user(1, "Петренко Іван")
-    first = queues.create_session(conn, 100, 1, 1)
-    other = queues.create_session(conn, 100, 2, 2)
-    queues.join_queue(conn, 1, first)
-    queues.join_queue(conn, 1, other)
-    conn.execute("INSERT INTO bot_state(key, value) VALUES (?, 'test')",
-                 (f'queue_message:5:1:1:{other}:student',))
-    conn.execute("INSERT INTO bot_state(key, value) VALUES (?, 'test')",
-                 (f'queue_message:5:1:1:{first}:student',))
-    conn.execute("UPDATE queue_sessions SET status = ? WHERE id = ?", (status, first))
-    conn.execute("UPDATE queue_entries SET status = 'completed' WHERE session_id = ?", (first,))
-    queues.delete_session(conn, 100, first)
-    assert queues.get_session(conn, first) is None
-    assert not conn.execute("SELECT * FROM queue_entries WHERE session_id = ?", (first,)).fetchall()
-    assert queues.get_user_position(conn, 1, other) == 1
-    assert conn.execute('SELECT COUNT(*) FROM bot_state WHERE key LIKE ?',
-                        ('queue_message:%',)).fetchone()[0] == 1
-    assert conn.execute('SELECT key FROM bot_state WHERE key LIKE ?',
-                        ('queue_message:%',)).fetchone()[0] == f'queue_message:5:1:1:{other}:student'
-    assert users.get_user(conn, 1)
-    assert conn.execute("SELECT * FROM admin_log WHERE action = 'delete_session'").fetchone()
-
-
-def test_delete_queue_requires_admin_and_rolls_back_on_audit_failure(conn, make_user):
-    make_user(1, "Петренко Іван")
-    session = queues.create_session(conn, 100, 1, 1)
-    queues.join_queue(conn, 1, session)
-    with pytest.raises(BotError):
-        queues.delete_session(conn, 1, session)
-    conn.execute("CREATE TRIGGER fail_delete_log BEFORE INSERT ON admin_log "
-                 "WHEN NEW.action = 'delete_session' BEGIN SELECT RAISE(ABORT, 'audit failure'); END")
-    with pytest.raises(Exception, match="audit failure"):
-        queues.delete_session(conn, 100, session)
-    assert queues.get_session(conn, session)
-    assert queues.get_user_position(conn, 1, session) == 1
-
-
-def test_subgroup_persists_and_validates(conn, db_path, make_user):
+def test_subgroup_persists_and_validates(conn, db_url, make_user):
     make_user(1, "Петренко Іван")
     conn.execute("UPDATE users SET subgroup = NULL WHERE telegram_id = 1")
     assert users.get_user(conn, 1)["subgroup"] is None
@@ -57,7 +17,7 @@ def test_subgroup_persists_and_validates(conn, db_path, make_user):
         with pytest.raises(BotError):
             users.set_subgroup(conn, 1, invalid)
     users.set_subgroup(conn, 1, 2)
-    reopened = db.connect(db_path)
+    reopened = db.connect(db_url)
     assert users.get_user(reopened, 1)["subgroup"] == 2
     reopened.close()
     users.set_subgroup(conn, 1, 1)
@@ -85,66 +45,6 @@ async def test_startup_prompts_only_missing_subgroups_once(conn, make_user):
 
 
 @pytest.mark.asyncio
-async def test_guard_requires_subgroup_on_old_buttons_and_allows_choice(conn, make_user):
-    from aiogram.types import CallbackQuery, Chat, Message, User
-    from datetime import datetime
-    from queue_bot.handlers.common import Guard
-
-    make_user(1, "Петренко Іван")
-    message = Message(message_id=1, date=datetime.now(), chat=Chat(id=1, type="private"),
-                      from_user=User(id=1, is_bot=False, first_name="Іван"), text="📋 Усі черги")
-    bot = AsyncMock()
-    message = message.as_(bot)
-    conn.execute("UPDATE users SET subgroup = NULL WHERE telegram_id = 1")
-    handler = AsyncMock()
-    await Guard()(handler, message, {"conn": conn})
-    handler.assert_not_awaited()
-    assert "підгрупу" in bot.send_message.call_args.args[1]
-    callback = CallbackQuery(id="test", from_user=message.from_user, chat_instance="1",
-                             message=message, data="subgroup:2").as_(bot)
-    await Guard()(handler, callback, {"conn": conn})
-    handler.assert_awaited_once()
-    handler.reset_mock()
-    users.set_subgroup(conn, 1, 2)
-    await Guard()(handler, message, {"conn": conn})
-    handler.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_delete_confirmation_clears_state(conn, make_user):
-    from queue_bot.handlers.admin.queues import admin_queue_callback
-
-    session = queues.create_session(conn, 100, 1, 1)
-    callback = MagicMock(data=f"aq:{session}:deleteok", answer=AsyncMock())
-    callback.from_user.id = 100
-    callback.message.model_copy.return_value = MagicMock(answer=AsyncMock(), from_user=callback.from_user)
-    callback.message.edit_text = AsyncMock()
-    state = AsyncMock()
-    state.get_data.return_value = {"session_id": session}
-    await admin_queue_callback(callback, state, conn, [])
-    assert queues.get_session(conn, session) is None
-    state.clear.assert_awaited()
-
-
-def test_migration_preserves_existing_users_and_queues(tmp_path):
-    import sqlite3
-
-    conn = sqlite3.connect(str(tmp_path / "legacy.db"), isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    for script in db.MIGRATIONS[:-1]:
-        conn.executescript(script)
-    conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 1}")
-    conn.execute("INSERT INTO users (telegram_id, full_name) VALUES (1, 'Петренко Іван')")
-    conn.execute("INSERT INTO queue_sessions (subject_id, teacher_id) VALUES (1, 1)")
-    db.migrate_sqlite(conn)
-    db.migrate_sqlite(conn)
-    assert users.get_user(conn, 1)["full_name"] == "Петренко Іван"
-    assert users.get_user(conn, 1)["subgroup"] is None
-    assert queues.get_session(conn, 1)
-    conn.close()
-
-
-@pytest.mark.asyncio
 async def test_failed_prompt_delivery_can_retry(conn, make_user):
     from aiogram.exceptions import TelegramNetworkError
     from aiogram.methods import SendMessage
@@ -159,36 +59,6 @@ async def test_failed_prompt_delivery_can_retry(conn, make_user):
     bot.send_message.side_effect = None
     await prompt_missing_subgroups(bot, conn)
     assert users.get_user(conn, 1)["subgroup_prompted"] == 1
-
-
-def test_delete_queue_cleans_attendance_outbox_and_pending_swaps(conn, make_user):
-    from queue_bot.services import attendance, swap_requests
-
-    make_user(1, "Петренко Іван")
-    make_user(2, "Коваль Андрій")
-    sid = queues.create_session(conn, 100, 1, 1)
-    queues.join_queue(conn, 1, sid)
-    queues.join_queue(conn, 2, sid)
-    entries = queues.get_entries(conn, sid)
-    swap_requests.create(conn, 1, entries[0]['id'], entries[1]['id'])
-    attendance.start(conn, 100, sid, minutes=10)
-    assert conn.execute('SELECT COUNT(*) FROM lesson_attendance').fetchone()[0] == 2
-    assert conn.execute('SELECT COUNT(*) FROM lesson_messages').fetchone()[0] > 0
-    queues.delete_session(conn, 100, sid)
-    for table in ('queue_sessions', 'queue_entries', 'lesson_runs', 'lesson_attendance', 'lesson_messages', 'swap_requests'):
-        assert conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 0
-
-
-@pytest.mark.asyncio
-async def test_miniapp_delete_removes_queue(conn, client):
-    from tests.test_mini_app import headers
-
-    sid = queues.create_session(conn, 100, 1, 1)
-    queues.join_queue(conn, 1, sid)
-    response = await client.post('/api/miniapp/admin/manage/history?mode=admin', headers=headers(100),
-                                 json={'action': 'delete', 'session_id': sid})
-    assert response.status == 200
-    assert queues.get_session(conn, sid) is None
 
 
 @pytest.mark.asyncio

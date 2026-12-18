@@ -164,8 +164,8 @@ def sync_schedule(conn, subjects, *, now=None, schedule_data=None):
                 continue
             if run is None:
                 conn.execute('UPDATE lesson_runs SET active = 0 WHERE session_id = ? AND active = 1', (sid,))
-                rid = conn.execute('INSERT INTO lesson_runs(session_id, started_at, ends_at) VALUES (?, ?, ?)',
-                                   (sid, now, end)).lastrowid
+                rid = conn.execute('INSERT INTO lesson_runs(session_id, started_at, ends_at) VALUES (?, ?, ?) RETURNING id',
+                                   (sid, now, end)).fetchone()['id']
                 run = conn.execute('SELECT * FROM lesson_runs WHERE id = ?', (rid,)).fetchone()
                 attendance._sync(conn, run)
                 log.info('Scheduled attendance started: queue=%s pair=%s date=%s', sid, lesson['number'], local.date())

@@ -41,7 +41,8 @@ def redact(value):
 
 def explanation(error):
     name = type(error).__name__
-    if name in ('ProgrammingError', 'IntegrityError', 'OperationalError', 'DatabaseError'):
+    import psycopg
+    if isinstance(error, psycopg.Error):
         return 'Бот не зміг виконати дію через помилку запиту або з’єднання з базою даних. Оновіть чергу перед повторною спробою.'
     if name == 'TelegramRetryAfter':
         return 'Telegram тимчасово обмежив частоту запитів. Зачекайте трохи й повторіть дію.'

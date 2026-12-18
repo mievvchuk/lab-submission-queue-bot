@@ -6,7 +6,7 @@ from queue_bot.services import queues, air_alerts
 from queue_bot.services.admins import require_admin, log_action
 from queue_bot.services.errors import BotError
 from queue_bot.services.restrictions import require_available
-from queue_bot.storage.database import transaction, PGConnectionWrapper
+from queue_bot.storage.database import transaction
 
 RESPONSE_SECONDS = 10 * 60
 LABELS = {'pending': 'Присутність не підтверджена · поки пропускаємо',
@@ -25,8 +25,7 @@ def now_seconds():
 
 
 def _lock(conn, sid):
-    suffix = ' FOR UPDATE' if isinstance(conn, PGConnectionWrapper) else ''
-    conn.execute('SELECT id FROM queue_sessions WHERE id = ?' + suffix, (sid,)).fetchone()
+    conn.execute('SELECT id FROM queue_sessions WHERE id = ? FOR UPDATE', (sid,)).fetchone()
 
 
 def active_run(conn, sid, *, now=None):
@@ -67,8 +66,8 @@ def _sync(conn, run):
         AND NOT EXISTS (SELECT 1 FROM lesson_attendance a WHERE a.run_id = ? AND a.entry_id = e.id)
         ORDER BY e.position""", (run['session_id'], run['id'])).fetchall()
     for entry in missing:
-        aid = conn.execute('INSERT INTO lesson_attendance(run_id, entry_id, user_id, token) VALUES (?, ?, ?, ?)',
-                           (run['id'], entry['id'], entry['user_id'], secrets.token_hex(10))).lastrowid
+        aid = conn.execute('INSERT INTO lesson_attendance(run_id, entry_id, user_id, token) VALUES (?, ?, ?, ?) RETURNING id',
+                           (run['id'], entry['id'], entry['user_id'], secrets.token_hex(10))).fetchone()['id']
         _event(conn, conn.execute('SELECT * FROM lesson_attendance WHERE id = ?', (aid,)).fetchone(), 'presence')
 
 
@@ -155,8 +154,8 @@ def _start_locked(conn, actor, sid, *, minutes, now, ends_at=None):
     if active_run(conn, sid, now=now):
         raise BotError('Режим здачі вже запущено для цієї черги.')
     conn.execute('UPDATE lesson_runs SET active = 0 WHERE session_id = ? AND active = 1', (sid,))
-    rid = conn.execute('INSERT INTO lesson_runs(session_id, started_at, ends_at) VALUES (?, ?, ?)',
-                       (sid, now, ends_at if ends_at is not None else now + minutes * 60)).lastrowid
+    rid = conn.execute('INSERT INTO lesson_runs(session_id, started_at, ends_at) VALUES (?, ?, ?) RETURNING id',
+                       (sid, now, ends_at if ends_at is not None else now + minutes * 60)).fetchone()['id']
     run = conn.execute('SELECT * FROM lesson_runs WHERE id = ?', (rid,)).fetchone()
     _sync(conn, run)
     log_action(conn, actor, 'start_lesson', f'{sid}: {minutes} хв; відповідь 10 хв')

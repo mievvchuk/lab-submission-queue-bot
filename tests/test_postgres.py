@@ -1,6 +1,5 @@
-"""Integration tests use a disposable schema in an explicitly supplied TEST database."""
+"""Upgrades of an older deployed database and restarts, on a disposable PostgreSQL database."""
 from tests import queue_fixtures
-import os
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -12,13 +11,12 @@ from queue_bot.services import swap_requests
 
 
 def test_postgres_administrator_lab_titles_persist_and_students_can_select_new_numbers(pg_conn):
-    from queue_bot import config
     from queue_bot.services import lab_catalog, lab_definitions
     from tests.sample_catalog import sample_catalog
     conn = pg_conn
     subjects = sample_catalog()
     lab_definitions.save_batch(conn, 100, subjects, 6, '1. Дизайн\n2 | Прототип | 30')
-    conn._init_schema()
+    conn.init_schema()
     assert [lab['title'] for lab in lab_catalog.labs_for_session({'subject_id':6}, conn=conn)] == ['Дизайн', 'Прототип']
     sid = queues.create_session(conn, 100, 6, 6)
     queues.join_queue(conn, 1, sid, lab_numbers=[1,2], planned_minutes=40)
@@ -33,7 +31,7 @@ def test_postgres_consultation_timer_is_durable_and_starts_once(pg_conn):
     sid = queues.create_session(conn, 100, 1, 1, queue_type='consultation')
     queues.join_queue(conn, 1, sid)
     consultations.configure(conn, 100, sid, minutes=60, starts_at=11000, now=10000)
-    conn._init_schema()
+    conn.init_schema()
     consultations.tick(conn, now=11000)
     consultations.tick(conn, now=11001)
     assert attendance.active_run(conn, sid, now=11001)['ends_at'] == 14600
@@ -55,10 +53,10 @@ def test_postgres_subgroup_restart_and_permanent_queue_deletion(pg_conn):
     entries = queues.get_entries(conn, sid)
     swap_requests.create(conn, 1, entries[0]['id'], entries[1]['id'])
     attendance.start(conn, 100, sid, minutes=10)
-    conn._init_schema()
+    conn.init_schema()
     assert users.get_user(conn, 1)['subgroup'] == 2
     queues.delete_session(conn, 100, sid)
-    conn._init_schema()
+    conn.init_schema()
     assert queues.get_session(conn, sid) is None
     for table in ('queue_entries', 'swap_requests', 'lesson_runs', 'lesson_attendance', 'lesson_messages'):
         assert conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 0
@@ -72,12 +70,12 @@ def test_postgres_completion_survives_schema_restart_and_timetable_edit(pg_conn)
     schedule.replace_schedule_from_backup(conn, {'friday': [{'pair': 1, 'subject': 'МН'}]})
     schedule.save_subject_pair_plan(conn, 'МН', 1, now=last_pair - timedelta(hours=1))
     conn.execute('ALTER TABLE subject_pair_plans DROP COLUMN completed_at')
-    conn._init_schema()
+    conn.init_schema()
 
     after_last = last_pair.replace(hour=9, minute=50)
     assert next(iter(schedule.get_remaining_pairs(conn, now=after_last).values()))['remaining'] == 0
     schedule.replace_schedule_from_backup(conn, {'friday': [{'pair': 2, 'subject': 'МН'}]})
-    conn._init_schema()
+    conn.init_schema()
     lessons, _ = schedule.get_actual_schedule(conn, schedule.read_schedule(conn),
                                              (last_pair + timedelta(days=7)).date(), now=after_last)
     assert lessons == []
@@ -92,13 +90,13 @@ def test_postgres_grid_imports_v1_grades_and_keeps_independent_components(pg_con
     subjects=[{'id':5,'name':'Тестовий модуль Епсилон','teachers':[]}]
     uid=users.get_user(conn,1)['id']
     old=conn.execute('''INSERT INTO journal_records(user_id,period,subject_key,subject_name,kind,number,grade,status)
-        VALUES (?,'2026-2027:1',?,'Тестовий модуль Епсилон','lab',1,4,'approved')''',(uid,key)).lastrowid
+        VALUES (?,'2026-2027:1',?,'Тестовий модуль Епсилон','lab',1,4,'approved') RETURNING id''',(uid,key)).fetchone()['id']
     conn.execute("INSERT INTO journal_events(record_id,actor_id,action,snapshot) VALUES (?,100,'approved','{}')",(old,))
-    conn._init_schema()
+    conn.init_schema()
     values={'period':'2026-2027:1','subject_key':key,'kind':'lab','number':1,'grade':5}
     journal.submit(conn,1,subjects,{**values,'record_id':old,'revision':0})
     journal.submit(conn,1,subjects,{**values,'part':2,'grade':2})
-    conn._init_schema()
+    conn.init_schema()
     rows=journal.view(conn,1,subjects,period='2026-2027:1')['records']
     assert [(r['part'],r['grade']) for r in rows] == [(1,5),(2,2)]
     assert all('status' not in row for row in rows)
@@ -119,7 +117,7 @@ def test_postgres_free_slots_retirement_and_journal_survive_schema_restart(pg_co
     journal.set_date(conn,100,subjects,{**values,'due_date':'2026-12-01'})
     queues.leave_queue(conn,1,sid)
     users.admin_delete_user(conn,100,uid)
-    conn._init_schema()
+    conn.init_schema()
     assert users.get_user(conn,1) is None
     assert queues.get_entries(conn,sid)[13]['user_id'] is None
     assert queue_fixtures.get_history(conn,sid)[0]['status'] == 'left'
@@ -189,33 +187,29 @@ async def test_postgres_lesson_migration_deadlines_and_priority(pg_conn, monkeyp
 
 
 @pytest.fixture
-def pg_conn():
-    url = os.getenv('TEST_DATABASE_URL')
-    if not url:
-        pytest.skip('TEST_DATABASE_URL not configured; PostgreSQL integration runs in CI')
+def pg_conn(pg_admin):
+    """Порожня база зі «старою» таблицею користувачів, як у базі до додаткових колонок."""
     import psycopg
     from psycopg import sql
-    from psycopg.conninfo import make_conninfo
-    schema = 'test_pi231_' + uuid.uuid4().hex
-    admin = psycopg.connect(url, autocommit=True)
-    admin.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
+    from tests.conftest import database_url
+    name = 'pi231_legacy_' + uuid.uuid4().hex[:12]
+    pg_admin.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
     conn = None
     try:
-        dsn = make_conninfo(url, options=f'-csearch_path={schema}')
-        raw = psycopg.connect(dsn, autocommit=True)
+        url = database_url(name)
+        raw = psycopg.connect(url, autocommit=True)
         # Simulate an older deployed user table before the additive startup migration.
         raw.execute('CREATE TABLE users (id SERIAL PRIMARY KEY, telegram_id BIGINT NOT NULL UNIQUE, '
                     'full_name TEXT NOT NULL, is_blocked BOOLEAN NOT NULL DEFAULT FALSE, '
                     'created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)')
         raw.execute("INSERT INTO users (telegram_id, full_name) VALUES (1, 'Петренко Іван')")
-        conn = db.PGConnectionWrapper(raw, dsn)
+        conn = db.Database(raw, url)
         admins.init_admins(conn, [100])
         yield conn
     finally:
         if conn:
             conn.close()
-        admin.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(schema)))
-        admin.close()
+        pg_admin.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))
 
 
 def test_postgres_additive_migration_ban_and_restart(pg_conn):
@@ -227,8 +221,8 @@ def test_postgres_additive_migration_ban_and_restart(pg_conn):
     restrictions.set_restriction(conn, 100, users.get_user(conn, 1)['id'], days=1, now=now)
     conn.close()
     # Reopen through the real adapter to exercise persisted restrictions.
-    conn.raw = conn._connect_raw()
-    conn._init_schema()
+    conn.raw = db._open(conn.url, 0)
+    conn.init_schema()
     assert restrictions.restriction_message(conn, 1, now=now)
     assert queue_fixtures.get_history(conn, sid)[0]['status'] == 'removed'
     assert restrictions.restriction_message(conn, 1, now=now + timedelta(days=1)) is None
@@ -317,8 +311,8 @@ def test_postgres_swap_deadline_restart_and_single_answer(pg_conn):
     now = datetime.now(timezone.utc)
     old = swap_requests.create(pg_conn, 1, a['id'], b['id'], now=now)
     pg_conn.close()
-    pg_conn.raw = pg_conn._connect_raw()
-    pg_conn._init_schema()
+    pg_conn.raw = db._open(pg_conn.url, 0)
+    pg_conn.init_schema()
     later = now + timedelta(minutes=10)
     fresh = swap_requests.create(pg_conn, 1, a['id'], b['id'], now=later)
     from queue_bot.services.errors import BotError
@@ -339,7 +333,7 @@ def test_postgres_select_survives_schema_change_and_reconnect(pg_conn):
     for _ in range(12):
         assert pg_conn.execute(query, (1,)).fetchone()['full_name'] == 'Петренко Іван'
     import psycopg
-    with psycopg.connect(pg_conn.clean_url, autocommit=True) as migration:
+    with psycopg.connect(pg_conn.url, autocommit=True) as migration:
         migration.execute('ALTER TABLE users ADD COLUMN plan_regression TEXT')
     assert pg_conn.execute(query, (1,)).fetchone()['plan_regression'] is None
     pg_conn.close()
@@ -371,12 +365,12 @@ def test_postgres_existing_entry_upgrades_to_unknown_count(pg_conn):
     pg_conn.raw.execute('ALTER TABLE queue_entries DROP COLUMN entry_revision')
     sid = pg_conn.raw.execute('INSERT INTO queue_sessions (subject_id, teacher_id) VALUES (1, 1) RETURNING id').fetchone()[0]
     pg_conn.raw.execute('INSERT INTO queue_entries (session_id, user_id, position) VALUES (%s, 1, 1)', (sid,))
-    pg_conn._init_schema()
+    pg_conn.init_schema()
     row = queues.get_entries(pg_conn, sid)[0]
     assert row['lab_count'] is None and row['planned_minutes'] is None and row['telegram_id'] == 1 and row['position'] == 1
     assert row['labs_passed'] == 0
     assert row['selected_labs'] is None and row['passed_labs'] == '[]' and row['entry_revision'] == 0
-    pg_conn._init_schema()  # Repeated deploys are idempotent.
+    pg_conn.init_schema()  # Repeated deploys are idempotent.
     assert len(queues.get_entries(pg_conn, sid)) == 1
 
 
@@ -407,3 +401,16 @@ def test_postgres_numbered_labs_partial_transfer_and_restart(pg_conn):
     current = queues.get_entries(pg_conn, renewed)[1]
     assert json.loads(current['selected_labs']) == [2] and current['passed_labs'] == '[]'
     assert current['labs_passed'] == 0
+
+
+def test_old_queue_index_is_upgraded_once_and_then_left_alone(conn):
+    def definition():
+        return conn.execute("SELECT indexdef FROM pg_indexes WHERE indexname = 'ux_one_unfinished_session'").fetchone()[0]
+    conn.execute('DROP INDEX ux_one_unfinished_session')
+    conn.execute("CREATE UNIQUE INDEX ux_one_unfinished_session ON queue_sessions (subject_id, teacher_id) "
+                 "WHERE status IN ('open', 'closed')")
+    conn.init_schema()
+    assert 'queue_type' in definition()
+    oid = conn.execute("SELECT 'ux_one_unfinished_session'::regclass::oid").fetchone()[0]
+    conn.init_schema()
+    assert conn.execute("SELECT 'ux_one_unfinished_session'::regclass::oid").fetchone()[0] == oid

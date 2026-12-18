@@ -17,7 +17,7 @@ node --test tests/mini_app_frontend.test.cjs tests/mini_app_features.test.cjs te
 python -m compileall -q bot.py queue_bot
 ```
 
-Keep production credentials out of tests. Leave `DATABASE_URL` empty during testing. Use a dedicated PostgreSQL database for `TEST_DATABASE_URL`. The PostgreSQL tests create and remove their own schemas. CI runs the backend suite with SQLite and PostgreSQL 16.
+Keep production credentials out of tests. Leave `DATABASE_URL` empty during testing. Use a dedicated PostgreSQL database for `TEST_DATABASE_URL`; its user must be allowed to create databases. Each test runs in its own temporary copy of the schema. CI runs the backend suite on PostgreSQL 16.
 
 Add a regression test for each bug fix. Check both student and administrator permissions on the server. Preserve existing queue entries, grades, and session history across migrations. Do not send release announcements to users.
 

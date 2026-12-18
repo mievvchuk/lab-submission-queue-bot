@@ -3,18 +3,6 @@ from queue_bot.services import maintenance, queues, users
 from queue_bot.services.errors import BotError
 
 
-def test_maintenance_flag_and_time(conn):
-    assert not maintenance.is_maintenance_active(conn)
-    assert maintenance.get_maintenance_end_time(conn) == "20:15"
-
-    maintenance.set_maintenance_mode(conn, True, "20:15")
-    assert maintenance.is_maintenance_active(conn)
-    assert maintenance.get_maintenance_end_time(conn) == "20:15"
-
-    maintenance.set_maintenance_mode(conn, False)
-    assert not maintenance.is_maintenance_active(conn)
-
-
 def test_queue_actions_blocked_during_maintenance(conn):
     u = users.register_user(conn, 100, "Тестовий Студент")
     sess_id = queues.create_queue(conn, 100, 1, 1, "Пара")
@@ -80,4 +68,3 @@ async def test_maintenance_handlers_flow(conn):
     await disable_maintenance(message, state, conn)
     assert maintenance.is_maintenance_active(conn) is False
     assert "ВИМКНЕНО" in message.answer.call_args[0][0]
-

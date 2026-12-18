@@ -60,49 +60,49 @@ async def test_parse_model_reads_both_pages_and_filters_group(monkeypatch):
     ]
 
 
-@pytest.mark.parametrize('page', [HEADER, PAGE_TWO.replace(' & 138', '')])
-def test_unreadable_page_does_not_become_an_empty_schedule(page):
-    with pytest.raises(UnreadableTable):
-        recognition.parse_nemotron_page(page)
+def test_unreadable_page_does_not_become_an_empty_schedule():
+    for page in [HEADER, PAGE_TWO.replace(' & 138', '')]:
+        with pytest.raises(UnreadableTable):
+            recognition.parse_nemotron_page(page)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('finish_reason', ['stop', 'length'])
-async def test_parse_multipart_contract(finish_reason, monkeypatch):
-    class Response:
-        status = 200
+async def test_parse_multipart_contract(monkeypatch):
+    for finish_reason in ['stop', 'length']:
+        class Response:
+            status = 200
 
-        async def json(self):
-            return {'content': PAGE_ONE, 'finish_reason': finish_reason}
+            async def json(self):
+                return {'content': PAGE_ONE, 'finish_reason': finish_reason}
 
-    class Session:
-        @asynccontextmanager
-        async def post(self, url, *, data, headers):
-            assert url == 'https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-parse/parse'
-            assert headers == {'Authorization': 'Bearer nvapi-test', 'Accept': 'application/json'}
-            multipart, sink = data(), BytesIO()
+        class Session:
+            @asynccontextmanager
+            async def post(self, url, *, data, headers):
+                assert url == 'https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-parse/parse'
+                assert headers == {'Authorization': 'Bearer nvapi-test', 'Accept': 'application/json'}
+                multipart, sink = data(), BytesIO()
 
-            class Writer:
-                async def write(self, chunk):
-                    sink.write(chunk)
+                class Writer:
+                    async def write(self, chunk):
+                        sink.write(chunk)
 
-            await multipart.write(Writer())
-            message = BytesParser(policy=default).parsebytes(
-                f'Content-Type: {multipart.content_type}\r\n\r\n'.encode() + sink.getvalue())
-            document, options = message.iter_parts()
-            assert document.get_content_type() == 'image/png'
-            assert document.get_param('name', header='content-disposition') == 'document'
-            assert document.get_payload(decode=True).startswith(b'\x89PNG\r\n\x1a\n')
-            assert options.get_content_type() == 'application/json'
-            assert options.get_param('name', header='content-disposition') == 'options'
-            assert json.loads(options.get_payload(decode=True)) == {'decoding': {'max_output_tokens': 4096}}
-            yield Response()
+                await multipart.write(Writer())
+                message = BytesParser(policy=default).parsebytes(
+                    f'Content-Type: {multipart.content_type}\r\n\r\n'.encode() + sink.getvalue())
+                document, options = message.iter_parts()
+                assert document.get_content_type() == 'image/png'
+                assert document.get_param('name', header='content-disposition') == 'document'
+                assert document.get_payload(decode=True).startswith(b'\x89PNG\r\n\x1a\n')
+                assert options.get_content_type() == 'application/json'
+                assert options.get_param('name', header='content-disposition') == 'options'
+                assert json.loads(options.get_payload(decode=True)) == {'decoding': {'max_output_tokens': 4096}}
+                yield Response()
 
-    monkeypatch.setattr(config, 'RECOGNITION_MAX_TOKENS', 4096)
-    image = BytesIO()
-    Image.new('RGB', (2000, 10)).save(image, 'PNG')
-    if finish_reason == 'length':
-        with pytest.raises(UnreadableTable):
-            await recognition.request_parse_page(Session(), image.getvalue(), 'nvapi-test')
-    else:
-        assert await recognition.request_parse_page(Session(), image.getvalue(), 'nvapi-test') == PAGE_ONE
+        monkeypatch.setattr(config, 'RECOGNITION_MAX_TOKENS', 4096)
+        image = BytesIO()
+        Image.new('RGB', (2000, 10)).save(image, 'PNG')
+        if finish_reason == 'length':
+            with pytest.raises(UnreadableTable):
+                await recognition.request_parse_page(Session(), image.getvalue(), 'nvapi-test')
+        else:
+            assert await recognition.request_parse_page(Session(), image.getvalue(), 'nvapi-test') == PAGE_ONE

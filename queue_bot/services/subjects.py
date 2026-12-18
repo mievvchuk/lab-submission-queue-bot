@@ -4,7 +4,7 @@ from functools import wraps
 
 from queue_bot.services.errors import BotError
 from queue_bot.storage import catalog
-from queue_bot.storage.database import transaction, PGConnectionWrapper
+from queue_bot.storage.database import transaction
 
 
 def load_subjects(conn) -> list[dict]:
@@ -21,8 +21,7 @@ def _persist(change):
         result = change(conn, updated, *args, **kwargs)
         validate_subjects(updated)
         with transaction(conn):
-            if isinstance(conn, PGConnectionWrapper):
-                conn.execute("LOCK TABLE catalog_subjects IN SHARE ROW EXCLUSIVE MODE")
+            conn.execute("LOCK TABLE catalog_subjects IN SHARE ROW EXCLUSIVE MODE")
             current = catalog.subjects(conn)
             if current and current != subjects:
                 raise BotError("Каталог змінився. Оновіть дані перед редагуванням.")

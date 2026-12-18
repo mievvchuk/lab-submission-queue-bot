@@ -69,7 +69,7 @@ def _insert_lesson(conn, day_key, week_type, position, lesson):
     cur = conn.execute(
         """INSERT INTO schedule_lessons
            (day_key, week_type, pair, position, subject, teacher, room, lessons, start_time, end_time, note)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
         (
             day_key, week_type, lesson["number"], position, lesson["subject"],
             "" if lesson.get("teachers_raw") else lesson.get("teacher") or "",
@@ -78,10 +78,11 @@ def _insert_lesson(conn, day_key, week_type, position, lesson):
             lesson.get("note") or "",
         ),
     )
+    lesson_id = cur.fetchone()["id"]
     for index, teacher in enumerate(lesson.get("teachers_raw") or []):
         conn.execute(
             "INSERT INTO schedule_teachers (lesson_id, position, name, room) VALUES (?, ?, ?, ?)",
-            (cur.lastrowid, index, teacher.get("name") or "", teacher.get("room")),
+            (lesson_id, index, teacher.get("name") or "", teacher.get("room")),
         )
 
 

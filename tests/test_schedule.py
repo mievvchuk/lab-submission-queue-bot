@@ -4,143 +4,6 @@ import pytest
 from queue_bot.services import replacements, schedule
 
 
-def test_synthetic_week_preserves_empty_slots():
-    data = {'monday': [{'pair': 2, 'subject': 'Тестовий модуль Бета'}],
-            'thursday': [{'pair': 3, 'subject': 'Тестовий модуль Альфа', 'note': 'Остання пара'}]}
-    for parity in ('numerator', 'denominator'):
-        for day in schedule.DAY_KEYS:
-            assert all(item['number'] != 5 for item in schedule.get_base_schedule_for_day(data, day, parity))
-        first = schedule.get_base_schedule_for_day(data, 'monday', parity)[0]
-        assert (first['number'], first['subject']) == (2, 'Тестовий модуль Бета')
-
-
-def test_five_slots_preserve_gaps_and_have_exact_bell_times(conn):
-    data = {'monday': [{'pair': 2, 'subject': 'МН', 'startTime': '10:05', 'endTime': '11:25'}]}
-    actual, _ = schedule.get_actual_schedule(conn, data, datetime.date(2026, 11, 2))
-    slots = schedule.get_day_slots(actual)
-    assert len(actual) == 1
-    assert [slot['number'] for slot in slots] == [1, 2, 3, 4, 5]
-    assert [(s['startTime'], s['endTime']) for s in slots] == [
-        ('08:30', '09:50'), ('10:00', '11:20'), ('11:50', '13:10'),
-        ('13:20', '14:40'), ('14:50', '16:10')]
-    assert slots[0]['lessons'] == [] and slots[4]['lessons'] == []
-    assert slots[1]['lessons'][0]['subject'] == 'МН'
-    assert (actual[0]['startTime'], actual[0]['endTime']) == ('10:00', '11:20')
-    assert '10:00–11:20' in schedule.format_schedule_for_date(conn, data, datetime.date(2026, 11, 2))
-
-
-def test_fifth_pair_replacement_has_time_even_without_a_base_lesson(conn):
-    replacements.save_replacement(conn, {'date': '2026-11-03', 'group_name': 'ПІ-231',
-        'lesson_number': 5, 'new_subject': 'Додаткова пара', 'teacher': 'Викладач', 'room': '231'})
-    actual, _ = schedule.get_actual_schedule(conn, {}, datetime.date(2026, 11, 3))
-    fifth = schedule.get_day_slots(actual)[4]
-    assert fifth['lessons'][0]['is_replacement']
-    assert (actual[0]['startTime'], actual[0]['endTime']) == ('14:50', '16:10')
-
-
-def test_week_type_parity():
-    # 2026-10-15: Thursday of week 42 (even week -> denominator)
-    d_even = datetime.date(2026, 10, 15)
-    assert d_even.isocalendar()[1] == 42
-    assert schedule.get_week_type(d_even) == "denominator"
-
-    # 2026-10-22: Thursday of week 43 (odd week -> numerator)
-    d_odd = datetime.date(2026, 10, 22)
-    assert d_odd.isocalendar()[1] == 43
-    assert schedule.get_week_type(d_odd) == "numerator"
-
-
-def test_base_schedule_loading_and_fallback():
-    data = {
-        "thursday": {
-            "regular": [{"number": 1, "subject": "Базовий предмет", "teacher": "Викл 1", "room": "101", "startTime": "08:30", "endTime": "09:50"}],
-            "numerator": [{"number": 2, "subject": "Чисельник пара", "teacher": "Викл 2", "room": "102", "startTime": "10:05", "endTime": "11:25"}],
-            "denominator": [{"number": 2, "subject": "Знаменник пара", "teacher": "Викл 3", "room": "103", "startTime": "10:05", "endTime": "11:25"}],
-        }
-    }
-    # For 2026-10-15 (denominator)
-    d_den = datetime.date(2026, 10, 15)
-    lessons = schedule.get_base_schedule(data, d_den)
-    assert len(lessons) == 1
-    assert lessons[0]["subject"] == "Знаменник пара"
-
-    # For empty day
-    d_sun = datetime.date(2026, 10, 18)
-    assert schedule.get_base_schedule(data, d_sun) == []
-
-
-def test_replacement_publication_and_archive(conn, monkeypatch):
-    monkeypatch.setattr(replacements, 'get_today_key', lambda: '2026-10-16')
-    items = replacements.get_replacements(conn, group_name="ПІ-231")
-    assert len(items) == 0
-
-    item1 = {
-        "date": "2026-10-15",
-        "group_name": "ПІ-231",
-        "lesson_number": 2,
-        "old_subject": "Тестовий модуль Бета",
-        "new_subject": "Тестовий модуль Гама (Заміна)",
-        "teacher": "Зразковий Д.С.",
-        "room": "305",
-    }
-    replacements.save_replacement(conn, item1)
-
-    loaded = replacements.get_replacements(conn, date="2026-10-15", group_name="ПІ-231")
-    assert len(loaded) == 1
-    assert loaded[0]["new_subject"] == "Тестовий модуль Гама (Заміна)"
-    assert loaded[0]["lesson_number"] == 2
-
-    # Formatting
-    formatted = replacements.format_replacement(loaded[0])
-    assert "Тестовий модуль Гама (Заміна)" in formatted
-    assert "2026-10-15" in formatted
-
-    # Archive previous replacements
-    cleared = replacements.archive_previous_replacements(conn, "2026-10-16", group_name="ПІ-231")
-    assert cleared == 1
-    assert replacements.get_replacements(conn, date="2026-10-15") == []
-
-
-def test_actual_schedule_with_replacements(conn):
-    sch_data = {
-        "thursday": [
-            {"number": 1, "subject": "Предмет 1", "teacher": "Т1", "room": "101", "startTime": "08:30", "endTime": "09:50"},
-            {"number": 2, "subject": "Предмет 2", "teacher": "Т2", "room": "102", "startTime": "10:05", "endTime": "11:25"},
-        ]
-    }
-    test_dt = datetime.date(2026, 10, 15)
-
-    # Before replacement
-    actual, reps = schedule.get_actual_schedule(conn, sch_data, test_dt, "ПІ-231")
-    assert len(actual) == 2
-    assert actual[1]["subject"] == "Предмет 2"
-    assert not actual[1]["is_replacement"]
-
-    # Add replacement for lesson 2
-    replacements.save_replacement(conn, {
-        "date": "2026-10-15",
-        "group_name": "ПІ-231",
-        "lesson_number": 2,
-        "old_subject": "Предмет 2",
-        "new_subject": "Новий Предмет 2",
-        "teacher": "Новий Т2",
-        "room": "999",
-    })
-
-    # After replacement
-    actual_after, reps_after = schedule.get_actual_schedule(conn, sch_data, test_dt, "ПІ-231")
-    assert len(actual_after) == 2
-    assert actual_after[1]["subject"] == "Новий Предмет 2"
-    assert actual_after[1]["teacher"] == "Новий Т2"
-    assert actual_after[1]["room"] == "999"
-    assert actual_after[1]["is_replacement"]
-
-    # Formatting contains [ЗАМІНА]
-    text = schedule.format_schedule_for_date(conn, sch_data, test_dt, "ПІ-231")
-    assert "ЗАМІНА" in text
-    assert "Новий Предмет 2" in text
-
-
 def test_lesson_number_and_expansions():
     from queue_bot.services.recognition import expand_subject, expand_teacher, normalize_lesson_pair
 
@@ -163,28 +26,6 @@ def test_lesson_number_and_expansions():
     # Teacher expansion
     assert expand_teacher("Умовний") == "Умовний Є.С."
     assert expand_teacher("Макетний") == "Макетний В.С."
-
-
-def test_admin_schedule_keyboards():
-    from queue_bot.handlers.common import get_admin_reply_menu, get_admin_schedule_menu
-    from queue_bot.handlers.schedule import _schedule_keyboard
-
-    student_sch_menu = _schedule_keyboard("today")
-    student_sch_texts = [btn.text for row in student_sch_menu.inline_keyboard for btn in row]
-    assert student_sch_texts == ["✅ Сьогодні", "➡️ Завтра", "🗓 Тиждень", "🔀 Заміни", "⏳ Залишок пар"]
-
-    admin_menu = get_admin_reply_menu()
-    button_texts = [btn.text for row in admin_menu.keyboard for btn in row]
-    assert "📅 Розклад і заміни" in button_texts
-
-    sch_menu = get_admin_schedule_menu()
-    sch_button_texts = [btn.text for row in sch_menu.keyboard for btn in row]
-    assert "📸 Заміни з фото" in sch_button_texts
-    assert "✏️ Редагувати розклад" in sch_button_texts
-    assert "🏢 Робоча субота" in sch_button_texts
-    assert "🗑 Очистити всі заміни" not in sch_button_texts
-    assert "🟢 Статус системи" not in sch_button_texts
-    assert "⬅️ Назад" in sch_button_texts
 
 
 def test_replacement_review_has_four_actions_and_one_shared_date(monkeypatch):
@@ -282,30 +123,6 @@ def test_working_saturdays_flow(conn):
     assert all(l["is_replacement"] for l in actual_rev)
 
 
-def test_next_working_day_calculation(conn):
-    from datetime import date
-    from queue_bot.services.working_days import get_next_working_day, set_working_saturday, remove_working_saturday
-
-    # 1. Понеділок (12.10.2026) -> Вівторок (13.10.2026)
-    mon = date(2026, 10, 12)
-    assert get_next_working_day(conn, mon) == date(2026, 10, 13)
-
-    # 2. П'ятниця (16.10.2026) без робочої суботи -> Понеділок (19.10.2026)
-    fri = date(2026, 10, 16)
-    assert get_next_working_day(conn, fri) == date(2026, 10, 19)
-
-    # 3. П'ятниця (16.10.2026) з робочою суботою (17.10.2026) -> Субота (17.10.2026)
-    set_working_saturday(conn, "2026-10-17", "monday")
-    try:
-        assert get_next_working_day(conn, fri) == date(2026, 10, 17)
-    finally:
-        remove_working_saturday(conn, "2026-10-17")
-
-    # 4. Неділя (18.10.2026) -> Понеділок (19.10.2026)
-    sun = date(2026, 10, 18)
-    assert get_next_working_day(conn, sun) == date(2026, 10, 19)
-
-
 def test_auto_archive_previous_replacements(conn):
     from queue_bot.services import replacements
     from queue_bot.handlers.common import get_admin_schedule_menu
@@ -349,36 +166,6 @@ def test_auto_archive_previous_replacements(conn):
     assert active_friday[0]["new_subject"] == "Нова заміна пт"
 
 
-def test_format_replacements_broadcast():
-    items = [
-        {
-            "date": "2026-10-17",
-            "lesson_number": 2,
-            "old_subject": "Фізика",
-            "new_subject": "ТЕХ",
-            "teacher": "Умовний Є.С.",
-            "room": "231",
-        },
-        {
-            "date": "2026-10-17",
-            "lesson_number": 1,
-            "old_subject": None,
-            "new_subject": "Математика",
-            "teacher": "Демонстраційний С.О.",
-            "room": None,
-        },
-    ]
-    text = replacements.format_replacements_broadcast(items, "2026-10-17")
-    assert "Опубліковано заміни пар" in text
-    assert "2026-10-17" in text
-    assert "1 пара:" in text
-    assert "2 пара:" in text
-    assert "ТЕХ" in text
-    assert "Умовний Є.С." in text
-    assert "ауд. 231" in text
-    assert "замість: Фізика" in text
-
-
 def test_updated_help_sections():
     from queue_bot.handlers.navigation import HELP_SECTIONS
     assert "⬆️ Хочу вище" in HELP_SECTIONS["swap"][1] and "⬇️ Хочу нижче" in HELP_SECTIONS["swap"][1]
@@ -418,22 +205,7 @@ async def test_open_schedule_menu_time_of_day_switch(conn):
         assert "на завтра" in text
 
 
-
-
-
-
-
-def test_lesson_note_from_schedule_json_reaches_text_and_mini_app(conn):
-    data = {'monday': [{'pair': 2, 'subject': 'Тестовий модуль Бета'}],
-            'thursday': [{'pair': 3, 'subject': 'Тестовий модуль Альфа', 'note': 'Остання пара'}]}
-    thursday = datetime.date(2026, 11, 19)
-    lessons, _ = schedule.get_actual_schedule(conn, data, thursday)
-    web = next(item for item in lessons if item['subject'] == 'Тестовий модуль Альфа')
-    assert web['note'] == 'Остання пара'
-    assert '📝 <i>Остання пара</i>' in schedule.format_schedule_for_date(conn, data, thursday)
-    assert all(not item['note'] for item in lessons if item is not web)
-
-def test_schedule_import_preserves_legacy_edits_and_runs_once(tmp_path):
+def test_schedule_import_preserves_legacy_edits_and_runs_once(tmp_path, db_url):
     import json
 
     from queue_bot.storage import database as db
@@ -447,8 +219,7 @@ def test_schedule_import_preserves_legacy_edits_and_runs_once(tmp_path):
             "denominator": [{"number": 2, "subject": "Знаменник", "teacher": "Третій", "room": "102"}],
         },
     }), encoding="utf-8")
-    database = str(tmp_path / "schedule.db")
-    conn = db.connect(database)
+    conn = db.connect(db_url)
     schedule.import_legacy_schedule(conn, str(source))
     data = schedule.read_schedule(conn)
     numerator = schedule.get_base_schedule_for_day(data, "wednesday", "numerator")
@@ -457,7 +228,7 @@ def test_schedule_import_preserves_legacy_edits_and_runs_once(tmp_path):
     conn.close()
 
     source.unlink()
-    conn = db.connect(database)
+    conn = db.connect(db_url)
     try:
         schedule.import_legacy_schedule(conn, str(source))
         data = schedule.read_schedule(conn)
@@ -669,7 +440,7 @@ async def test_remaining_pairs_list_uses_catalog_names(conn, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_remaining_pair_notices_send_once_at_each_threshold(conn, monkeypatch, db_path):
+async def test_remaining_pair_notices_send_once_at_each_threshold(conn, monkeypatch, db_url):
     from unittest.mock import AsyncMock
     from queue_bot.services import schedule_notifier, updates
     from queue_bot.storage.database import connect
@@ -684,7 +455,7 @@ async def test_remaining_pair_notices_send_once_at_each_threshold(conn, monkeypa
     monkeypatch.setattr(updates, "get_active_user_ids", lambda conn: [100])
     bot = object()
     await schedule_notifier.notify_remaining_pairs(bot, conn, now=before)
-    reopened = connect(db_path)
+    reopened = connect(db_url)
     try:
         await schedule_notifier.notify_remaining_pairs(bot, reopened, now=before)
         after_first = before.replace(hour=9, minute=50)

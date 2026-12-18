@@ -7,7 +7,7 @@ Use Python 3.11. Install dependencies with `python -m pip install -r requirement
 | Variable | Purpose |
 | --- | --- |
 | `BOT_TOKEN` | Telegram bot token from BotFather. |
-| `DATABASE_URL` | PostgreSQL connection string. Keep the same database across releases to preserve user records, queues, and history. |
+| `DATABASE_URL` | PostgreSQL connection string (Supabase). PostgreSQL is the only supported database. Keep the same database across releases to preserve user records, queues, and history. |
 | `OWNER_ID` | Numeric Telegram user ID for the owner. |
 
 Never commit secrets, share connection strings in issues, or point `TEST_DATABASE_URL` at production.
@@ -34,6 +34,14 @@ python -m queue_bot.check_config
 python bot.py
 ```
 
-The configuration check runs without contacting Telegram or the database. The second command starts the application. An alternative entry point is `python -m queue_bot`. Run one polling instance per bot token.
+The configuration check runs without contacting Telegram or the database. On startup the bot creates missing tables and columns (`queue_bot/storage/schema.py`); this is idempotent and safe to repeat. The second command starts the application. An alternative entry point is `python -m queue_bot`. Run one polling instance per bot token.
 
 Render builds the release branch and supplies `PORT`. Keep the HTTP listener on `0.0.0.0`. A successful `/health` response confirms the web process is reachable. Check Telegram polling and external APIs separately in the [diagnostic logs](ERROR_DIAGNOSTICS.md).
+
+## Tests
+
+Tests run against PostgreSQL, the same database as production. Point `TEST_DATABASE_URL` at a separate database whose user may create databases; each test gets a fresh copy of the schema.
+
+```sh
+TEST_DATABASE_URL=postgresql://queue_test:local_ci_only@localhost:5432/queue_test python -m pytest -q
+```

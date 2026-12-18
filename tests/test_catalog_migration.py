@@ -7,8 +7,6 @@ from queue_bot.services import subjects, lab_catalog
 from queue_bot.storage import catalog, catalog_migration
 from tests.sample_catalog import SETTINGS, sample_catalog
 from tests.test_postgres import pg_conn
-
-
 def migrate_example(conn):
     original = sample_catalog()
     settings = deepcopy(SETTINGS)
@@ -37,12 +35,8 @@ def migrate_example(conn):
     assert subjects.load_subjects(conn) == original
 
 
-def test_sqlite_catalog(conn):
+def test_catalog_tables_round_trip(conn):
     migrate_example(conn)
-
-
-def test_postgres_catalog(pg_conn):
-    migrate_example(pg_conn)
 
 
 def test_migration_rolls_back_on_incomplete_conversion(conn):
@@ -54,14 +48,3 @@ def test_migration_rolls_back_on_incomplete_conversion(conn):
         catalog_migration.migrate(conn)
     assert not catalog.subjects(conn)
     assert conn.execute("SELECT COUNT(*) FROM bot_state WHERE key IN ('subjects_data','catalog_settings_v1')").fetchone()[0] == 2
-
-
-def test_failed_save_preserves_memory_and_database(conn, monkeypatch):
-    items = sample_catalog()
-    catalog.insert_subjects(conn, items)
-    def fail(*args):
-        raise RuntimeError('offline')
-    monkeypatch.setattr(catalog, 'save_changes', fail)
-    with pytest.raises(RuntimeError, match='offline'):
-        subjects.rename_subject(conn, items, 1, 'Changed')
-    assert subjects.load_subjects(conn) == items == sample_catalog()

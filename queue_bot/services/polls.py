@@ -94,7 +94,7 @@ def create_poll(
 
         cur = conn.execute(
             """INSERT INTO polls (question, options_json, is_anonymous, allows_multiple, target, status, created_by, closes_at)
-               VALUES (?, ?, ?, ?, ?, 'active', ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, 'active', ?, ?) RETURNING id""",
             (
                 q_clean,
                 json.dumps(cleaned_opts, ensure_ascii=False),
@@ -105,7 +105,7 @@ def create_poll(
                 closes_at,
             ),
         )
-        poll_id = cur.lastrowid
+        poll_id = cur.fetchone()['id']
         log_action(conn, actor_id, "create_poll", f"poll_id={poll_id} target={target}")
         return poll_id
 
@@ -129,10 +129,10 @@ def list_polls(conn, status: str | None = None, limit: int = 20) -> list:
 def register_poll_instance(conn, poll_id: int, chat_id: int, message_id: int, tg_poll_id: str) -> int:
     cur = conn.execute(
         """INSERT INTO poll_instances (poll_id, chat_id, message_id, tg_poll_id)
-           VALUES (?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?) RETURNING id""",
         (poll_id, chat_id, message_id, str(tg_poll_id)),
     )
-    return cur.lastrowid
+    return cur.fetchone()['id']
 
 
 def get_poll_instances(conn, poll_id: int) -> list:

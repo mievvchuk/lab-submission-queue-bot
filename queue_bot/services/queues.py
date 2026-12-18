@@ -1,7 +1,8 @@
-import sqlite3
 import json
 
-from queue_bot.storage.database import transaction, PGConnectionWrapper
+import psycopg
+
+from queue_bot.storage.database import Database, Row, transaction
 from queue_bot.services.admins import log_action, require_admin
 from queue_bot.services.errors import BotError
 from queue_bot.services.restrictions import require_available
@@ -14,18 +15,18 @@ UNFINISHED = ("open", "closed")
 
 # ---------- Читання ----------
 
-def get_session(conn: sqlite3.Connection, session_id: int):
+def get_session(conn: Database, session_id: int):
     return conn.execute("SELECT * FROM queue_sessions WHERE id = ?", (session_id,)).fetchone()
 
 
-def list_sessions(conn: sqlite3.Connection, statuses: tuple[str, ...]) -> list[sqlite3.Row]:
+def list_sessions(conn: Database, statuses: tuple[str, ...]) -> list[Row]:
     marks = ",".join("?" * len(statuses))
     return conn.execute(
         f"SELECT * FROM queue_sessions WHERE status IN ({marks}) ORDER BY id DESC", statuses
     ).fetchall()
 
 
-def get_entry(conn: sqlite3.Connection, entry_id: int):
+def get_entry(conn: Database, entry_id: int):
     return conn.execute("SELECT * FROM queue_entries WHERE id = ?", (entry_id,)).fetchone()
 
 
@@ -56,7 +57,7 @@ def entries_by_session(conn, session_ids):
     return grouped
 
 
-def get_entries(conn: sqlite3.Connection, session_id: int) -> list[sqlite3.Row]:
+def get_entries(conn: Database, session_id: int) -> list[Row]:
     return entries_by_session(conn, [session_id])[session_id]
 
 
@@ -78,7 +79,7 @@ def queue_totals(conn, sessions, uid=None):
     return totals
 
 
-def get_user_position(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> int | None:
+def get_user_position(conn: Database, telegram_id: int, session_id: int) -> int | None:
     row = conn.execute(
         """SELECT e.position FROM queue_entries e JOIN users u ON u.id = e.user_id
            WHERE e.session_id = ? AND u.telegram_id = ? AND e.status = 'active'""",
@@ -87,7 +88,7 @@ def get_user_position(conn: sqlite3.Connection, telegram_id: int, session_id: in
     return row["position"] if row else None
 
 
-def list_user_sessions(conn: sqlite3.Connection, telegram_id: int) -> list[sqlite3.Row]:
+def list_user_sessions(conn: Database, telegram_id: int) -> list[Row]:
     return conn.execute(
         """SELECT s.* FROM queue_sessions s
            JOIN queue_entries e ON e.session_id = s.id AND e.status = 'active'
@@ -100,8 +101,7 @@ def list_user_sessions(conn: sqlite3.Connection, telegram_id: int) -> list[sqlit
 # ---------- Внутрішні помічники (без власних транзакцій) ----------
 
 def _require_session(conn, session_id: int, statuses=UNFINISHED):
-    suffix = ' FOR UPDATE' if isinstance(conn, PGConnectionWrapper) else ''
-    session = conn.execute('SELECT * FROM queue_sessions WHERE id = ?' + suffix, (session_id,)).fetchone()
+    session = conn.execute('SELECT * FROM queue_sessions WHERE id = ? FOR UPDATE', (session_id,)).fetchone()
     if session is None:
         raise BotError("Чергу не знайдено.")
     if session["status"] not in statuses:
@@ -153,7 +153,7 @@ def _close_entry(conn, entry, new_status: str) -> None:
 
 # ---------- Дії студента ----------
 
-def join_queue(conn: sqlite3.Connection, telegram_id: int, session_id: int,
+def join_queue(conn: Database, telegram_id: int, session_id: int,
                position: int | None = None, *, lab_count: int | None = None,
                planned_minutes: int | None = None, lab_numbers: list[int] | None = None) -> tuple[int, int]:
     """Повертає (місце студента, усього в черзі).
@@ -199,8 +199,7 @@ def join_queue(conn: sqlite3.Connection, telegram_id: int, session_id: int,
 
 
 def _require_roster_user(conn, user_id):
-    lock = ' FOR UPDATE' if isinstance(conn, PGConnectionWrapper) else ''
-    if not conn.execute('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL' + lock, (user_id,)).fetchone():
+    if not conn.execute('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE', (user_id,)).fetchone():
         raise BotError('Користувача немає у списку групи. Зареєструйтесь знову через /start.')
 
 
@@ -234,9 +233,9 @@ def _place_coursework_first(conn, session_id: int, user_id: int) -> None:
         else:
             break
     new_id = conn.execute(
-        "INSERT INTO queue_entries (session_id, user_id, position, coursework_priority) VALUES (?, ?, NULL, TRUE)",
+        "INSERT INTO queue_entries (session_id, user_id, position, coursework_priority) VALUES (?, ?, NULL, TRUE) RETURNING id",
         (session_id, user_id),
-    ).lastrowid
+    ).fetchone()['id']
     ids = [e["id"] for e in entries]
     ids.insert(index, new_id)
     _set_order(conn, session_id, ids)
@@ -297,9 +296,9 @@ def _place_user_at(conn, session_id: int, user_id: int, position: int, allow_shi
             raise BotError("Зсув перевищить 100 місць. Оберіть вільний номер.")
         ids = [e["id"] for e in entries]
         new_id = conn.execute(
-            "INSERT INTO queue_entries (session_id, user_id, position) VALUES (?, ?, NULL)",
+            "INSERT INTO queue_entries (session_id, user_id, position) VALUES (?, ?, NULL) RETURNING id",
             (session_id, user_id),
-        ).lastrowid
+        ).fetchone()['id']
         ids.insert(position - 1, new_id)
         _set_order(conn, session_id, ids)
         return
@@ -392,7 +391,7 @@ def record_own_passed_lab_numbers(conn, telegram_id, session_id, numbers, *, ent
         return remaining
 
 
-def leave_queue(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> None:
+def leave_queue(conn: Database, telegram_id: int, session_id: int) -> None:
     """Leave an empty numbered slot, including when the last student leaves."""
     with transaction(conn):
         entry = _own_active_entry(conn, telegram_id, session_id)
@@ -417,7 +416,7 @@ def leave_queue(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> 
                WHERE id = ?""", (entry['id'],))
 
 
-def create_queue(conn: sqlite3.Connection, telegram_id: int, subject_id: int,
+def create_queue(conn: Database, telegram_id: int, subject_id: int,
                  teacher_id: int, lesson_title: str = "", queue_type: str = "lesson") -> int:
     """Будь-який зареєстрований студент може відкрити чергу."""
     require_available(conn, telegram_id)
@@ -436,7 +435,7 @@ def create_queue(conn: sqlite3.Connection, telegram_id: int, subject_id: int,
         return _insert_session(conn, subject_id, teacher_id, lesson_title.strip(), queue_type=queue_type)
 
 
-def finish_own_entry(conn: sqlite3.Connection, telegram_id: int, session_id: int,
+def finish_own_entry(conn: Database, telegram_id: int, session_id: int,
                      passed: bool) -> int | None:
     """«Здав» — запис стає completed і зникає з черги.
     «Не здав» — студент переходить в кінець черги (повертає нове місце)."""
@@ -492,7 +491,7 @@ def apply_swap_wish(conn, telegram_id, session_id, wish, *, remove_only=None) ->
         return True
 
 
-def get_swap_wish(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> str | None:
+def get_swap_wish(conn: Database, telegram_id: int, session_id: int) -> str | None:
     """Повертає поточне бажання обміну студента ('higher', 'lower' або None)."""
     row = conn.execute(
         """SELECT e.swap_wish FROM queue_entries e JOIN users u ON u.id = e.user_id
@@ -504,7 +503,7 @@ def get_swap_wish(conn: sqlite3.Connection, telegram_id: int, session_id: int) -
     return row["swap_wish"]
 
 
-def toggle_ready_to_swap(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> bool:
+def toggle_ready_to_swap(conn: Database, telegram_id: int, session_id: int) -> bool:
     """Перемикає статус готовності студента до обміну місцями.
     Повертає новий статус (True, якщо готовий)."""
     with transaction(conn):
@@ -519,7 +518,7 @@ def toggle_ready_to_swap(conn: sqlite3.Connection, telegram_id: int, session_id:
         return new_val
 
 
-def is_ready_to_swap(conn: sqlite3.Connection, telegram_id: int, session_id: int) -> bool:
+def is_ready_to_swap(conn: Database, telegram_id: int, session_id: int) -> bool:
     """Перевіряє, чи активний статус готовності до обміну в користувача."""
     wish = get_swap_wish(conn, telegram_id, session_id)
     if wish:
@@ -619,21 +618,17 @@ def _insert_session(conn, subject_id: int, teacher_id: int, lesson_title: str, q
         )
 
     try:
-        cursor = conn.execute(
-            "INSERT INTO queue_sessions (subject_id, teacher_id, lesson_title, queue_type) VALUES (?, ?, ?, ?)",
+        return conn.execute(
+            "INSERT INTO queue_sessions (subject_id, teacher_id, lesson_title, queue_type) VALUES (?, ?, ?, ?) RETURNING id",
             (subject_id, teacher_id, lesson_title, queue_type),
+        ).fetchone()['id']
+    except psycopg.errors.UniqueViolation:
+        # Паралельний запис уже створив таку саму чергу між перевіркою й вставкою.
+        type_label = "на консультацію" if queue_type == "consultation" else "на пару"
+        raise BotError(
+            f"⚠️ Черга {type_label} для цього предмета й викладача вже створена!\n"
+            "Ви можете знайти її в меню «📋 Черги» → «Усі»."
         )
-    except Exception as e:
-        err_name = type(e).__name__
-        err_msg = str(e).lower()
-        if "integrityerror" in err_name.lower() or "uniqueviolation" in err_name.lower() or "unique" in err_msg:
-            type_label = "на консультацію" if queue_type == "consultation" else "на пару"
-            raise BotError(
-                f"⚠️ Черга {type_label} для цього предмета й викладача вже створена!\n"
-                "Ви можете знайти її в меню «📋 Черги» → «Усі»."
-            )
-        raise
-    return cursor.lastrowid
 
 
 # Legacy storage compatibility for archived-data imports and historical fixtures.
@@ -760,7 +755,7 @@ def finish_session(conn, actor_id: int, session_id: int, create_new: bool = Fals
     return new_id
 
 
-def _validate_carry(conn, session_id: int, carry: dict[int, int]) -> dict[int, sqlite3.Row]:
+def _validate_carry(conn, session_id: int, carry: dict[int, int]) -> dict[int, Row]:
     entries = {}
     for entry_id in carry:
         entry = get_entry(conn, entry_id)
