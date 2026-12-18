@@ -1,4 +1,5 @@
 """Admin schedule handlers."""
+from queue_bot.handlers import ui
 from hashlib import sha256
 
 from .common import (
@@ -22,7 +23,7 @@ async def admin_category_schedule(message: Message, state: FSMContext, conn=None
     await message.answer(
         "📅 <b>Керування розкладом та замінами</b>\n\n"
         "Заміни надходять автоматично з каналу й застосовуються після підтвердження. Відредагувати їх можна до або після збереження.\n\n"
-        "• <b>🔄 Активні заміни</b> — переглянути поточні збережені заміни\n"
+        "• <b>🔀 Активні заміни</b> — переглянути поточні збережені заміни\n"
         "• <b>🏢 Робоча субота</b> — призначити суботу навчальним днем за розкладом іншого дня\n"
         "• <b>✏️ Редагувати розклад</b> — змінити або прибрати пару\n"
         "\nПопередні заміни архівуються автоматично після підтвердження даних на наступну дату.\n\n"
@@ -193,7 +194,7 @@ async def admin_pick_working_saturday_day(callback: CallbackQuery, conn):
             InlineKeyboardButton(text="🔹 П'ятниця", callback_data=f"ws_set:{date_str}:friday"),
         ],
         [
-            InlineKeyboardButton(text="🔙 Скасувати", callback_data=f"ws_back:{date_str}"),
+            InlineKeyboardButton(text=ui.CANCEL, callback_data=f"ws_back:{date_str}"),
         ],
     ]
     await callback.answer()
@@ -217,7 +218,7 @@ async def admin_parity_working_saturday(callback: CallbackQuery, conn):
             InlineKeyboardButton(text="🔹 За календарем (авто)", callback_data=f"ws_setpar:{date_str}:auto"),
         ],
         [
-            InlineKeyboardButton(text="🔙 Скасувати", callback_data=f"ws_back:{date_str}"),
+            InlineKeyboardButton(text=ui.CANCEL, callback_data=f"ws_back:{date_str}"),
         ],
     ]
     await callback.answer()
@@ -254,7 +255,7 @@ async def admin_pairs_working_saturday(callback: CallbackQuery, conn):
         [InlineKeyboardButton(text=str(n), callback_data=f"ws_setcnt:{date_str}:{n}") for n in range(1, 4)],
         [InlineKeyboardButton(text=str(n), callback_data=f"ws_setcnt:{date_str}:{n}") for n in range(4, 7)],
         [InlineKeyboardButton(text="📋 Усі за розкладом", callback_data=f"ws_setcnt:{date_str}:all")],
-        [InlineKeyboardButton(text="🔙 Скасувати", callback_data=f"ws_back:{date_str}")],
+        [InlineKeyboardButton(text=ui.CANCEL, callback_data=f"ws_back:{date_str}")],
     ]
     await callback.answer()
     await callback.message.edit_text(
@@ -303,7 +304,7 @@ async def admin_view_working_saturday_schedule(callback: CallbackQuery, conn):
     sch_data = schedule.read_schedule(conn)
     text = schedule.format_schedule_for_date(conn, sch_data, sat_date, config.STUDENT_GROUP)
     kb = [
-        [InlineKeyboardButton(text="🔙 Назад до налаштувань", callback_data=f"ws_back:{date_str}")],
+        [InlineKeyboardButton(text=ui.BACK, callback_data=f"ws_back:{date_str}")],
     ]
     await callback.answer()
     await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
@@ -322,7 +323,7 @@ async def admin_other_working_saturdays(callback: CallbackQuery, conn):
         kb.append([InlineKeyboardButton(text=f"{status_icon} {s_fmt}", callback_data=f"ws_goto:{s_str}")])
 
     cur_date_str = callback.data.split(":", 1)[1]
-    kb.append([InlineKeyboardButton(text="🔙 Назад", callback_data=f"ws_back:{cur_date_str}")],)
+    kb.append([InlineKeyboardButton(text=ui.BACK, callback_data=f"ws_back:{cur_date_str}")],)
     await callback.answer()
     await callback.message.edit_text(
         "📅 <b>Оберіть суботу для налаштування:</b>\n"
@@ -397,7 +398,7 @@ async def admin_broadcast_working_saturday_prompt(callback: CallbackQuery, conn)
             InlineKeyboardButton(text=f"✅ Надіслати всім ({len(uids)} студ.)", callback_data=f"ws_bc_send:{date_str}:{digest}"),
         ],
         [
-            InlineKeyboardButton(text="🔙 Скасувати", callback_data=f"ws_back:{date_str}"),
+            InlineKeyboardButton(text=ui.CANCEL, callback_data=f"ws_back:{date_str}"),
         ],
     ]
     await callback.answer()

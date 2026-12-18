@@ -4,7 +4,7 @@ import pytest
 
 from queue_bot.handlers.student import search_sessions
 from queue_bot.services import queues, schedule, queue_navigation, attendance
-from tests.test_queue_navigation import app, send, state
+from tests.test_queue_navigation import app, click, last, send, state
 
 
 def test_search_matches_abbreviations_teachers_and_queue_types(conn):
@@ -21,22 +21,22 @@ def test_search_matches_abbreviations_teachers_and_queue_types(conn):
 async def test_search_has_five_results_and_restores_query_after_view(conn, app):
     for n in range(2, 9):
         queues.create_session(conn, 100, n, 1)
-    await send(app, '📋 Усі черги')
+    await send(app, '📋 Черги')
     await send(app, 'Предмет')
-    markup = app[1].call_args.args[0].reply_markup
+    markup = last(app).reply_markup
     assert len([r for r in markup.inline_keyboard if r[0].callback_data.startswith('findq:')]) == 5
-    await _click_search(app, 'findpage:2')
+    await click(app, 'findpage:2')
     assert (await state(app).get_data())['page'] == 2
-    selected = app[1].call_args.args[0].reply_markup.inline_keyboard[0][0].callback_data
+    selected = last(app).reply_markup.inline_keyboard[0][0].callback_data
     sid = int(selected.split(':')[1])
-    await _click_search(app, selected)
+    await click(app, selected)
     assert queue_navigation.return_to(conn, 1, sid)['query'] == 'Предмет'
-    await send(app, '🔙 До черг')
+    await click(app, f'queue:{sid}:back')
     data = await state(app).get_data()
     assert data['query'] == 'Предмет' and data['page'] == 2
     await send(app, 'неіснуючий')
-    assert 'Нічого не знайдено' in app[1].call_args.args[0].text
-    await send(app, 'Показати всі черги')
+    assert 'Нічого не знайдено' in last(app).text
+    await click(app, 'findscope:all')
     assert (await state(app).get_data())['query'] == ''
 
 
@@ -59,9 +59,7 @@ async def test_retired_manual_buttons_do_not_change_active_lesson(conn, app):
         await state(app, 100).update_data(session_id=sid)
         await send(app, button, uid=100)
         assert dict(attendance.active_run(conn, sid)) == before
-        menu = app[1].call_args_list[-2].args[0].reply_markup
-        keys = [b.text for r in menu.keyboard for b in r]
-        assert button not in keys
+        assert button not in str(last(app).reply_markup)
 
 
 @pytest.mark.parametrize('numbers', [[2], [1, 2, 5], [3, 4]])
@@ -93,11 +91,10 @@ async def test_remaining_pairs_appear_in_telegram_queue_search_and_details(conn,
     })
     expected = "Залишилось пар: <b>2</b> · остання пара 03.12.2026"
 
-    await send(app, "📋 Усі черги")
-    await send(app, "Показати всі черги")
-    assert expected in app[1].call_args.args[0].text
+    await send(app, "📋 Черги")
+    assert expected in last(app).text
     await _click_search(app, f"findq:{sid}")
-    assert expected in app[1].call_args.args[0].text
+    assert expected in last(app).text
 
 
 @pytest.mark.asyncio
@@ -106,18 +103,19 @@ async def test_queue_home_shows_results_and_mine_filter_survives_return(conn, ap
     other = queues.create_session(conn, 100, 2, 1)
     queues.join_queue(conn, 1, sid)
 
-    await send(app, 'Черги')
-    action = app[1].call_args.args[0]
-    assert f'findq:{sid}' in str(action.reply_markup) and f'findq:{other}' in str(action.reply_markup)
-    assert 'Показати всі черги' not in str(action.reply_markup)
-
-    await _click_search(app, 'findscope:mine')
-    action = app[1].call_args.args[0]
-    assert action.message_id == 10
+    await send(app, '📋 Черги')
+    action = last(app)
+    assert 'Мої черги' in action.text
     assert f'findq:{sid}' in str(action.reply_markup) and f'findq:{other}' not in str(action.reply_markup)
+
+    await _click_search(app, 'findscope:all')
+    action = last(app)
+    assert action.message_id == 10
+    assert f'findq:{sid}' in str(action.reply_markup) and f'findq:{other}' in str(action.reply_markup)
+    await _click_search(app, 'findscope:mine')
     await _click_search(app, f'findq:{sid}')
-    await send(app, '🔙 До моїх черг')
+    await click(app, f'queue:{sid}:back')
     assert (await state(app).get_data())['queue_scope'] == 'mine'
-    assert 'Мої черги' in app[1].call_args.args[0].text
+    assert 'Мої черги' in last(app).text
     await _click_search(app, 'findnew')
-    assert 'Оберіть тип черги' in app[1].call_args.args[0].text
+    assert 'На що створюємо чергу' in last(app).text

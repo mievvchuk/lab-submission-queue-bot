@@ -2,10 +2,14 @@
 
 The interface uses native DOM components. The [original design reference](https://www.figma.com/make/OTqIq707sOJBGBTfjEhIjO/) informed the layout. The current implementation lives in `queue_bot/mini_app/static/`.
 
-- `design.js` renders the main screens, shared controls, and signup steps.
-- `design.css` and `design-adapter.css` style responsive components and forms.
-- `features.js` handles the gradebook, history, support, and management screens.
-- `app.js` connects routing, Telegram controls, and API calls.
+- `design.js` renders the shell and main screens: top bar, navigation, home, queues, queue detail, profile and help.
+- `queue.js` builds queue detail actions, lab/time forms and administrator entry actions.
+- `schedule.js` loads and renders the timetable; `optics.js` adds tab and press feedback.
+- `features.js` handles history, support and management screens; `journal.js` renders the gradebook.
+- `app.js` connects routing, Telegram controls, theme and API calls.
+- `app.css` is the single stylesheet. Theme follows Telegram by default; users can override it in «Профіль» → «Оформлення».
+
+All user-facing copy addresses the student as «ви», and action names match the Telegram bot (`queue_bot/handlers/ui.py`).
 
 Local assets include Manrope and Bootstrap Icons. Keep their license files when updating assets. The production frontend runs without a separate build step.
 

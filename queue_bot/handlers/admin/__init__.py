@@ -1,17 +1,19 @@
 """Admin router. Registration order is explicit and regression-tested."""
 from .common import F, Router, StateFilter
+from queue_bot.handlers import ui
+from queue_bot.handlers.common import ADMIN_USERS_LIST
 from .states import AdminPanelState, AdminUserState, AdminSubjectsState, AdminOrderState, AdminManageState
 from .guards import AdminOnly, _is_admin_filter, admin_state_filter
-from .presentation import get_open_session, get_admin_queue_menu, get_admin_student_menu, open_admin_queue_manager, open_admin_student_list, open_admin_student_manager, format_user_card, show_users_list
-from .panels import admin_quick_manage_from_student_view, admin_switch_to_student_queue_view, admin_panel_open, admin_reports_removed, permanent_queue_notice, admin_category_queues
+from .presentation import get_open_session, admin_queue_keyboard, admin_student_keyboard, open_admin_queue_manager, open_admin_student_list, open_admin_student_manager, format_user_card, show_users_list
+from .panels import admin_panel_open, admin_category_queues
 from .subjects import admin_view_subjects_menu, admin_add_teacher_start, admin_add_teacher_subject_picked, admin_add_teacher_name_received, admin_add_new_subject_start, admin_add_new_subject_name_received, admin_add_new_subject_teacher_received, admin_rename_subject_start, admin_rename_subject_picked, admin_rename_subject_name_received, admin_remove_teacher_start, admin_remove_teacher_subject_picked, admin_remove_teacher_confirmed, admin_delete_subject_start, admin_delete_subject_picked, admin_delete_subject_confirmed
 from .subjects import admin_pick_pair_plan, admin_pair_plan_subject_selected, admin_save_pair_plan
 from .users import admin_category_users
 from .users import admin_list_users_start, admin_paginate_users, admin_open_user_card, admin_back_to_users, admin_start_add_user, admin_finish_add_user, admin_start_search_user, admin_finish_search_user, admin_ask_edit_name, admin_receive_new_name, admin_confirm_new_name, admin_toggle_user_block, admin_ask_delete_user, admin_confirm_delete_user, show_blocked_list, unblock_student_click
 from .settings import admin_category_settings
-from .settings import admin_back_to_main_panel, admins_menu, list_admins_message, ask_admin_id, receive_admin_id, choose_admin_to_remove, confirm_remove_admin_text, cancel_remove_admin, start_broadcast_flow, preview_broadcast_message, perform_broadcast, start_maintenance_prompt, process_maintenance_time_entry, disable_maintenance
+from .settings import admins_menu, list_admins_message, ask_admin_id, receive_admin_id, choose_admin_to_remove, confirm_remove_admin_text, start_broadcast_flow, preview_broadcast_message, perform_broadcast, start_maintenance_prompt, process_maintenance_time_entry, disable_maintenance
 from .schedule import admin_category_schedule, admin_add_replacement_photo_hint, admin_working_saturday_btn, render_working_saturday_panel, admin_set_working_saturday_day, admin_pick_working_saturday_day, admin_parity_working_saturday, admin_set_parity_working_saturday, admin_cancel_working_saturday, admin_pairs_working_saturday, admin_set_pairs_working_saturday, admin_view_working_saturday_schedule, admin_other_working_saturdays, admin_goto_working_saturday, admin_back_working_saturday, admin_broadcast_working_saturday_prompt, admin_broadcast_working_saturday_send
-from .queues import admin_ask_queue_deletion, admin_confirm_queue_deletion, admin_pick_active_queues, admin_paginate_active_queues, admin_selected_queue_view, admin_click_add_students, receive_student_names, start_managing_students, admin_paginate_students, select_student_from_list, back_to_students_list, back_to_queue_manager_from_any, student_move_up, student_move_down, student_ask_number, student_receive_number, student_ask_rename, student_receive_rename, student_toggle_block, student_mark_passed_by_admin, student_remove_by_admin
+from .queues import admin_pick_active_queues, admin_queue_list_callback, admin_queue_callback, admin_entry_callback, admin_click_add_students, receive_student_names, back_to_students_list, student_receive_number, student_receive_rename
 
 router = Router()
 router.callback_query.filter(_is_admin_filter)
@@ -21,13 +23,11 @@ router.message.middleware(AdminOnly())
 from .labs import router as labs_router
 router.include_router(labs_router)
 
-router.message(F.text == '⚡ Керувати чергою (Адмін)', StateFilter('*'))(admin_quick_manage_from_student_view)
-router.message(F.text == '👤 Як студент (Моє місце)', StateFilter('*'))(admin_switch_to_student_queue_view)
-router.message(F.text.in_({'🔒 Відкрити/закрити', '🔒 Відкрити/закрити запис', '🔒 Закрити запис',
-    '🔓 Відкрити запис', '📦 Завершити чергу', '📦 Завершити й архівувати', '📦 Нова черга (порожня)'}), StateFilter('*'))(permanent_queue_notice)
-router.message(AdminPanelState.select_queue_for_close, F.text.startswith('📋 '))(permanent_queue_notice)
-router.message(F.text.in_({'📋 Черги та студенти', '📋 Черги', '🎓 Студенти в чергах', '👥 Студенти', '🔙 Назад до черг'}), StateFilter('*'))(admin_category_queues)
-router.message(F.text.in_({'📚 Предмети та викладачі', '📚 Предмети', '🔙 До предметів'}), StateFilter('*'))(admin_view_subjects_menu)
+router.message(F.text == ui.ADMIN_QUEUES, StateFilter('*'))(admin_category_queues)
+router.callback_query(F.data.startswith('aqlist:') | (F.data == 'aqsubjects'))(admin_queue_list_callback)
+router.callback_query(F.data.startswith('aq:'))(admin_queue_callback)
+router.callback_query(F.data.startswith('ae:'))(admin_entry_callback)
+router.message(F.text == '📚 Предмети та викладачі', StateFilter('*'))(admin_view_subjects_menu)
 router.message(F.text == '📅 Внести залишок пар', StateFilter('*'))(admin_pick_pair_plan)
 router.message(AdminSubjectsState.picking_pair_plan, F.text.startswith('📘 '))(admin_pair_plan_subject_selected)
 router.message(AdminSubjectsState.entering_pair_plan, F.text)(admin_save_pair_plan)
@@ -46,8 +46,8 @@ router.message(AdminSubjectsState.select_teacher_to_remove, F.text.startswith('�
 router.message(F.text == '🗑 Видалити предмет', StateFilter('*'))(admin_delete_subject_start)
 router.message(AdminSubjectsState.select_subject_to_delete, F.text.startswith('🗑 '))(admin_delete_subject_picked)
 router.message(AdminSubjectsState.confirming_delete_subject, F.text == '⚠️ Підтвердити видалення')(admin_delete_subject_confirmed)
-router.message(F.text == '📅 Розклад і заміни', StateFilter('*'))(admin_category_schedule)
-router.message(F.text.in_({'📸 Заміни з фото', '📸 Додати заміни (фото)'}), StateFilter('*'))(admin_add_replacement_photo_hint)
+router.message(F.text == ui.ADMIN_SCHEDULE, StateFilter('*'))(admin_category_schedule)
+router.message(F.text == '📸 Заміни з фото', StateFilter('*'))(admin_add_replacement_photo_hint)
 router.message(F.text == '🏢 Робоча субота', StateFilter('*'))(admin_working_saturday_btn)
 router.callback_query(F.data.startswith('ws_set:'))(admin_set_working_saturday_day)
 router.callback_query(F.data.startswith('ws_pick:'))(admin_pick_working_saturday_day)
@@ -62,11 +62,10 @@ router.callback_query(F.data.startswith('ws_goto:'))(admin_goto_working_saturday
 router.callback_query(F.data.startswith('ws_back:'))(admin_back_working_saturday)
 router.callback_query(F.data.startswith('ws_bc_prompt:'))(admin_broadcast_working_saturday_prompt)
 router.callback_query(F.data.startswith('ws_bc_send:'))(admin_broadcast_working_saturday_send)
-router.message(F.text.in_({'👥 Список групи', '👥 База користувачів', '👥 Користувачі'}), StateFilter('*'))(admin_category_users)
-router.message(F.text == '📋 Список користувачів', StateFilter('*'))(admin_list_users_start)
-router.message(AdminUserState.browsing_users, F.text.in_({'⬅️', '➡️'}))(admin_paginate_users)
+router.message(F.text == ui.ADMIN_USERS, StateFilter('*'))(admin_category_users)
+router.message(F.text == ADMIN_USERS_LIST, StateFilter('*'))(admin_list_users_start)
+router.message(AdminUserState.browsing_users, F.text.in_(ui.PAGE_BUTTONS))(admin_paginate_users)
 router.message(F.text.startswith('👤 #'), StateFilter('*'))(admin_open_user_card)
-router.message(F.text == '🔙 До користувачів', StateFilter('*'))(admin_back_to_users)
 router.message(F.text == '➕ Додати користувача', StateFilter('*'))(admin_start_add_user)
 router.message(AdminUserState.adding_user, F.text)(admin_finish_add_user)
 router.message(F.text.in_({'🔍 Знайти користувача', '🔍 Шукати знову'}), StateFilter('*'))(admin_start_search_user)
@@ -77,46 +76,18 @@ router.message(AdminUserState.confirming_name_edit, F.text)(admin_confirm_new_na
 router.message(F.text.in_({'⛔ Заблокувати', '🟢 Розблокувати'}), AdminUserState.viewing_card)(admin_toggle_user_block)
 router.message(F.text == '🗑 Видалити', AdminUserState.viewing_card)(admin_ask_delete_user)
 router.message(AdminUserState.confirming_delete, F.text)(admin_confirm_delete_user)
-router.message(F.text == '⚙️ Налаштування', StateFilter('*'))(admin_category_settings)
-router.message(F.text.in_({'🔙 Назад', '🔙 В адмін-панель'}), StateFilter(AdminPanelState.in_main_menu, AdminPanelState.in_queues_menu, AdminPanelState.in_students_menu, AdminPanelState.in_settings_menu, AdminPanelState.in_schedule_menu, AdminUserState.in_users_menu, AdminUserState.browsing_users, AdminPanelState.select_queue_for_view, AdminPanelState.select_queue_for_close))(admin_back_to_main_panel)
-router.message(F.text.in_({'👀 Активні черги', '📝 Додати студента', '🔢 Змінити порядок', '✅ Позначити здачу'}), StateFilter('*'))(admin_pick_active_queues)
-router.message(AdminPanelState.select_queue_for_view, F.text.in_({'⬅️', '➡️'}))(admin_paginate_active_queues)
-router.message(F.text.in_({'📊 Звіти та статистика', '📊 Звіти', '📊 Звіти та таблиці', '📈 Загальна статистика',
-    '🍩 Діаграма: Типи та статуси', '📊 Діаграма: Предмети', '🏆 Діаграма: Топ студентів',
-    '📥 Завантажити звіт (PDF)', '📥 Експорт зведеної таблиці (CSV)', '📚 Звіти за предметами',
-    '📊 Звіти за предметами', '📊 Інший предмет'}), StateFilter('*'))(admin_reports_removed)
-router.message(AdminPanelState.select_queue_for_view, F.text.startswith('📋 '))(admin_selected_queue_view)
-router.message(F.text == '🗑 Видалити чергу', admin_state_filter)(admin_ask_queue_deletion)
-router.message(AdminPanelState.confirm_queue_deletion, F.text.in_({'Підтвердити видалення черги', '🗑 Підтвердити видалення черги'}))(admin_confirm_queue_deletion)
-router.message(F.text == '➕ Додати студентів', StateFilter('*'))(admin_click_add_students)
+router.message(F.text == ui.ADMIN_SETTINGS, StateFilter('*'))(admin_category_settings)
 router.message(AdminPanelState.add_student_names, F.text)(receive_student_names)
-router.message(F.text.in_({'🔢 Порядок черги', '🔢 Керувати студентами'}), StateFilter('*'))(start_managing_students)
-router.message(AdminOrderState.picking_student, F.text.in_({'⬅️', '➡️'}))(admin_paginate_students)
-router.message(AdminOrderState.picking_student, F.text.startswith('👤'))(select_student_from_list)
-router.message(F.text == '🔙 До списку студентів', StateFilter('*'))(back_to_students_list)
-router.message(F.text == '🔙 Назад до черги', admin_state_filter)(back_to_queue_manager_from_any)
-router.message(F.text == '⬆️ Вище', StateFilter('*'))(student_move_up)
-router.message(F.text == '⬇️ Нижче', StateFilter('*'))(student_move_down)
-router.message(F.text == '🔢 Задати номер', StateFilter('*'))(student_ask_number)
 router.message(AdminOrderState.entering_number, F.text)(student_receive_number)
-router.message(F.text == "✏️ Змінити ім'я", StateFilter('*'))(student_ask_rename)
 router.message(AdminOrderState.entering_name, F.text)(student_receive_rename)
-router.message(F.text.in_({'⛔ Заблокувати', '🟢 Розблокувати'}), StateFilter('*'))(student_toggle_block)
-router.message(F.text == '✅ Позначити «Здав»', StateFilter('*'))(student_mark_passed_by_admin)
-router.message(F.text == '❌ Видалити з черги', StateFilter('*'))(student_remove_by_admin)
 router.message(F.text.in_({'⛔ Заблоковані', '⛔ Заблоковані користувачі'}), StateFilter('*'))(show_blocked_list)
 router.message(F.text.startswith('🟢 Розблокувати: '), StateFilter('*'))(unblock_student_click)
 router.message(F.text == '👥 Адміністратори', StateFilter('*'))(admins_menu)
-router.message(F.text == '🔙 До адміністраторів', StateFilter('*'))(admins_menu)
-router.message(AdminManageState.viewing_admins, F.text == '🔙 Назад')(admins_menu)
-router.message(F.text == '🔙 До налаштувань', StateFilter('*'))(admin_category_settings)
-router.message(AdminManageState.in_admins_menu, F.text == '🔙 Назад')(admin_category_settings)
-router.message(F.text == '📋 Список адміністраторів', StateFilter('*'))(list_admins_message)
+router.message(F.text == '👥 Список адміністраторів', StateFilter('*'))(list_admins_message)
 router.message(F.text == '➕ Додати адміністратора', StateFilter('*'))(ask_admin_id)
 router.message(AdminManageState.add_admin_id, F.text)(receive_admin_id)
 router.message(F.text == '❌ Видалити адміністратора', StateFilter('*'))(choose_admin_to_remove)
 router.message(AdminManageState.select_admin_to_remove, F.text.startswith('❌ Видалити: '))(confirm_remove_admin_text)
-router.message(AdminManageState.select_admin_to_remove, F.text.in_({'↩️ Скасувати', '🔙 Скасувати', '🔙 Назад'}))(cancel_remove_admin)
 router.message(F.text == '📢 Оголошення для всіх', StateFilter('*'))(start_broadcast_flow)
 router.message(AdminManageState.entering_broadcast, F.text)(preview_broadcast_message)
 router.message(AdminManageState.confirming_broadcast, F.text)(perform_broadcast)

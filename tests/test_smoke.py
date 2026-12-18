@@ -66,7 +66,7 @@ async def test_non_admin_back_to_queue_routes_to_student(conn, make_user):
     mock_bot = AsyncMock()
     mock_bot.id = 1
 
-    msg = Message(message_id=1, date=datetime.now(), chat=chat, from_user=user, text="🔙 Назад до черги")
+    msg = Message(message_id=1, date=datetime.now(), chat=chat, from_user=user, text="⬅️ Назад")
 
     await dp.feed_update(mock_bot, Update(update_id=1, message=msg))
     assert mock_bot.called

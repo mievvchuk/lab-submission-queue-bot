@@ -69,87 +69,9 @@ async def automatic_lesson_callback(callback, conn):
     await callback.answer('Здача працює автоматично за розкладом. Ця кнопка застаріла.', show_alert=True)
 
 
-def screen_keyboard(conn, sid, uid):
-    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-    data = attendance.view(conn, sid, uid)
-    entry = next((r for r in queues.get_entries(conn, sid) if r['telegram_id'] == uid), None)
-    session = queues.get_session(conn, sid)
-    rows = []
-    if session['status'] != 'archived':
-        if data and data['own']:
-            rows.extend(keyboard(data['own'], session_id=sid).inline_keyboard)
-        elif entry:
-            label = ('✅ Завершити консультацію' if session['queue_type'] == 'consultation' and not entry['selected_labs']
-                     else '✅ Позначити здані роботи')
-            rows.append([InlineKeyboardButton(text=label, callback_data=f'queue:{sid}:complete')])
-        elif session['status'] != 'archived':
-            rows.append([InlineKeyboardButton(text='➕ Стати в чергу', callback_data=f'queue:{sid}:join')])
-    rows.append([InlineKeyboardButton(text='⚙️ Інші дії', callback_data=f'queue:{sid}:more'),
-                 InlineKeyboardButton(text='🔄 Оновити', callback_data=f'queue:{sid}:refresh')])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
-
-
-async def show_controls(message, conn, sid, uid):
-    # Kept for integrations; the queue screen itself sends one contextual keyboard.
-    await message.answer('Дії для цієї черги', reply_markup=screen_keyboard(conn, sid, uid))
-
-
 async def select_queue(state, sid):
     await state.clear()
     await state.update_data(session_id=sid)
-
-
-@router.message(F.text.in_({'Присутність на парі', '🙋 Присутність на парі'}))
-async def presence_settings(message, state, conn):
-    sid = (await state.get_data()).get('session_id')
-    data = attendance.view(conn, sid, message.from_user.id) if sid else None
-    if not data or not data['own']:
-        await message.answer('Запит присутності доступний під час активної пари у своїй черзі.')
-        return
-    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-    row = data['own']
-    if row['state'] in ('called', 'serving'):
-        markup = keyboard(row, session_id=sid)
-    else:
-        markup = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text=text, callback_data=f'qa:{sid}:{row["token"]}:{action}')]
-            for text, action in [('Я вже на місці', 'present'), ('Запізнююсь', 'late'), ('На цій парі не буду', 'absent')]])
-    await message.answer('Присутність на поточній парі', reply_markup=markup)
-
-
-@router.callback_query(F.data.startswith('queue:'))
-async def queue_action(callback, state, conn, subjects):
-    from queue_bot.handlers.student import open_queue_screen
-    try:
-        _, raw_sid, action = callback.data.split(':')
-        sid = int(raw_sid)
-        session = queues._require_session(conn, sid)
-        await select_queue(state, sid)
-        uid = callback.from_user.id
-        if action == 'complete':
-            from queue_bot.handlers.completions import begin_completion
-            await begin_completion(callback.message, state, conn, sid, telegram_id=uid, subjects=subjects)
-        elif action == 'join':
-            from queue_bot.handlers.lab_counts import begin_lab_count
-            await begin_lab_count(callback.message, state, conn, sid, telegram_id=uid, subjects=subjects)
-        elif action == 'more':
-            from queue_bot.handlers.common import get_queue_actions_reply_menu
-            entry = next((r for r in queues.get_entries(conn, sid) if r['telegram_id'] == uid), None)
-            from queue_bot.services import lab_catalog
-            await callback.message.answer('Інші дії для цієї черги', reply_markup=get_queue_actions_reply_menu(
-                bool(entry), is_open=session['status'] != 'archived',
-                can_pick_number=True,
-                swap_wish=entry['swap_wish'] if entry else None,
-                labs_available=bool(lab_catalog.labs_for_session(session, conn=conn)),
-                consultation=session['queue_type'] == 'consultation' or session['subject_id'] == 7))
-        elif action == 'refresh':
-            await open_queue_screen(callback.message, conn, subjects, sid, telegram_id=uid,
-                                    refresh=True, edit_message=callback.message)
-        else:
-            raise BotError('Оновіть чергу й оберіть дію ще раз.')
-        await callback.answer()
-    except (ValueError, BotError) as exc:
-        await callback.answer(str(exc), show_alert=True)
 
 
 @router.callback_query(F.data.startswith('att:'))
@@ -174,7 +96,7 @@ async def attendance_answer(callback, state, conn, subjects):
                     note='Стан черги змінився. Показую актуальні дії; попередню дію не виконано.', telegram_id=callback.from_user.id)
                 await callback.answer('Показано актуальний стан')
             else:
-                await callback.answer('Це старе повідомлення. Відкрийте свою чергу через «Мої черги».')
+                await callback.answer('Це старе повідомлення. Відкрийте свою чергу через «📋 Черги».')
             return
         await select_queue(state, sid)
         if action in ('ready', 'extend', 'review', 'done'):
@@ -200,7 +122,8 @@ async def attendance_answer(callback, state, conn, subjects):
                 return
             if action == 'done':
                 from queue_bot.handlers.completions import begin_completion
-                await begin_completion(callback.message, state, conn, sid, telegram_id=callback.from_user.id, subjects=subjects)
+                await begin_completion(callback.message, state, conn, sid, telegram_id=callback.from_user.id, subjects=subjects,
+                                       edit_message=callback.message if parts[0] == 'qa' else None)
                 await callback.answer()
                 return
         if action in ('late', 'custom'):
@@ -223,7 +146,8 @@ async def attendance_answer(callback, state, conn, subjects):
         await state.update_data(session_id=sid)
         await deliver(callback.bot, conn, subjects)
         from queue_bot.handlers.student import open_queue_screen
-        await open_queue_screen(callback.message, conn, subjects, sid, telegram_id=callback.from_user.id)
+        await open_queue_screen(callback.message, conn, subjects, sid, telegram_id=callback.from_user.id,
+                                edit_message=callback.message if parts[0] == 'qa' else None)
     except (ValueError, BotError) as exc:
         await callback.answer(str(exc), show_alert=True)
 
@@ -283,7 +207,8 @@ async def finish_turn(callback, conn, subjects, state=None):
         await notify_next_students(callback.bot, conn, subjects, entry['session_id'], removed_position=entry['position'])
         await callback.answer('Решта робіт у кінці черги')
         from queue_bot.handlers.student import open_queue_screen
-        await open_queue_screen(callback.message, conn, subjects, entry['session_id'], telegram_id=callback.from_user.id)
+        await open_queue_screen(callback.message, conn, subjects, entry['session_id'], telegram_id=callback.from_user.id,
+                                edit_message=callback.message)
     except (ValueError, BotError) as exc:
         await callback.answer(str(exc), show_alert=True)
 

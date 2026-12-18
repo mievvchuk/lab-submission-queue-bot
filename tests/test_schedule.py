@@ -171,7 +171,7 @@ def test_admin_schedule_keyboards():
 
     student_sch_menu = _schedule_keyboard("today")
     student_sch_texts = [btn.text for row in student_sch_menu.inline_keyboard for btn in row]
-    assert student_sch_texts == ["✅ Сьогодні", "➡️ Завтра", "🗓 Тиждень", "🔄 Заміни", "⏳ Залишок пар"]
+    assert student_sch_texts == ["✅ Сьогодні", "➡️ Завтра", "🗓 Тиждень", "🔀 Заміни", "⏳ Залишок пар"]
 
     admin_menu = get_admin_reply_menu()
     button_texts = [btn.text for row in admin_menu.keyboard for btn in row]
@@ -184,7 +184,7 @@ def test_admin_schedule_keyboards():
     assert "🏢 Робоча субота" in sch_button_texts
     assert "🗑 Очистити всі заміни" not in sch_button_texts
     assert "🟢 Статус системи" not in sch_button_texts
-    assert "🔙 В адмін-панель" in sch_button_texts
+    assert "⬅️ Назад" in sch_button_texts
 
 
 def test_replacement_review_has_four_actions_and_one_shared_date(monkeypatch):
@@ -380,10 +380,10 @@ def test_format_replacements_broadcast():
 
 
 def test_updated_help_sections():
-    from queue_bot.handlers.start import HELP_SECTIONS
-    assert "Хочу вище / ⬇️ Хочу нижче" in HELP_SECTIONS["⚙️ Дії в черзі"]
-    assert "17:00" in HELP_SECTIONS["📅 Розклад та заміни"]
-    assert "Миттєві сповіщення" in HELP_SECTIONS["📅 Розклад та заміни"]
+    from queue_bot.handlers.navigation import HELP_SECTIONS
+    assert "⬆️ Хочу вище" in HELP_SECTIONS["swap"][1] and "⬇️ Хочу нижче" in HELP_SECTIONS["swap"][1]
+    assert "17:00" in HELP_SECTIONS["schedule"][1]
+    assert "одразу після підтвердження" in HELP_SECTIONS["schedule"][1]
 
 
 @pytest.mark.asyncio

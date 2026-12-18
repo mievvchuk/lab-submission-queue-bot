@@ -130,7 +130,8 @@ async def test_both_send_paths_share_duplicate_guard_and_delivery_retry(conn, pa
 
     async def send():
         if path == 'direct':
-            await student.swap_confirm_action(event, state, conn, subjects)
+            await student.send_swap_request(event.bot, conn, subjects, 1, queues.get_entry(conn, a),
+                                            queues.get_entry(conn, b), swap_requests.snapshot(sender, target))
         else:
             await student.swap_request_from_notification(event, conn, subjects)
 
@@ -171,57 +172,59 @@ async def test_answer_handlers_reject_expired_and_preupgrade_buttons(conn, pair,
     assert queues.get_entry(conn, a)['position'] == 1
 
 
+def card_callback(user_id=1):
+    from unittest.mock import AsyncMock, MagicMock
+    callback = MagicMock(answer=AsyncMock(), bot=AsyncMock())
+    callback.from_user.id = user_id
+    return callback
+
+
 @pytest.mark.asyncio
 async def test_stale_choice_and_confirmation_never_invite_replacement(conn, pair, make_user, monkeypatch):
-    from unittest.mock import AsyncMock, MagicMock
+    from unittest.mock import AsyncMock
     from queue_bot.handlers import student
     a, b = pair
     sid = queues.get_entry(conn, a)['session_id']
     data = {'session_id': sid}
     state = AsyncMock()
-    state.get_data.return_value = data
+    state.get_data.side_effect = lambda: dict(data)
     state.update_data.side_effect = lambda **kw: data.update(kw)
-    message = MagicMock(answer=AsyncMock(), bot=AsyncMock())
-    message.from_user.id = 1
-    await student.start_swap_flow(message, state, conn, [])
-    label = next(iter(data['swap_choices']))
-    message.text = label
-    await student.swap_target_chosen(message, state, conn, [])
-    assert data['target_entry_id'] == b
+    monkeypatch.setattr(student, 'open_queue_screen', AsyncMock())
+    callback = card_callback()
+    await student._swap_list(callback, state, conn, [], sid, 1)
+    assert list(data['swap_choices']) == [str(b)]
+    await student._swap_confirm(callback, state, conn, [], sid, str(b))
+    assert data['swap_target'] == b
     old_button = swap_requests.notification_button(queues.get_entry(conn, a), queues.get_entry(conn, b))
     queues.leave_queue(conn, 2, sid)
     make_user(3, 'Student Three')
     queues.join_queue(conn, 3, sid, position=2)
-    message.text = '✅ Підтвердити обмін'
     with pytest.raises(BotError):
-        await student.swap_confirm_action(message, state, conn, [])
-    message.data = old_button
+        await student._swap_send(callback, state, conn, [], sid)
+    callback.data = old_button
     with pytest.raises(BotError):
-        await student.swap_request_from_notification(message, conn, [])
-    message.text = label
-    state.set_state.reset_mock()
-    await student.swap_target_chosen(message, state, conn, [])
-    state.set_state.assert_awaited_once_with(student.StudentFlow.choosing_swap_target)
-    assert label not in data['swap_choices']
-    message.bot.send_message.assert_not_awaited()
+        await student.swap_request_from_notification(callback, conn, [])
+    # Застарілий вибір зі списку не надсилає запит новому студенту на тому ж місці.
+    await student._swap_confirm(callback, state, conn, [], sid, str(b))
+    callback.answer.assert_awaited()
+    callback.bot.send_message.assert_not_awaited()
     assert conn.execute('SELECT COUNT(*) FROM swap_requests').fetchone()[0] == 0
 
 
 @pytest.mark.asyncio
-async def test_swap_page_clamps_and_stops_when_sender_leaves(conn, pair):
-    from unittest.mock import AsyncMock, MagicMock
+async def test_swap_page_clamps_and_stops_when_sender_leaves(conn, pair, monkeypatch):
+    from unittest.mock import AsyncMock
     from queue_bot.handlers import student
     sid = queues.get_entry(conn, pair[0])['session_id']
     state = AsyncMock()
-    state.get_data.return_value = {'session_id': sid, 'swap_page': 3}
-    event = MagicMock(text='⬅️', answer=AsyncMock())
-    event.from_user.id = 1
-    await student.paginate_swap_targets(event, state, conn, [])
-    assert state.update_data.await_args.kwargs['swap_page'] == 1
+    state.get_data.return_value = {'session_id': sid}
+    monkeypatch.setattr(student, 'open_queue_screen', AsyncMock())
+    await student._swap_list(card_callback(), state, conn, [], sid, 3)
+    markup = student.open_queue_screen.await_args.kwargs['markup']
+    assert [b.callback_data for row in markup.inline_keyboard for b in row][0] == f'queue:{sid}:swapto:{pair[1]}'
     queues.leave_queue(conn, 1, sid)
     with pytest.raises(BotError):
-        await student.paginate_swap_targets(event, state, conn, [])
-    state.clear.assert_awaited_once()
+        await student._swap_list(card_callback(), state, conn, [], sid, 1)
 
 
 def test_move_between_selection_and_create_rejected(conn, pair):

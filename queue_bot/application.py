@@ -29,6 +29,12 @@ async def main():
         dp = create_dispatcher(conn, subjects)
         bot = Bot(config.get_bot_token(), default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         configure_mini_app(runner, conn=conn, subjects=subjects, bot=bot)
+        try:
+            from queue_bot.handlers.navigation import set_bot_commands
+            await set_bot_commands(bot)
+        except Exception as error:
+            from queue_bot.services import diagnostics
+            await diagnostics.report(error, bot=bot, conn=conn, context={'source': 'startup', 'operation': 'bot_commands'})
         if config.MINI_APP_URL:
             try:
                 await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text='Мініапка', web_app=WebAppInfo(url=config.MINI_APP_URL)))

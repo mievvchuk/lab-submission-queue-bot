@@ -27,8 +27,9 @@ async def refresh(message, conn, uid, sid, view, text, *, markup=None, target=No
             return False
         message_id = json.loads(row['value'])['message_id']
     try:
-        await message.bot.edit_message_text(chat_id=message.chat.id, message_id=message_id,
-                                           text=text, reply_markup=markup, parse_mode='HTML')
+        from aiogram.methods import EditMessageText
+        await message.bot(EditMessageText(chat_id=message.chat.id, message_id=message_id,
+                                          text=text, reply_markup=markup, parse_mode='HTML'))
     except TelegramBadRequest as exc:
         reason = str(exc).lower()
         if 'message is not modified' not in reason:

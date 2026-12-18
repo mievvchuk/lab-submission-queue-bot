@@ -12,7 +12,7 @@
       if (tg?.initData) {
         const url = new URL('/app/', location.origin).href;
         tg.openLink?.(url, {try_instant_view: false});
-        return 'Для окремої PWA відкрий вебверсію в Safari або Chrome, увійди та додай її на головний екран. Це не ярлик Telegram.';
+        return 'Для окремої PWA відкрийте вебверсію в Safari або Chrome, увійдіть і додайте її на головний екран. Це не ярлик Telegram.';
       }
       if (matchMedia('(display-mode: standalone)').matches || navigator.standalone)
         return 'Застосунок уже встановлено.';
@@ -24,8 +24,8 @@
         return choice.outcome === 'accepted' ? 'Встановлення підтверджено.' : 'Встановлення скасовано.';
       }
       if (/iPhone|iPad|iPod/.test(navigator.userAgent))
-        return 'У Safari відкрий «Поділитися» → «На початковий екран» → «Додати».';
-      return 'У меню Chrome або Edge вибери «Встановити застосунок» чи «Додати на головний екран».';
+        return 'У Safari відкрийте «Поділитися» → «На початковий екран» → «Додати».';
+      return 'У меню Chrome або Edge оберіть «Встановити застосунок» чи «Додати на головний екран».';
     },
   };
   function connection() {

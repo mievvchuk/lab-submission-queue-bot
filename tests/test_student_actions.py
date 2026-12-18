@@ -9,19 +9,21 @@ from tests.test_services import ADMIN, entry_id, filled, names, positions, sessi
 
 
 def test_swap_pages_keep_matching_wishes_first_and_exclude_self(monkeypatch):
-    from queue_bot.handlers import student
+    from queue_bot.handlers import queue_card, student
 
-    entries = [dict(user_id=i, telegram_id=i, position=i, ready_to_swap=False, swap_wish=None, full_name=f"Student {i}") for i in range(1, 12)]
+    entries = [dict(id=i, user_id=i, telegram_id=i, position=i, ready_to_swap=False, swap_wish=None,
+                    full_name=f"Student {i}") for i in range(1, 12)]
     entries[9]["swap_wish"] = "higher"
     entries[0]["swap_wish"] = "lower"
     monkeypatch.setattr(queues, "get_entries", lambda conn, session: entries)
-    _, candidates = student._swap_choices(None, 1, 5)
+    _, candidates = student.swap_candidates(None, 1, 5)
     keys = []
     for page in (1, 2):
-        markup, matches, wishes, actual, visible = student._swap_page(candidates, 5, page)
-        assert matches and wishes and actual == page and visible
-        keys.extend(b.text.split(".")[0] for row in markup.keyboard for b in row if b.text.startswith("🔄 "))
-    assert keys == [f"🔄 {i}" for i in (1, 10, 2, 3, 4, 6, 7, 8, 9, 11)]
+        markup, visible, actual = queue_card.swap_list_keyboard(1, candidates, page)
+        assert actual == page and visible
+        keys.extend(int(b.text.split(".")[0]) for row in markup.inline_keyboard for b in row
+                    if b.callback_data.startswith("queue:1:swapto:"))
+    assert keys == [1, 10, 2, 3, 4, 6, 7, 8, 9, 11]
 
 
 @pytest.mark.asyncio
@@ -41,30 +43,27 @@ async def test_subject_request_keeps_type_and_plain_confirmation(conn, monkeypat
     assert create.call_args.kwargs['subject_id'] == (None if new_subject else 42)
     reply = message.answer.await_args.args[0]
     assert ('New' if new_subject else 'Existing') in reply
-    assert reply.split("\n\n", 1)[1].startswith("Предмет" if new_subject else "Викладача")
+    assert reply.split("\n", 1)[1].startswith("Предмет" if new_subject else "Викладача")
     message.bot.send_message.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("direction,label,current,expected", [
-    ("higher", "⬆️ Хочу вище", "higher", "higher"),
-    ("lower", "⬇️ Хочу нижче", "lower", "lower"),
-    ("higher", "⏸ Зняти «Хочу вище»", None, None),
-    ("lower", "⏸ Зняти «Хочу нижче»", "higher", "higher"),
-    ("higher", "⏸ Зняти «Хочу вище»", "higher", None),
+@pytest.mark.parametrize("direction,current,expected,notified", [
+    ("higher", None, "higher", True),
+    ("lower", None, "lower", True),
+    ("lower", "higher", "lower", True),
+    ("higher", "higher", None, False),
+    ("lower", "lower", None, False),
 ])
-async def test_explicit_wish_buttons(conn, filled, monkeypatch, direction, label, current, expected):
+async def test_wish_buttons_toggle(conn, filled, monkeypatch, direction, current, expected, notified):
     from queue_bot.handlers import student
 
     queues.apply_swap_wish(conn, 2, filled, current)
-    message = MagicMock(text=label, from_user=MagicMock(id=2))
-    state = MagicMock(get_data=AsyncMock(return_value={"session_id": filled}))
-    monkeypatch.setattr(student, "open_queue_screen", AsyncMock())
     monkeypatch.setattr(student, "notify_swap_wishes", AsyncMock(return_value=[]))
-    await getattr(student, "handle_swap_wish_" + direction)(message, state, conn, [])
+    note = await student.toggle_swap_wish(AsyncMock(), conn, [], 2, filled, direction)
     assert queues.get_swap_wish(conn, 2, filled) == expected
-    student.notify_swap_wishes.assert_not_awaited()
-    student.open_queue_screen.assert_awaited_once()
+    assert student.notify_swap_wishes.await_count == int(notified)
+    assert ("знято" in note) is (expected is None)
 
 
 def test_join_at_occupied_position_is_forbidden(conn, make_user, filled):
@@ -197,42 +196,8 @@ def test_create_duplicate_queue_validation(conn, make_user):
     assert "вже створена" in str(exc_info.value)
 
 
-def test_coursework_grouping_menu(conn, make_user):
-    from queue_bot.handlers.common import get_queues_reply_menu, get_coursework_queues_menu
-    from tests.sample_catalog import sample_catalog
-    from queue_bot import config
-    subjects = sample_catalog()
-    make_user(100, "Адмін Тестовий")
-
-    # Створюємо звичайну чергу та декілька черг на курсову
-    s_reg = queues.create_session(conn, 100, 1, 1)  # Тестовий модуль Альфа
-    s_cw1 = queues.create_session(conn, 100, 7, 6)  # Курсова - Навчальний
-    s_cw2 = queues.create_session(conn, 100, 7, 1)  # Курсова - Макетний
-
-    sessions = queues.list_sessions(conn, ("open", "closed"))
-
-    # Згруповане меню: містить звичайну чергу та 1 кнопку групи курсової
-    menu_grouped = get_queues_reply_menu(sessions, subjects, group_coursework=True)
-    button_texts = [btn.text for row in menu_grouped.keyboard for btn in row]
-    assert any("Тестовий модуль Альфа" in t for t in button_texts)
-    assert any("📑 Курсова робота з ТЕХ" in t for t in button_texts)
-    # Окремі кнопки вчителів курсової не повинні виводитись у згрупованому списку
-    assert not any("Курсова робота з ТЕХ — Навчальний" in t for t in button_texts)
-
-    # Незгруповане меню (для "Мої черги")
-    menu_ungrouped = get_queues_reply_menu(sessions, subjects, group_coursework=False)
-    button_texts_ungrouped = [btn.text for row in menu_ungrouped.keyboard for btn in row]
-    assert any("Курсова робота з ТЕХ — Навчальний" in t for t in button_texts_ungrouped)
-
-    # Меню всередині курсової: містить саме черги викладачів курсової
-    cw_menu = get_coursework_queues_menu(sessions, subjects, "Курсова робота з ТЕХ")
-    cw_button_texts = [btn.text for row in cw_menu.keyboard for btn in row]
-    assert any("Курсова робота з ТЕХ — Навчальний" in t for t in cw_button_texts)
-    assert any("Курсова робота з ТЕХ — Макетний" in t for t in cw_button_texts)
-
-
 def test_consultation_queue_support(conn, make_user):
-    from queue_bot.handlers.common import find_session_by_label, queue_label
+    from queue_bot.handlers.common import queue_label
     from tests.sample_catalog import sample_catalog
     from queue_bot import config
     subjects = sample_catalog()
@@ -256,87 +221,57 @@ def test_consultation_queue_support(conn, make_user):
         queues.create_session(conn, 100, 1, 1, queue_type="consultation")
     assert "консультацію" in str(exc_info.value)
 
-    # Перевірка міток та розпізнавання у find_session_by_label
+    # Перевірка міток черг
     lbl_lesson = queue_label(subjects, lesson_session)
     lbl_consult = queue_label(subjects, consult_session)
 
     assert "Консультація" not in lbl_lesson
     assert "Консультація" in lbl_consult
 
-    assert find_session_by_label(conn, subjects, lbl_lesson)["id"] == s_lesson
-    assert find_session_by_label(conn, subjects, lbl_consult)["id"] == s_consult
-
 
 def test_ready_to_swap_toggle_and_format(conn, filled):
-    from queue_bot.handlers.common import format_entry, get_queue_actions_reply_menu, get_queue_swap_reply_menu
+    from queue_bot.handlers.common import format_entry
+    from queue_bot.handlers.queue_card import compact_entry
 
-    # Початковий стан — False
     assert not queues.is_ready_to_swap(conn, 1, filled)
-
-    # Перемикання в True
-    new_st = queues.toggle_ready_to_swap(conn, 1, filled)
-    assert new_st is True
+    assert queues.toggle_ready_to_swap(conn, 1, filled) is True
     assert queues.is_ready_to_swap(conn, 1, filled) is True
 
-    # Перевірка get_entries та format_entry
     entries = queues.get_entries(conn, filled)
     e1 = next(e for e in entries if e["telegram_id"] == 1)
     assert bool(e1["ready_to_swap"]) is True
-    formatted = format_entry(e1, my_telegram_id=2)
-    assert "🔄 [готовий до обміну]" in formatted
+    assert "🔁 [готовий до обміну]" in format_entry(e1, my_telegram_id=2)
+    assert compact_entry(e1, 2, []).endswith(" 🔁")
 
-    # Кнопки в меню Дії
-    menu_ready = get_queue_swap_reply_menu()
-    flat_btns_ready = [btn.text for row in menu_ready.keyboard for btn in row]
-    assert "⬆️ Хочу вище" in flat_btns_ready
-    assert "⬇️ Хочу нижче" in flat_btns_ready
-
-    # Перемикання назад у False
-    new_st2 = queues.toggle_ready_to_swap(conn, 1, filled)
-    assert new_st2 is False
+    assert queues.toggle_ready_to_swap(conn, 1, filled) is False
     assert queues.is_ready_to_swap(conn, 1, filled) is False
 
 
 def test_swap_wish_higher_and_lower(conn, filled):
-    from queue_bot.handlers.common import format_entry, get_queue_actions_reply_menu, get_queue_swap_reply_menu
+    from queue_bot.handlers.common import format_entry
+    from queue_bot.handlers.queue_card import compact_entry, swap_keyboard
 
-    # 1. Встановлення "higher"
+    def labels(wish):
+        return [b.text for row in swap_keyboard(filled, wish).inline_keyboard for b in row]
+
     assert queues.get_swap_wish(conn, 2, filled) is None
-    res = queues.apply_swap_wish(conn, 2, filled, "higher")
-    assert res is True
+    assert queues.apply_swap_wish(conn, 2, filled, "higher") is True
     assert queues.get_swap_wish(conn, 2, filled) == "higher"
     assert queues.is_ready_to_swap(conn, 2, filled) is True
-
-    # Форматування запису
-    entries = queues.get_entries(conn, filled)
-    e2 = next(e for e in entries if e["telegram_id"] == 2)
+    e2 = next(e for e in queues.get_entries(conn, filled) if e["telegram_id"] == 2)
     assert "⬆️ [хочу вище]" in format_entry(e2)
+    assert compact_entry(e2, 1, []).endswith(" ⬆️")
+    assert {"⏸ Зняти «хочу вище»", "⬇️ Хочу нижче"} <= set(labels("higher"))
 
-    # Меню дій: має бути кнопка для скасування
-    menu = get_queue_swap_reply_menu("higher")
-    flat_btns = [btn.text for row in menu.keyboard for btn in row]
-    assert "⏸ Зняти «Хочу вище»" in flat_btns
-    assert "⬇️ Хочу нижче" in flat_btns
-
-    # 2. Зміна на "lower"
-    res2 = queues.apply_swap_wish(conn, 2, filled, "lower")
-    assert res2 is True
-    assert queues.get_swap_wish(conn, 2, filled) == "lower"
-    entries = queues.get_entries(conn, filled)
-    e2 = next(e for e in entries if e["telegram_id"] == 2)
+    assert queues.apply_swap_wish(conn, 2, filled, "lower") is True
+    e2 = next(e for e in queues.get_entries(conn, filled) if e["telegram_id"] == 2)
     assert "⬇️ [хочу нижче]" in format_entry(e2)
+    assert {"⬆️ Хочу вище", "⏸ Зняти «хочу нижче»"} <= set(labels("lower"))
 
-    menu_lower = get_queue_swap_reply_menu("lower")
-    flat_btns_l = [btn.text for row in menu_lower.keyboard for btn in row]
-    assert "⬆️ Хочу вище" in flat_btns_l
-    assert "⏸ Зняти «Хочу нижче»" in flat_btns_l
-
-    # 3. Повторне натискання "lower" вимикає його
     assert not queues.apply_swap_wish(conn, 2, filled, "lower")
     assert queues.apply_swap_wish(conn, 2, filled, None, remove_only="lower")
     assert queues.get_swap_wish(conn, 2, filled) is None
-    entries = queues.get_entries(conn, filled)
-    e2 = next(e for e in entries if e["telegram_id"] == 2)
+    e2 = next(e for e in queues.get_entries(conn, filled) if e["telegram_id"] == 2)
     assert "хочу" not in format_entry(e2)
 
 
@@ -441,87 +376,14 @@ async def test_swap_request_from_notification_callback(conn, filled):
     assert "10 хв" in sent_args[0][1]
 
 
-def test_format_queues_overview_and_filtering(conn, filled):
-    from queue_bot.handlers.common import format_category_queues_overview, format_my_queues_overview
+def test_queue_card_is_short_and_shows_own_place(conn, filled):
+    from queue_bot.handlers.queue_card import card_text
     from tests.sample_catalog import sample_catalog
-    from queue_bot import config
-    subjects = sample_catalog()
-    sessions = queues.list_sessions(conn, ("open", "closed"))
 
-    # 1. Перевірка форматування огляду черг
-    overview = format_category_queues_overview(conn, sessions, subjects, 'lessons')
-    assert "Черги на звичайні пари" in overview
-    assert "у черзі:" in overview
-
-    # 2. Перевірка огляду моїх черг
-    my_overview = format_my_queues_overview(conn, sessions, subjects, telegram_id=1)
-    assert "Ваші черги" in my_overview
-    assert "Ваше місце:" in my_overview
-
-    # 3. Перевірка фільтрації курсової з пар
-    lesson_subjects = [s for s in subjects if "курсов" not in s["name"].lower()]
-    assert not any("курсов" in s["name"].lower() for s in lesson_subjects)
-
-
-def test_queue_categories_option_1(conn, make_user):
-    from queue_bot.handlers.common import (
-        categorize_sessions,
-        format_category_queues_overview,
-        format_queue_categories_overview,
-        get_category_queues_reply_menu,
-        get_queue_categories_reply_menu,
-    )
-    from queue_bot.handlers.student import is_category_button
-    from tests.sample_catalog import sample_catalog
-    from queue_bot import config
-    from aiogram.types import Message
-
-    subjects = sample_catalog()
-    make_user(100, "Адмін Тестовий")
-
-    # Створюємо 1 звичайну пару, 1 консультацію та 1 чергу на курсову
-    s_lesson = queues.create_session(conn, 100, 1, 1, queue_type="lesson")
-    s_consult = queues.create_session(conn, 100, 2, 2, queue_type="consultation")
-    s_cw = queues.create_session(conn, 100, 7, 6, queue_type="consultation")  # Курсова
-
-    sessions = queues.list_sessions(conn, ("open", "closed"))
-    lessons, consults, coursework = categorize_sessions(sessions, subjects)
-
-    assert len(lessons) == 1
-    assert len(consults) == 1
-    assert len(coursework) == 1
-
-    # 1. Хаб категорій
-    cat_menu = get_queue_categories_reply_menu(len(lessons), len(consults), len(coursework))
-    btn_texts = [btn.text for row in cat_menu.keyboard for btn in row]
-    assert "📖 Черги на пари (1)" in btn_texts
-    assert "💬 Консультації (1)" in btn_texts
-    assert "📑 Курсова робота (1)" in btn_texts
-    assert "🔄 Оновити" in btn_texts
-    assert "🏠 Головне меню" in btn_texts
-
-    cat_overview = format_queue_categories_overview(len(lessons), len(consults), len(coursework))
-    assert "Активні черги групи ПІ-231" in cat_overview
-    assert "Усього активних черг: <b>3</b>" in cat_overview
-    assert "📖 Черги на пари: <b>1</b>" in cat_overview
-
-    # 2. Меню всередині категорії
-    lesson_menu = get_category_queues_reply_menu(lessons, subjects, page=1)
-    lesson_btn_texts = [btn.text for row in lesson_menu.keyboard for btn in row]
-    assert any("📋 " in b for b in lesson_btn_texts)
-    assert "🔙 До категорій" in lesson_btn_texts
-
-    cw_overview = format_category_queues_overview(conn, coursework, subjects, "coursework")
-    assert "Черги на курсову роботу" in cw_overview
-    assert "Список черг за керівниками:" in cw_overview
-
-    # 3. Розпізнавання кнопок категорій
-    class DummyMsg:
-        def __init__(self, text):
-            self.text = text
-
-    assert is_category_button(DummyMsg("📖 Черги на пари (2)"))
-    assert is_category_button(DummyMsg("💬 Консультації (1)"))
-    assert is_category_button(DummyMsg("📑 Курсова робота (3)"))
-    assert not is_category_button(DummyMsg("📋 Комп'ютерні мережі"))
-    assert not is_category_button(DummyMsg("🏠 Головне меню"))
+    session = queues.get_session(conn, filled)
+    text = card_text(conn, sample_catalog(), session, 2)
+    assert "📍 Ви <b>№2</b> · перед вами 1" in text
+    assert "👉 <b>2." in text
+    assert "[хочу" not in text and "ліміт" not in text
+    details = card_text(conn, sample_catalog(), session, 2, details=True)
+    assert "хоче вище" in details

@@ -615,7 +615,7 @@ def _insert_session(conn, subject_id: int, teacher_id: int, lesson_title: str, q
         status_text = "відкрита для запису" if existing["status"] == "open" else "закрита для запису"
         raise BotError(
             f"⚠️ Черга {type_label} для цього предмета й викладача вже створена ({status_text})!\n"
-            "Ви можете переглянути її або записатися в меню «📋 Усі черги»."
+            "Ви можете переглянути її або записатися в меню «📋 Черги» → «Усі»."
         )
 
     try:
@@ -630,7 +630,7 @@ def _insert_session(conn, subject_id: int, teacher_id: int, lesson_title: str, q
             type_label = "на консультацію" if queue_type == "consultation" else "на пару"
             raise BotError(
                 f"⚠️ Черга {type_label} для цього предмета й викладача вже створена!\n"
-                "Ви можете знайти її в меню «📋 Усі черги»."
+                "Ви можете знайти її в меню «📋 Черги» → «Усі»."
             )
         raise
     return cursor.lastrowid

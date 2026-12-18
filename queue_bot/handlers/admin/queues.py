@@ -1,4 +1,5 @@
 """Admin queues handlers."""
+from queue_bot.handlers import ui
 from queue_bot.handlers.common import format_queue_list_pair_plans
 
 from .common import (
@@ -7,8 +8,6 @@ from .common import (
     BotError,
     FSMContext,
     Message,
-    find_session_by_label,
-    get_admin_queues_menu,
     get_paginated_reply_keyboard,
     html,
     make_reply_keyboard,
@@ -21,23 +20,34 @@ from .common import (
 )
 
 
-async def _show_active_queues(message, state, conn, subjects, page):
+QUEUES_PAGE_SIZE = 8
+
+
+async def _show_active_queues(message, state, conn, subjects, page, *, edit_message=None):
+    """Список активних черг — інлайн-кнопками під одним повідомленням."""
+    from queue_bot.handlers.common import make_keyboard, queue_button_label, replace_or_send
     sessions = queues.list_sessions(conn, ("open", "closed"))
     await state.set_state(AdminPanelState.select_queue_for_view)
-    if not sessions:
-        await state.update_data(page=1, ui_mode='admin')
-        await message.answer("Активних черг немає.", reply_markup=get_admin_queues_menu())
-        return
-    page = max(1, min(page, (len(sessions) + 7) // 8))
+    pages = max(1, (len(sessions) + QUEUES_PAGE_SIZE - 1) // QUEUES_PAGE_SIZE)
+    page = max(1, min(page, pages))
     await state.update_data(page=page, ui_mode='admin')
-    page_sessions, cur_page, total_pages = paginate(sessions, page, per_page=8)
-    rows = [[f"📋 {queue_label(subjects, session)}"] for session in page_sessions]
-    rows.append(["➕ Створити чергу", "📚 Предмети та викладачі"])
-    markup = get_paginated_reply_keyboard(rows, cur_page, total_pages, back_text="🔙 В адмін-панель")
-    text = "📋 <b>Активні черги</b>\nОберіть чергу для керування."
+    page_sessions = sessions[(page - 1) * QUEUES_PAGE_SIZE:page * QUEUES_PAGE_SIZE]
+    rows = [[(queue_button_label(subjects, session), f"aq:{session['id']}:open")] for session in page_sessions]
+    nav = []
+    if page > 1:
+        nav.append((ui.PREV_PAGE, f'aqlist:{page - 1}'))
+    if pages > 1:
+        nav.append((f'{page}/{pages}', f'aqlist:{page}'))
+    if page < pages:
+        nav.append((ui.NEXT_PAGE, f'aqlist:{page + 1}'))
+    if nav:
+        rows.append(nav)
+    rows.append([("➕ Створити чергу", "findnew"), ("📚 Предмети та викладачі", "aqsubjects")])
+    text = "📋 <b>Керування чергами</b>\n"
+    text += "Оберіть чергу." if sessions else "Активних черг немає."
     if summaries := format_queue_list_pair_plans(conn, page_sessions, subjects):
         text += "\n" + summaries
-    await message.answer(text, reply_markup=markup)
+    await replace_or_send(message, text, make_keyboard(rows), edit_message)
 
 
 async def admin_pick_active_queues(message: Message, state: FSMContext, conn, subjects):
@@ -45,44 +55,119 @@ async def admin_pick_active_queues(message: Message, state: FSMContext, conn, su
     await _show_active_queues(message, state, conn, subjects, 1)
 
 
-async def admin_paginate_active_queues(message: Message, state: FSMContext, conn, subjects):
-    page = (await state.get_data()).get("page", 1)
-    await _show_active_queues(message, state, conn, subjects, page + (-1 if message.text == "⬅️" else 1))
-
-
-async def admin_selected_queue_view(message: Message, state: FSMContext, conn, subjects):
-    session = find_session_by_label(conn, subjects, message.text)
-    if not session:
-        await message.answer("⚠️ Чергу не знайдено. Оберіть зі списку на кнопках внизу 👇")
+async def admin_queue_list_callback(callback, state, conn, subjects):
+    from queue_bot.handlers.common import as_user
+    await callback.answer()
+    if callback.data == 'aqsubjects':
+        from .subjects import admin_view_subjects_menu
+        await admin_view_subjects_menu(as_user(callback), state, conn, subjects)
         return
-    await state.update_data(session_id=session["id"])
-    from queue_bot.handlers.navigation import switch_admin
-    await switch_admin(message, state, conn, subjects)
+    page = callback.data.split(':')[1]
+    await _show_active_queues(as_user(callback), state, conn, subjects, int(page) if page.isdigit() else 1,
+                              edit_message=callback.message)
 
 
-async def admin_ask_queue_deletion(message: Message, state: FSMContext, conn, subjects):
-    from .presentation import get_open_session
-
-    session = get_open_session(conn, (await state.get_data()).get("session_id"))
-    await state.set_state(AdminPanelState.confirm_queue_deletion)
-    label = html.escape(queue_label(subjects, session))
-    await message.answer(
-        f"Видалити чергу <b>{label}</b>?\n\n"
-        "Чергу, усі її записи та історію буде видалено безповоротно.",
-        reply_markup=make_reply_keyboard([["🗑 Підтвердити видалення черги"], ["🔙 Назад до черги"]]),
-    )
-
-
-async def admin_confirm_queue_deletion(message: Message, state: FSMContext, conn, subjects):
-    sid = (await state.get_data()).get("session_id")
-    queues.delete_session(conn, message.from_user.id, sid)
+async def admin_queue_callback(callback, state, conn, subjects):
+    """Кнопки картки керування чергою: ``aq:{sid}:{дія}``."""
+    from queue_bot.handlers.common import as_user
+    from .presentation import admin_queue_keyboard, get_open_session, open_admin_queue_manager, open_admin_student_list
+    from queue_bot.handlers.navigation import AdminNavigation
+    parts = callback.data.split(':')
+    if len(parts) < 3 or not parts[1].isdigit():
+        raise BotError('Кнопка застаріла. Відкрийте чергу знову.')
+    sid, action, arg = int(parts[1]), parts[2], parts[3] if len(parts) > 3 else ''
+    message = as_user(callback)
+    await callback.answer()
+    if action == 'list':
+        page = (await state.get_data()).get('page', 1)
+        await state.clear()
+        await _show_active_queues(message, state, conn, subjects, page, edit_message=callback.message)
+        return
+    get_open_session(conn, sid)
     await state.clear()
-    await message.answer("Чергу та всі її записи видалено назавжди.")
-    await _show_active_queues(message, state, conn, subjects, 1)
+    await state.set_state(AdminNavigation.queue)
+    await state.update_data(session_id=sid, ui_mode='admin')
+    edit = dict(edit_message=callback.message)
+    if action in ('open', 'refresh'):
+        await open_admin_queue_manager(message, conn, subjects, sid, state=state, **edit)
+    elif action == 'student':
+        from queue_bot.handlers.student import open_queue_screen, select_queue
+        await select_queue(state, sid)
+        await open_queue_screen(message, conn, subjects, sid, **edit)
+    elif action == 'add':
+        await admin_click_add_students(message, state, conn, subjects, **edit)
+    elif action == 'students':
+        await state.set_state(AdminOrderState.picking_student)
+        page = int(arg) if arg.isdigit() else 1
+        await state.update_data(students_page=page)
+        await open_admin_student_list(message, conn, subjects, sid, page=page, **edit)
+    elif action == 'delete':
+        from queue_bot.handlers.common import make_keyboard
+        session = get_open_session(conn, sid)
+        await open_admin_queue_manager(
+            message, conn, subjects, sid, state=state, **edit,
+            note=f"🗑 <b>Видалити чергу {html.escape(queue_label(subjects, session))}?</b>\n"
+                 "Усі записи та історію буде видалено безповоротно.",
+            markup=make_keyboard([[('🗑 Так, видалити', f'aq:{sid}:deleteok')], [(ui.BACK, f'aq:{sid}:open')]]))
+    elif action == 'deleteok':
+        queues.delete_session(conn, callback.from_user.id, sid)
+        await state.clear()
+        await _show_active_queues(message, state, conn, subjects, 1, **edit)
+    elif action in ('cstart', 'cedit', 'ccancel', 'cstop'):
+        from queue_bot.handlers import consultations
+        handler = {'cstart': consultations.choose_method, 'cedit': consultations.choose_method,
+                   'ccancel': consultations.cancel_plan, 'cstop': consultations.ask_stop}[action]
+        import inspect
+        params = inspect.signature(handler).parameters
+        await handler(message, state, conn, **({'subjects': subjects} if 'subjects' in params else {}))
+    else:
+        raise BotError('Кнопка застаріла. Відкрийте чергу знову.')
 
 
+async def admin_entry_callback(callback, state, conn, subjects):
+    """Кнопки картки студента в черзі: ``ae:{entry_id}:{дія}``."""
+    from queue_bot.handlers.common import as_user
+    from .presentation import open_admin_student_list, open_admin_student_manager
+    parts = callback.data.split(':')
+    if len(parts) != 3 or not parts[1].isdigit():
+        raise BotError('Кнопка застаріла. Відкрийте список студентів знову.')
+    entry_id, action = int(parts[1]), parts[2]
+    entry = queues.get_entry(conn, entry_id)
+    if not entry:
+        raise BotError('Запис не знайдено.')
+    message = as_user(callback)
+    await callback.answer()
+    await state.clear()
+    await state.set_state(AdminOrderState.managing_entry)
+    await state.update_data(session_id=entry['session_id'], entry_id=entry_id, ui_mode='admin')
+    edit = dict(edit_message=callback.message)
+    if action == 'open':
+        await open_admin_student_manager(message, conn, subjects, entry_id, **edit)
+    elif action == 'list':
+        await state.set_state(AdminOrderState.picking_student)
+        await open_admin_student_list(message, conn, subjects, entry['session_id'], **edit)
+    elif action == 'up':
+        await _move_student(message, state, conn, subjects, queues.move_up, "⬆️ Переміщено вище.", **edit)
+    elif action == 'down':
+        await _move_student(message, state, conn, subjects, queues.move_down, "⬇️ Переміщено нижче.", **edit)
+    elif action == 'num':
+        await student_ask_number(message, state, **edit)
+    elif action == 'name':
+        await student_ask_rename(message, state, conn, **edit)
+    elif action == 'block':
+        await student_toggle_block(message, state, conn, subjects, **edit)
+    elif action == 'ban':
+        from queue_bot.handlers.bans import start_ban
+        await start_ban(message, state, conn)
+    elif action == 'passed':
+        await student_mark_passed_by_admin(message, state, conn, subjects, **edit)
+    elif action == 'remove':
+        await student_remove_by_admin(message, state, conn, subjects, **edit)
+    else:
+        raise BotError('Кнопка застаріла. Відкрийте список студентів знову.')
 
-async def admin_click_add_students(message: Message, state: FSMContext, conn, subjects):
+
+async def admin_click_add_students(message: Message, state: FSMContext, conn, subjects, *, edit_message=None):
     from .presentation import get_open_session
     data = await state.get_data()
     session_id = data.get("session_id")
@@ -91,30 +176,20 @@ async def admin_click_add_students(message: Message, state: FSMContext, conn, su
     session = get_open_session(conn, session_id)
     await state.set_state(AdminPanelState.add_student_names)
     await state.update_data(session_id=session_id)
-    await message.answer(
-        f"📝 <b>Додавання студентів:</b>\n"
-        f"{html.escape(queue_label(subjects, session))}\n\n"
-        "Надішліть ПІБ студента або список (кожне з нового рядка).\n"
-        "Можна вказувати номер (наприклад: <code>3. Петренко Іван</code>).",
-        reply_markup=make_reply_keyboard([["🔙 Назад до черги"], ["🔙 Назад"]]),
-    )
+    from queue_bot.handlers.common import make_keyboard, replace_or_send
+    await replace_or_send(
+        message,
+        f"➕ <b>Додати студентів</b> · {html.escape(queue_label(subjects, session))}\n\n"
+        "Надішліть прізвище та ім'я або список — кожного з нового рядка.\n"
+        "Можна вказати місце: <code>3. Петренко Іван</code>.",
+        make_keyboard([[(ui.CANCEL, f'aq:{session_id}:open')]]), edit_message)
 
 
 
 async def receive_student_names(message: Message, state: FSMContext, conn, subjects):
-    from .panels import admin_panel_open
     from .presentation import open_admin_queue_manager
     data = await state.get_data()
     session_id = data.get("session_id")
-    if message.text in {"🔙 Назад до черги", "🔙 Назад"}:
-        await state.clear()
-        if session_id and message.text == "🔙 Назад до черги":
-            await state.update_data(session_id=session_id)
-            await open_admin_queue_manager(message, conn, subjects, session_id, state=state)
-        else:
-            await admin_panel_open(message, state, conn)
-        return
-
     lines = [line.strip() for line in message.text.split("\n") if line.strip()]
     if not lines:
         await message.answer("Введіть хоча б одне прізвище та ім'я:")
@@ -156,59 +231,6 @@ async def receive_student_names(message: Message, state: FSMContext, conn, subje
 
 
 
-async def start_managing_students(message: Message, state: FSMContext, conn, subjects):
-    from .presentation import open_admin_student_list
-    data = await state.get_data()
-    session_id = data.get("session_id")
-    if not session_id:
-        raise BotError("Чергу не обрано.")
-    await state.set_state(AdminOrderState.picking_student)
-    await state.update_data(session_id=session_id, students_page=1)
-    await open_admin_student_list(message, conn, subjects, session_id, page=1)
-
-
-
-async def admin_paginate_students(message: Message, state: FSMContext, conn, subjects):
-    from .presentation import open_admin_student_list
-    data = await state.get_data()
-    session_id = data.get("session_id")
-    page = data.get("students_page", 1)
-    page = (page - 1) if message.text == "⬅️" else (page + 1)
-    await state.update_data(students_page=page)
-    await open_admin_student_list(message, conn, subjects, session_id, page=page)
-
-
-
-async def select_student_from_list(message: Message, state: FSMContext, conn, subjects):
-    from .presentation import open_admin_student_manager
-    data = await state.get_data()
-    session_id = data.get("session_id")
-    entries = queues.get_entries(conn, session_id)
-
-    raw = message.text.removeprefix("👤").strip()
-    match = re.match(r"^(\d+)[\.\)\-\s]+(.+)$", raw)
-    entry = None
-    if match:
-        pos = int(match.group(1))
-        for e in entries:
-            if e["position"] == pos:
-                entry = e
-                break
-    if not entry:
-        for e in entries:
-            if e["full_name"] and e["full_name"] in raw:
-                entry = e
-                break
-    if not entry:
-        await message.answer("Не вдалося знайти запис. Оберіть зі списку на кнопках внизу 👇")
-        return
-
-    await state.set_state(AdminOrderState.managing_entry)
-    await state.update_data(session_id=session_id, entry_id=entry["id"])
-    await open_admin_student_manager(message, conn, subjects, entry["id"])
-
-
-
 async def back_to_students_list(message: Message, state: FSMContext, conn, subjects):
     from .panels import admin_panel_open
     from .presentation import open_admin_student_list
@@ -217,72 +239,40 @@ async def back_to_students_list(message: Message, state: FSMContext, conn, subje
     if not session_id:
         await admin_panel_open(message, state, conn)
         return
-    page = data.get("students_page", 1)
     await state.set_state(AdminOrderState.picking_student)
-    await state.update_data(session_id=session_id)
-    await open_admin_student_list(message, conn, subjects, session_id, page=page)
+    await open_admin_student_list(message, conn, subjects, session_id, page=data.get("students_page", 1))
 
 
-
-async def back_to_queue_manager_from_any(message: Message, state: FSMContext, conn, subjects):
-    from .panels import admin_panel_open
-    from .guards import admin_state_filter
-    from .presentation import open_admin_queue_manager
-    data = await state.get_data()
-    session_id = data.get("session_id")
-    if not session_id:
-        await admin_panel_open(message, state, conn)
-        return
-    await state.clear()
-    await state.update_data(session_id=session_id)
-    await open_admin_queue_manager(message, conn, subjects, session_id, state=state)
+def _entry_cancel(entry_id):
+    from queue_bot.handlers.common import make_keyboard
+    return make_keyboard([[(ui.CANCEL, f'ae:{entry_id}:open')]])
 
 
-
-async def _move_student(message, state, conn, subjects, move, note):
+async def _move_student(message, state, conn, subjects, move, note, *, edit_message=None):
     from .presentation import open_admin_student_manager
-    data = await state.get_data()
-    entry_id = data.get("entry_id")
+    entry_id = (await state.get_data()).get("entry_id")
     if not entry_id:
         raise BotError("Студента не обрано.")
     move(conn, message.from_user.id, entry_id)
-    await open_admin_student_manager(message, conn, subjects, entry_id, note=note)
+    await open_admin_student_manager(message, conn, subjects, entry_id, note=note, edit_message=edit_message)
 
 
-async def student_move_up(message: Message, state: FSMContext, conn, subjects):
-    await _move_student(message, state, conn, subjects, queues.move_up, "⬆️ Переміщено вище.")
-
-
-
-async def student_move_down(message: Message, state: FSMContext, conn, subjects):
-    await _move_student(message, state, conn, subjects, queues.move_down, "⬇️ Переміщено нижче.")
-
-
-
-async def student_ask_number(message: Message, state: FSMContext):
-    data = await state.get_data()
-    entry_id = data.get("entry_id")
+async def student_ask_number(message: Message, state: FSMContext, *, edit_message=None):
+    from queue_bot.handlers.common import replace_or_send
+    entry_id = (await state.get_data()).get("entry_id")
     if not entry_id:
         raise BotError("Студента не обрано.")
     await state.set_state(AdminOrderState.entering_number)
-    await message.answer(
-        "Введіть бажаний номер для студента (1–100):\n"
-        "Якщо номер більший за поточний список — перед ним утворяться вільні місця.",
-        reply_markup=make_reply_keyboard([["↩️ Скасувати"]]),
-    )
-
+    await replace_or_send(message, "🔢 Напишіть нове місце для студента (1–100).\n"
+                                   "Якщо номер більший за довжину черги, перед ним з'являться вільні місця.",
+                          _entry_cancel(entry_id), edit_message)
 
 
 async def student_receive_number(message: Message, state: FSMContext, conn, subjects):
     from .presentation import open_admin_student_manager
-    data = await state.get_data()
-    entry_id = data.get("entry_id")
-    if message.text in {"↩️ Скасувати", "🔙 Скасувати", "🔙 Назад"}:
-        await state.set_state(AdminOrderState.managing_entry)
-        await open_admin_student_manager(message, conn, subjects, entry_id)
-        return
+    entry_id = (await state.get_data()).get("entry_id")
     if not message.text.strip().isdigit():
-        await message.answer("Введіть число або натисніть «↩️ Скасувати»:")
+        await message.answer("Напишіть число від 1 до 100.")
         return
     pos = int(message.text.strip())
     try:
@@ -291,13 +281,12 @@ async def student_receive_number(message: Message, state: FSMContext, conn, subj
         await message.answer(f"{err}\nСпробуйте ще раз:")
         return
     await state.set_state(AdminOrderState.managing_entry)
-    await open_admin_student_manager(message, conn, subjects, entry_id, note=f"🔢 Позицію змінено на {pos}.")
+    await open_admin_student_manager(message, conn, subjects, entry_id, note=f"🔢 Місце змінено на {pos}.")
 
 
-
-async def student_ask_rename(message: Message, state: FSMContext, conn):
-    data = await state.get_data()
-    entry_id = data.get("entry_id")
+async def student_ask_rename(message: Message, state: FSMContext, conn, *, edit_message=None):
+    from queue_bot.handlers.common import replace_or_send
+    entry_id = (await state.get_data()).get("entry_id")
     if not entry_id:
         raise BotError("Студента не обрано.")
     entry = queues.get_entry(conn, entry_id)
@@ -306,38 +295,27 @@ async def student_ask_rename(message: Message, state: FSMContext, conn):
         raise BotError("Користувача не знайдено.")
     await state.set_state(AdminOrderState.entering_name)
     await state.update_data(user_id=user["id"])
-    await message.answer(
-        f"Введіть нове ПІБ для студента «{html.escape(user['full_name'])}»:",
-        reply_markup=make_reply_keyboard([["↩️ Скасувати"]]),
-    )
-
+    await replace_or_send(message, f"✏️ Напишіть нове прізвище та ім'я для «{html.escape(user['full_name'])}»:",
+                          _entry_cancel(entry_id), edit_message)
 
 
 async def student_receive_rename(message: Message, state: FSMContext, conn, subjects):
     from .presentation import open_admin_student_manager
     data = await state.get_data()
-    entry_id = data.get("entry_id")
-    user_id = data.get("user_id")
-    if message.text in {"↩️ Скасувати", "🔙 Скасувати", "🔙 Назад"}:
-        await state.set_state(AdminOrderState.managing_entry)
-        await open_admin_student_manager(message, conn, subjects, entry_id)
-        return
-    new_name = message.text.strip()
     try:
-        updated_user = users.admin_rename_user(conn, user_id, new_name)
+        updated_user = users.admin_rename_user(conn, data.get("user_id"), message.text.strip())
     except BotError as err:
         await message.answer(f"{err}\nСпробуйте ще раз:")
         return
     await state.set_state(AdminOrderState.managing_entry)
-    await open_admin_student_manager(message, conn, subjects, entry_id, note=f"✅ Ім'я змінено на «{html.escape(updated_user['full_name'])}».")
+    await open_admin_student_manager(message, conn, subjects, data.get("entry_id"),
+                                     note=f"✅ Ім'я змінено на «{html.escape(updated_user['full_name'])}».")
 
 
-
-async def student_toggle_block(message: Message, state: FSMContext, conn, subjects):
+async def student_toggle_block(message: Message, state: FSMContext, conn, subjects, *, edit_message=None):
     from .presentation import open_admin_student_list, open_admin_student_manager
     data = await state.get_data()
-    entry_id = data.get("entry_id")
-    session_id = data.get("session_id")
+    entry_id, session_id = data.get("entry_id"), data.get("session_id")
     if not entry_id:
         raise BotError("Студента не обрано.")
     entry = queues.get_entry(conn, entry_id)
@@ -345,30 +323,22 @@ async def student_toggle_block(message: Message, state: FSMContext, conn, subjec
     if not user:
         raise BotError("Користувача не знайдено.")
     from queue_bot.services import restrictions
-    new_state = message.text == '⛔ Заблокувати'
-    if new_state:
+    name = html.escape(user['full_name'])
+    if not user['is_blocked']:
         restrictions.set_restriction(conn, message.from_user.id, user['id'])
+        await state.set_state(AdminOrderState.picking_student)
+        await open_admin_student_list(message, conn, subjects, session_id, note=f"⛔ Студента «{name}» заблоковано.",
+                                      edit_message=edit_message)
     else:
         restrictions.clear_restriction(conn, message.from_user.id, user['id'])
-    if new_state:
-        await state.set_state(AdminOrderState.picking_student)
-        await open_admin_student_list(
-            message, conn, subjects, session_id,
-            note=f"⛔ Студента «{html.escape(user['full_name'])}» заблоковано.",
-        )
-    else:
-        await open_admin_student_manager(
-            message, conn, subjects, entry_id,
-            note=f"🟢 Студента «{html.escape(user['full_name'])}» розблоковано.",
-        )
+        await open_admin_student_manager(message, conn, subjects, entry_id, note=f"🟢 Студента «{name}» розблоковано.",
+                                         edit_message=edit_message)
 
 
-
-async def _resolve_entry(message, state, conn, subjects, action, note):
+async def _resolve_entry(message, state, conn, subjects, action, note, *, edit_message=None):
     from .presentation import open_admin_student_list
     data = await state.get_data()
-    entry_id = data.get("entry_id")
-    session_id = data.get("session_id")
+    entry_id, session_id = data.get("entry_id"), data.get("session_id")
     if not entry_id:
         raise BotError("Студента не обрано.")
     entry = queues.get_entry(conn, entry_id)
@@ -377,13 +347,13 @@ async def _resolve_entry(message, state, conn, subjects, action, note):
     if session_id:
         await notify_next_students(message.bot, conn, subjects, session_id, removed_position=pos)
     await state.set_state(AdminOrderState.picking_student)
-    await open_admin_student_list(message, conn, subjects, session_id, note=note)
+    await open_admin_student_list(message, conn, subjects, session_id, note=note, edit_message=edit_message)
 
 
-async def student_mark_passed_by_admin(message: Message, state: FSMContext, conn, subjects):
-    await _resolve_entry(message, state, conn, subjects, queues.mark_done, "✅ <b>Здачу зараховано</b>")
+async def student_mark_passed_by_admin(message: Message, state: FSMContext, conn, subjects, *, edit_message=None):
+    await _resolve_entry(message, state, conn, subjects, queues.mark_done, "✅ Здачу зараховано.", edit_message=edit_message)
 
 
-
-async def student_remove_by_admin(message: Message, state: FSMContext, conn, subjects):
-    await _resolve_entry(message, state, conn, subjects, queues.remove_entry, "❌ <b>Запис видалено</b>")
+async def student_remove_by_admin(message: Message, state: FSMContext, conn, subjects, *, edit_message=None):
+    await _resolve_entry(message, state, conn, subjects, queues.remove_entry, "❌ Запис прибрано з черги.",
+                         edit_message=edit_message)

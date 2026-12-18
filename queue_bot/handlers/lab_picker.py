@@ -2,18 +2,17 @@
 import html
 import secrets
 
-from queue_bot.handlers.common import make_keyboard, make_reply_keyboard, show
+from queue_bot.handlers import ui
+from queue_bot.handlers.common import make_keyboard, replace_or_send, show
 from queue_bot.services import lab_catalog, queues
 
 
-async def start_picker(message, state, session, *, prefix, allowed, selected, conn=None):
+async def start_picker(message, state, session, *, prefix, allowed, selected, conn=None, edit_message=None):
     nonce = secrets.token_hex(6)
     await state.update_data(picker_nonce=nonce, picker_allowed=sorted(allowed), picker_selected=sorted(selected))
     data = await state.get_data()
-    await message.answer('Оберіть лабораторні на кнопках нижче або введіть номери через кому.',
-                         reply_markup=make_reply_keyboard([['🔙 Назад до черги']]))
     text, markup = picker_content(session, data, prefix, conn=conn)
-    await message.answer(text, reply_markup=markup)
+    await replace_or_send(message, text, markup, edit_message)
 
 
 def picker_content(session, data, prefix, *, conn=None):
@@ -35,12 +34,12 @@ def picker_content(session, data, prefix, *, conn=None):
     lines.extend(['', 'Обрано: ' + (lab_catalog.format_numbers(selected) if selected else 'ще нічого')])
     if selected:
         lines.append(f'Сумарний ліміт: <b>{lab_catalog.selection_limit(session, selected, conn=conn)} хв</b>')
-    lines.append('Натискайте номери, потім підтвердьте. Або введіть, наприклад: 1, 2.')
+    lines.append('<i>Натисніть номери й підтвердьте або напишіть їх, наприклад: 1, 2.</i>')
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
     rows.extend([
         [('☑️ Обрати всі', f'{prefix}:{nonce}:all'), ('🔄 Скинути', f'{prefix}:{nonce}:clear')],
         [('✅ Підтвердити' if completing else '✅ Далі', f'{prefix}:{nonce}:ok')],
-        [('🔙 До черги', f'{prefix}:{nonce}:back')],
+        [(ui.BACK, f'{prefix}:{nonce}:back')],
     ])
     # Message.answer takes text positionally and markup by keyword.
     return '\n'.join(lines), make_keyboard(rows)
@@ -103,4 +102,5 @@ async def picker_back(callback, state, conn, subjects):
     await state.clear()
     if sid:
         await state.update_data(session_id=sid)
-        await open_queue_screen(callback.message, conn, subjects, sid, telegram_id=callback.from_user.id)
+        await open_queue_screen(callback.message, conn, subjects, sid, telegram_id=callback.from_user.id,
+                                edit_message=callback.message)

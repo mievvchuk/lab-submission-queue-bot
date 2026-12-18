@@ -45,7 +45,8 @@ class Element {
       .join(" ");
   }
 }
-function setup(enableDesign = false, featureStub = null) {
+// The first argument is kept for older call sites; design.js is always loaded now.
+function setup(_design = true, featureStub = null) {
   const root = new Element("root");
   const context = vm.createContext({
     Node: Element,
@@ -71,18 +72,19 @@ function setup(enableDesign = false, featureStub = null) {
     path.join(__dirname, "../queue_bot/mini_app/static/app.js"),
     "utf8",
   );
-  if (enableDesign) {
-    vm.runInContext(fs.readFileSync(
-      path.join(__dirname, '../queue_bot/mini_app/static/design.js'), 'utf8'), context);
-    const createDesign=context.window.createPI231Design;
-    // Let interaction tests render just their page instead of the whole shell.
-    context.window.createPI231Design=hooks=>createDesign({...hooks,render:()=>context.appTest.rerender()});
-  }
+  // design.js is part of the shell: every screen is rendered by it.
+  for (const file of ['optics.js', 'schedule.js', 'queue.js'])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../queue_bot/mini_app/static', file), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(
+    path.join(__dirname, '../queue_bot/mini_app/static/design.js'), 'utf8'), context);
+  const createDesign=context.window.createPI231Design;
+  // Let interaction tests render just their page instead of the whole shell.
+  context.window.createPI231Design=hooks=>createDesign({...hooks,render:()=>context.appTest.rerender()});
   if (featureStub) context.window.createPI231Features = () => featureStub;
   // Export the existing closure only in this VM; production contains no test hooks.
   vm.runInContext(
     source.slice(0, source.indexOf('  document.addEventListener("keydown"')) +
-      "\nthis.appTest = {S, design, load, openInitialFeature, loadSchedule, loadWeek, navigate, adminPage, topbar, profilePage, loadAvatars, homePage, bottomnav, queuePage, queuesPage, rerender:()=>render(), setRender: fn => {render=fn;}, loginFailureMessage, attachLiquidLens: typeof attachLiquidLens === 'function' ? attachLiquidLens : null, installPressOptics: typeof installPressOptics === 'function' ? installPressOptics : null};\n})();",
+      "\nthis.appTest = {S, design, load, openInitialFeature, loadSchedule, loadWeek, navigate, adminPage:()=>design.adminPage(), topbar, profilePage:()=>design.profilePage(), loadAvatars, homePage:()=>design.homePage(), bottomnav, queuePage, queuesPage:()=>design.queuesPage(), rerender:()=>render(), setRender: fn => {render=fn;}, loginFailureMessage, attachLiquidLens: typeof attachLiquidLens === 'function' ? attachLiquidLens : null, installPressOptics: typeof installPressOptics === 'function' ? installPressOptics : null};\n})();",
     context,
   );
   const app = context.appTest;
@@ -101,27 +103,6 @@ const result = (data, status = 200) => ({
   json: async () => data,
 });
 
-test('cancelling a pending quick join prevents a late modal and duplicate fetches',async()=>{
-  const {app,context}=setup(true);
-  app.S.tab='queues';
-  app.S.data.queues=[{id:7,status:'open',subject:'ТЕХ',teacher:'Викладач'}];
-  let sheet, resolve, requests=0;
-  context.document.getElementById=()=>sheet;
-  context.document.body={append(node){sheet=node; node.remove=()=>{sheet=null;};}};
-  context.requestAnimationFrame=()=>{};
-  context.fetch=()=>{requests++;return new Promise(done=>{resolve=done;});};
-  app.queuesPage().querySelectorAll('button').find(n=>n.textContent.includes('Стати в чергу')).listeners.click();
-  const action=sheet.querySelectorAll('button').find(n=>n.textContent.includes('ТЕХ'));
-  action.isConnected=true;
-  const pending=action.listeners.click();
-  await action.listeners.click();
-  assert.equal(requests,1);
-  sheet.querySelector('button').listeners.click();
-  action.isConnected=false;
-  resolve(result(app.S.data.queues[0]));
-  await pending;
-  assert.equal(sheet,null);
-});
 
 test('journal launch link opens the exact feature after authenticated bootstrap',async()=>{
   const calls=[];
@@ -203,8 +184,8 @@ test("transient schedule failure preserves period buttons and navigation", async
   assert.ok(!root.textContent.includes("Занять немає."));
 });
 
-for (const design of [false, true]) test('schedule shows three periods without manual date controls, design='+design, async () => {
-  const {app,context,root}=setup(design);
+test('schedule shows three periods without manual date controls', async () => {
+  const {app,context,root}=setup();
   context.fetch=async()=>result(schedule('2026-10-30'));
   await app.loadSchedule('2026-10-30');
   assert.ok(!allNodes(root).some(node=>node.attrs.type==='date'||node.attrs['aria-label']==='Дні тижня'));
@@ -290,8 +271,8 @@ test("leaving a pending schedule ignores its later failure", async () => {
   assert.ok(!app.S.fatal);
 });
 
-for (const design of [false, true]) test('exam shows start time without a pair number, design='+design, async () => {
-  const {app, context, root} = setup(design);
+test('exam shows start time without a pair number', async () => {
+  const {app, context, root} = setup();
   const slot = {number: 566, startTime: '09:15', endTime: '', exam_time: '09:15',
     lessons: [{subject: 'ТЕХ екзамен', teacher: 'Уявний', room: '243а', is_replacement: true}]};
   app.S.data.next_lesson = {...slot, date: app.S.data.today};
@@ -514,7 +495,7 @@ test("Liquid Optics exposes press handling separately from queue business action
 
 test("Liquid lens prevents a synthetic click from navigating twice after pointer release", () => {
   const source = fs.readFileSync(
-    path.join(__dirname, "../queue_bot/mini_app/static/app.js"),
+    path.join(__dirname, "../queue_bot/mini_app/static/optics.js"),
     "utf8",
   );
   assert.match(source, /suppressClickUntil/);
@@ -548,8 +529,8 @@ test('the admin landing page puts direct access to active queues first', () => {
   assert.doesNotMatch(page.textContent, /Поточні дані|Швидкі дії/);
 });
 
-for(const design of [false,true]) test('permanent queues have no signup toggles or whole-queue finish actions, design='+design,()=>{
-  const {app}=setup(design);
+test('permanent queues have no signup toggles or whole-queue finish actions',()=>{
+  const {app}=setup();
   app.S.mode='admin';app.S.data.me.is_admin=true;app.S.data.me.is_owner=true;
   app.S.queue={id:1,subject:'ТЕХ',teacher:'Викладач',status:'open',count:0,labs:[],entries:[]};
   const text=app.queuePage().textContent;
@@ -557,31 +538,28 @@ for(const design of [false,true]) test('permanent queues have no signup toggles 
   assert.doesNotMatch(text,/Постійна черга|Запис доступний завжди/i);
 });
 
-for (const design of [false, true]) test('admin menus do not expose removed statistics or reports, design='+design, () => {
-  const {app}=setup(design);
+test('admin menus do not expose removed statistics or reports', () => {
+  const {app}=setup();
   app.S.mode='admin';
   app.S.data.me.is_admin=true;
   app.S.data.me.is_owner=true;
   const page=app.adminPage();
   assert.doesNotMatch(page.textContent,/Звіти|Статистика|діаграми/);
 });
-test('fallback navigation opens the profile and keeps the journal reachable', () => {
-  const {app}=setup();
-  const nav=app.bottomnav();
-  assert.deepEqual(allNodes(nav).filter(n=>n.tag==='button').map(n=>n.textContent.trim()),['Головна','Черги','Розклад','Профіль']);
-  assert.match(app.profilePage().textContent, /Електронний журнал/);
-});
-test('home shows real upcoming class and personal positions without invented waits', () => {
+test('home shows one place card, the upcoming class and other records', () => {
   const {app}=setup();
   app.S.data.next_lesson={date:'2026-10-30',startTime:'11:50',endTime:'13:10',lessons:[{subject:'Тестовий модуль Гама',room:'231'}]};
-  app.S.data.queues=[{id:1,subject:'Тестовий модуль Гама',status:'open',my_position:8,my_labs:[4],my_planned_minutes:30},
+  app.S.data.queues=[{id:1,subject:'Тестовий модуль Гама',status:'open',my_position:8,my_labs:[4],my_planned_minutes:30,wait:{people_ahead:3}},
     {id:2,subject:'Тестовий модуль Бета',status:'closed',my_position:15,my_labs:[3],my_planned_minutes:10}];
-  const page=app.homePage();
-  for(const text of ['НАЙБЛИЖЧА ПАРА','11:50–13:10','231','ТВІЙ ЗАПИС','8','Інші записи','#15','≈ 30 хв']) assert.ok(page.textContent.includes(text),text);
-  assert.ok(!page.textContent.includes('очікування'));
+  const page=app.homePage(), text=page.textContent;
+  for(const value of ['Моє місце','№8','Перед вами: 3','Найближча пара','11:50','Ауд. 231','Інші записи','Місце №15']) assert.ok(text.includes(value),value);
+  assert.equal(text.split('Тестовий модуль Гама').length-1,2, 'запис показано один раз, а другий збіг — назва пари');
+  assert.ok(!text.includes('Черги на здачу'));
+  app.S.data.queues=[];
+  assert.ok(app.homePage().textContent.includes('Ви ще не записані в жодну чергу'));
 });
-for (const design of [false, true]) test('queue detail offers eligible students one join action before participants, design='+design, () => {
-  const {app}=setup(design);
+test('queue detail offers eligible students one join action before participants', () => {
+  const {app}=setup();
   const q={id:1,subject:'Предмет',teacher:'Викладач',status:'open',count:1,labs:[],entries:[{id:2,name:'Інший студент',position:1}],wait:{minutes:null,people_ahead:1,live:false}};
   app.S.queue=q;
   const label='Стати в чергу';
@@ -589,7 +567,7 @@ for (const design of [false, true]) test('queue detail offers eligible students 
   const text=page.textContent;
   assert.equal(allNodes(page).filter(n=>n.tag==='button'&&n.textContent.includes(label)).length,1);
   assert.ok(text.indexOf(label)<text.indexOf('Учасники'));
-  if(design) assert.match(text,/Час невідомий.*Попереду: 1/);
+  assert.match(text,/Час невідомий.*Попереду: 1/);
   q.status='closed';
   assert.doesNotMatch(app.queuePage().textContent,/Стати в чергу/);
   q.status='open';
@@ -645,12 +623,14 @@ test('join refresh clears a taken place and handles a changed lab catalog', asyn
   assert.match(body.textContent,/Перелік робіт змінився/);
 });
 
-test('queue detail puts participants before tools and preserves completion and retry actions', () => {
+test('queue detail shows record actions right under the place, before participants', () => {
   const {app}=setup();
   app.S.queue={id:1,subject:'Тестовий модуль Гама',teacher:'Викладач',status:'open',count:1,labs:[{number:4}],entries:[{id:1,name:'Тест Студент',position:8,is_me:true,labs:[4],planned_minutes:30}]};
   const page=app.queuePage(), text=page.textContent;
-  assert.ok(text.indexOf('Учасники')<text.indexOf('Лабораторні та час'));
-  for(const value of ['Здав','Завершити підхід з рештою робіт','Хочу вище','Хочу нижче','Вийти з черги','Обмін місцями']) assert.ok(text.includes(value));
+  assert.ok(text.indexOf('Ваше місце')<text.indexOf('Дії із записом'));
+  assert.ok(text.indexOf('Дії із записом')<text.indexOf('Учасники'));
+  for(const value of ['Позначити здані роботи','Завершити підхід','Роботи і час','Хочу вище','Хочу нижче','Вийти з черги','Запропонувати обмін']) assert.ok(text.includes(value),value);
+  assert.equal(allNodes(page).filter(n=>n.tag==='details').length,0);
   assert.equal(allNodes(page).filter(n=>n.className==='queue-dock').length,1);
 });
 
@@ -659,7 +639,7 @@ test('login errors distinguish credentials, browser context and nonce while igno
   assert.match(app.loginFailureMessage('client_config'),/Client ID і Client Secret/);
   assert.match(app.loginFailureMessage('browser_changed'),/те саме вікно/);
   assert.match(app.loginFailureMessage('nonce_missing'),/Код для підтримки: nonce_missing/);
-  assert.equal(app.loginFailureMessage('PRIVATE_TOKEN<script>'),'Вхід не завершено. Спробуй ще раз.');
+  assert.equal(app.loginFailureMessage('PRIVATE_TOKEN<script>'),'Вхід не завершено. Спробуйте ще раз.');
 });
 
 test('a custom upcoming date does not select Today or show a false lens',async()=>{
@@ -671,15 +651,13 @@ test('a custom upcoming date does not select Today or show a false lens',async()
   assert.equal(allNodes(segments).filter(n=>n.tag==='button'&&n.className==='selected').length,0);
   assert.equal(allNodes(segments).find(n=>n.className==='liquid-lens').hidden,true);
 });
-for(const design of [false,true]) test('secondary queue actions are grouped and collapsed, design='+design,()=>{
-  const {app}=setup(design);
+test('secondary queue actions are visible without expanding anything',()=>{
+  const {app}=setup();
   app.S.queue={id:1,subject:'Предмет',teacher:'Викладач',status:'open',count:1,labs:[{number:1}],entries:[{id:1,name:'Тест Студент',position:1,is_me:true,labs:[1]}]};
   const page=app.queuePage();
-  const extra=allNodes(page).find(n=>n.tag==='details');
-  assert.ok(extra);
-  assert.ok(!extra.attrs.open);
-  assert.ok(extra.textContent.includes('Інші дії'));
-  for(const value of ['Лабораторні та час','Обмін місцями','Вийти з черги']) assert.ok(extra.textContent.includes(value));
+  const actions=allNodes(page).find(n=>String(n.className||'').split(' ').includes('queue-actions'));
+  assert.ok(actions);
+  for(const value of ['Роботи і час','Запропонувати обмін','Вийти з черги']) assert.ok(actions.textContent.includes(value),value);
   assert.ok(!page.textContent.includes('Не здав — у кінець'));
 });
 
@@ -695,11 +673,11 @@ test('active lesson exposes readiness and actual completion even before a servin
   assert.ok(buttons.some(n=>n.textContent.includes('Готовий здавати')));
   assert.ok(buttons.some(n=>n.textContent.includes('Не готовий, пропустити мене')));
   assert.ok(!buttons.some(n=>n.textContent.includes('Не здав — у кінець')));
-  assert.ok(buttons.some(n=>n.textContent.includes('Завершити підхід з рештою робіт')));
-  assert.ok(buttons.some(n=>n.textContent.includes('Здав')));
+  assert.ok(buttons.some(n=>n.textContent.includes('Завершити підхід')));
+  assert.ok(buttons.some(n=>n.textContent.includes('Позначити здані роботи')));
   app.S.queue.lesson.own.state='serving';
   const serving=app.queuePage();
-  assert.ok(serving.textContent.includes('Завершити підхід з рештою робіт'));
+  assert.ok(serving.textContent.includes('Завершити підхід'));
 });
 
 test('late student can confirm arrival without losing their queue position',()=>{
@@ -714,8 +692,8 @@ test('late student can confirm arrival without losing their queue position',()=>
   assert.equal(app.S.queue.entries[0].position,2);
 });
 
-for (const enableDesign of [false,true]) test('live queue groups present students before not-ready and late students with saved numbers, design='+enableDesign,()=>{
-  const {app}=setup(enableDesign);
+test('live queue groups present students before not-ready and late students with saved numbers',()=>{
+  const {app}=setup();
   app.S.queue={id:1,subject:'ТЕХ',status:'open',count:3,labs:[{number:1}],
     entries:[{id:2,name:'Присутній Студент',position:2,labs:[1]},
       {id:1,name:'Неготовий Студент',position:1,is_me:true,labs:[1]},
@@ -745,64 +723,13 @@ test('serving student sees their reminder and a separate response deadline in Ky
   let page=app.queuePage();
   assert.ok(page.textContent.includes('Нагадування про завершення о 09:00'));
   assert.ok(page.textContent.includes('Ще здаю'));
-  assert.ok(page.textContent.includes('Завершити підхід з рештою робіт'));
+  assert.ok(page.textContent.includes('Завершити підхід'));
   app.S.queue.lesson.own.turn_due=0;
   app.S.queue.lesson.own.deadline=Date.parse('2026-11-03T07:10:00Z')/1000;
   page=app.queuePage();
   assert.ok(page.textContent.includes('продовжіть час до 09:10'));
 });
 
-test('fallback queue search combines type and personal filters without losing the input',()=>{
-  const {app,root}=setup();
-  app.S.data.queues=[
-    {id:1,subject:'ТЕХ',teacher:'Тестовий',type:'lesson',status:'open',count:5,my_position:2},
-    {id:2,subject:'ТЕХ',teacher:'Тестовий',type:'consultation',status:'closed',count:3,my_position:null},
-    {id:3,subject:'ТБМ',teacher:'Умовний',type:'lesson',status:'open',count:2,my_position:null},
-    {id:4,subject:'Курсова',teacher:'Умовний',type:'coursework',status:'open',count:1,my_position:null},
-  ];
-  const original=JSON.stringify(app.S.data.queues);
-  let renders=0;
-  const render=()=>{renders++;root.replaceChildren(app.queuesPage());};
-  app.setRender(render);render();
-  const list=()=>allNodes(root).find(n=>['subject-list','queue-list'].includes(n.className));
-  const input=()=>allNodes(root).find(n=>n.tag==='input'&&n.attrs.type==='search');
-  const results=()=>list().children.filter(n=>n.tag==='button');
-  const selectType=label=>{
-    const button=allNodes(root).find(n=>n.tag==='button'&&n.textContent===label);
-    button.listeners.click();
-    assert.ok(allNodes(root).some(n=>n.tag==='button'&&n.textContent===label&&n.attrs['aria-pressed']==='true'));
-  };
-  const scopeButton=label=>allNodes(allNodes(root).find(n=>(n.className||'').split(' ').includes('queue-filters')))
-    .find(n=>n.tag==='button'&&n.textContent.trim().startsWith(label));
-  const search=value=>{const field=input(),before=renders;field.value=value;field.listeners.input();assert.equal(input(),field);assert.equal(renders,before);};
-  assert.equal(results().length,4);
-  search('  тЕх  ');
-  assert.equal(results().length,2);
-  selectType('Консультації');
-  assert.equal(input().value,'  тЕх  ');
-  assert.equal(results().length,1);
-  assert.ok(list().textContent.includes('Консультація'));
-  scopeButton('Мої').listeners.click();
-  assert.equal(results().length,0);
-  assert.ok(list().textContent.includes('Нічого не знайдено'));
-  assert.ok(root.textContent.includes('Знайдено: 0'));
-  selectType('Звичайні пари');
-  assert.equal(results().length,1);
-  assert.equal(app.S.queueFilter,'mine');
-  search(' УМОВНИЙ ');
-  assert.equal(results().length,0);
-  scopeButton('Усі').listeners.click();
-  assert.equal(results().length,1);
-  assert.ok(list().textContent.includes('ТБМ'));
-  assert.ok(!list().textContent.includes('Курсова'));
-  selectType('Усі типи');
-  assert.equal(results().length,2);
-  search('');
-  assert.equal(results().length,4);
-  search('невідомий предмет');
-  assert.equal(results().length,0);
-  assert.equal(JSON.stringify(app.S.data.queues),original);
-});
 
 
 
@@ -828,7 +755,7 @@ test('student queues show personal places first and retain search while changing
   assert.match(page.querySelector('.queue-row').textContent, /Консультація/);
 });
 
-test('profile keeps learning and support without the app settings block', () => {
+test('profile holds learning, appearance and support; queues hold the records', () => {
   const {app} = setup(true);
   app.S.data.queues = [{id: 1, subject: 'ТЕХ', status: 'open', my_position: 2}];
   const tabs = allNodes(app.bottomnav()).filter(n => n.tag === 'button');
@@ -837,17 +764,20 @@ test('profile keeps learning and support without the app settings block', () => 
   const profile = app.profilePage();
   assert.match(profile.textContent, /Навчання/);
   assert.match(profile.textContent, /Підтримка/);
-  assert.doesNotMatch(profile.textContent, /Мої записи|Оформлення|Встановити PWA/);
+  assert.match(profile.textContent, /Оформлення/);
+  assert.doesNotMatch(profile.textContent, /Мої записи|Встановити PWA/);
   assert.match(app.queuesPage().textContent, /Мої записи/);
 });
 
-test('admin mode switch remains visible in mobile topbar and profile',()=>{
+test('admin mode switch lives only in the profile; the top bar stays the same',()=>{
   const {app}=setup(true,{open(){}});
   app.S.mode='student';app.S.data.me.is_admin=true;
-  assert.ok(allNodes(app.design.topbar()).some(n=>n.tag==='button'&&n.attrs['aria-label']==='Режим адміністратора'));
+  const top=app.design.topbar();
+  assert.ok(!allNodes(top).some(n=>/Режим адміністратора|До адміна|Оформлення/.test(n.attrs['aria-label']||'')));
   assert.ok(allNodes(app.design.profilePage()).some(n=>n.tag==='button'&&n.textContent.includes('Режим адміністратора')));
+  assert.ok(top.textContent.includes('ПІ-231'));
   app.S.data.me.is_admin=false;
-  assert.ok(!allNodes(app.design.topbar()).some(n=>n.attrs['aria-label']==='Режим адміністратора'));
+  assert.ok(!allNodes(app.design.profilePage()).some(n=>n.tag==='button'&&n.textContent.includes('Режим адміністратора')));
 });
 
 test('bootstrap selects admin mode once and preserves deliberate student mode',async()=>{
@@ -867,8 +797,8 @@ test('admin journal entry requests full group scope',()=>{
   assert.equal(calls[0][0],'journal');assert.match(calls[0][2],/scope=group/);
 });
 
-for (const design of [false, true]) test('remaining subject pairs appear in queue lists and details, design='+design, () => {
-  const {app} = setup(design);
+test('remaining subject pairs appear in queue lists and details', () => {
+  const {app} = setup();
   const queue = {id:1,subject:'ТЕХ',teacher:'Тестовий',type:'lesson',status:'open',count:0,my_position:null,labs:[],entries:[],
     pair_plan:{remaining:2,finish_date:'2026-12-03'}};
   app.S.data.queues = [queue];
@@ -880,15 +810,15 @@ for (const design of [false, true]) test('remaining subject pairs appear in queu
   assert.doesNotMatch(app.queuePage().textContent, /Залишилось пар/);
 });
 
-for (const design of [false, true]) test('consultation queues display selected labs and planned time, design='+design, () => {
-  const {app} = setup(design);
+test('consultation queues display selected labs and planned time', () => {
+  const {app} = setup();
   app.S.queue = {id:1,subject:'ТЕХ',teacher:'Тестовий',type:'consultation',status:'open',count:1,my_position:1,
     labs:[{number:1,max_minutes:40}],entries:[{id:1,name:'Студент',is_me:true,position:1,labs:[1],planned_minutes:30}]};
   const text = app.queuePage().textContent;
   assert.match(text, /№1/);
   assert.match(text, /30 хв/);
-  assert.match(text, /Здав/);
-  assert.match(text, /Лабораторні та час/);
+  assert.match(text, /Позначити здані роботи/);
+  assert.match(text, /Роботи і час/);
 });
 
 test('refreshing a queue deleted elsewhere returns to the up-to-date list', async () => {

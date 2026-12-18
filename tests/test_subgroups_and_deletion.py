@@ -112,17 +112,18 @@ async def test_guard_requires_subgroup_on_old_buttons_and_allows_choice(conn, ma
 
 @pytest.mark.asyncio
 async def test_delete_confirmation_clears_state(conn, make_user):
-    from queue_bot.handlers.admin.queues import admin_confirm_queue_deletion as confirm_delete_queue
+    from queue_bot.handlers.admin.queues import admin_queue_callback
 
     session = queues.create_session(conn, 100, 1, 1)
-    message = MagicMock()
-    message.from_user.id = 100
-    message.answer = AsyncMock()
+    callback = MagicMock(data=f"aq:{session}:deleteok", answer=AsyncMock())
+    callback.from_user.id = 100
+    callback.message.model_copy.return_value = MagicMock(answer=AsyncMock(), from_user=callback.from_user)
+    callback.message.edit_text = AsyncMock()
     state = AsyncMock()
     state.get_data.return_value = {"session_id": session}
-    await confirm_delete_queue(message, state, conn, [])
+    await admin_queue_callback(callback, state, conn, [])
     assert queues.get_session(conn, session) is None
-    state.clear.assert_awaited_once()
+    state.clear.assert_awaited()
 
 
 def test_migration_preserves_existing_users_and_queues(tmp_path):
