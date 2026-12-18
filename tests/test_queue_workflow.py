@@ -3,12 +3,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from queue_bot.handlers.attendance import LateTime, screen_keyboard
-from queue_bot.handlers.navigation import StudentNavigation
+from queue_bot.handlers.attendance import LateTime
+from queue_bot.handlers.queue_card import main_keyboard
 from queue_bot.services import attendance as a, queues
 from queue_bot.services.lesson_notifier import deliver
 from tests.test_attendance import lesson, own, answer
-from tests.test_numbered_flow import app, context, key, send, click
+from tests.test_numbered_flow import app, context, key, last, send, click
 
 
 def test_first_roll_call_uses_priority_even_when_answers_arrive_backwards(conn, lesson):
@@ -92,7 +92,7 @@ async def test_telegram_notification_switches_queue_and_old_button_only_refreshe
 async def test_time_prompt_does_not_intercept_navigation_buttons(conn, app):
     await app[0].storage.set_data(key(), {'session_id':app[2],'attendance_token':'old'})
     await app[0].storage.set_state(key(), LateTime.minutes)
-    await send(app, '🏠 Головне меню')
+    await send(app, '🏠 Меню')
     assert await app[0].storage.get_state(key()) is None
     assert not any('ціле число' in str(c) for c in app[1].call_args_list)
 
@@ -100,34 +100,32 @@ async def test_time_prompt_does_not_intercept_navigation_buttons(conn, app):
 def test_main_queue_only_shows_actions_for_the_current_state(conn, lesson):
     sid, _ = lesson
     answer(conn, sid, 1, 'present')
-    buttons = [b for row in screen_keyboard(conn, sid, 1).inline_keyboard for b in row]
-    assert len(buttons) == 4
-    assert [b.text for b in buttons[:2]] == ['✅ Готовий здавати', '⏭ Не готовий, пропустити мене']
+    def buttons():
+        return [b for row in main_keyboard(conn, queues.get_session(conn, sid), 1).inline_keyboard for b in row]
+    assert [b.text for b in buttons()[:2]] == ['✅ Готовий здавати', '⏭ Не готовий, пропустити мене']
+    assert '🚪 Вийти з черги' in [b.text for b in buttons()]
     answer(conn, sid, 1, 'ready')
-    buttons = [b for row in screen_keyboard(conn, sid, 1).inline_keyboard for b in row]
+    buttons = buttons()
     assert [b.text for b in buttons[:2]] == ['✅ Позначити здані роботи', '🏁 Завершити підхід']
     assert all(b.callback_data.startswith(('qa:', 'queue:')) for b in buttons)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('section,expected', [
-    ('Черги', '👤 Мої'), ('Ще', '❓ Допомога'),
-    ('👥 Черги', '👤 Мої'), ('➕ Ще', '❓ Допомога'),
+    ('Черги', 'Мої'), ('Ще', '🏷 Змінити підгрупу'),
+    ('📋 Черги', 'Мої'), ('👤 Профіль', '🏷 Змінити підгрупу'),
 ])
 async def test_main_sections_exit_unfinished_input_and_return_to_main_menu(conn, app, section, expected):
     await app[0].storage.set_data(key(), {'session_id':app[2], 'ui_mode':'admin'})
     await app[0].storage.set_state(key(), LateTime.minutes)
     await send(app, section)
     data = await context(app)
-    assert data['ui_mode'] == 'student' and 'session_id' not in data
-    method = app[1].call_args[0][0]
-    if section in {'Черги', '👥 Черги'}:
+    assert 'session_id' not in data
+    inline = [c.args[0] for c in app[1].call_args_list
+              if getattr(getattr(c.args[0], 'reply_markup', None), 'inline_keyboard', None)][-1]
+    assert any(expected in b.text for r in inline.reply_markup.inline_keyboard for b in r)
+    if section in {'Черги', '📋 Черги'}:
         assert data['queue_search'] is True
-        assert expected in [b.text for r in method.reply_markup.inline_keyboard for b in r]
-    else:
-        assert await app[0].storage.get_state(key()) == StudentNavigation.more.state
-        assert expected in [b.text for r in method.reply_markup.keyboard for b in r]
-    await send(app, '🏠 Головне меню')
+    await send(app, '🏠 Меню')
     assert await app[0].storage.get_state(key()) is None
-    method = app[1].call_args[0][0]
-    assert [b.text for r in method.reply_markup.keyboard for b in r] == ['👥 Черги', '📅 Розклад', '📖 Електронний журнал', '➕ Ще']
+    assert [b.text for r in last(app).reply_markup.keyboard for b in r] == ['📋 Черги', '📅 Розклад', '📓 Журнал', '👤 Профіль']

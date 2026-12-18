@@ -1,6 +1,7 @@
 import html
 import logging
 import re
+from queue_bot.handlers import ui
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -99,7 +100,7 @@ async def cmd_link_group(message: Message, conn):
 
 # ---------- Розділ «🗳 Опитування» (для адміністраторів) ----------
 
-@router.message(_private_only, F.text.in_({"🗳 Опитування", "🗳 Опитування групи", "📊 Опитування"}), StateFilter("*"))
+@router.message(_private_only, F.text == ui.ADMIN_POLLS, StateFilter("*"))
 async def handle_polls_button(message: Message, state: FSMContext, conn):
     """Відкриває адмінський розділ керування опитуваннями.
     Для студентів опитування надходять автоматично у приватні повідомлення або груповий чат."""
@@ -183,23 +184,13 @@ async def admin_start_create_poll(message: Message, state: FSMContext, conn):
         "📝 <b>Крок 1 з 4: Запитання опитування</b>\n\n"
         "Введіть текст запитання для студентів (до 300 символів):\n"
         "<i>Наприклад: «Чи зручно провести консультацію у четвер о 16:00?»</i>",
-        reply_markup=make_reply_keyboard([["🔙 Скасувати створення"]]),
+        reply_markup=make_reply_keyboard([[ui.CANCEL]]),
     )
-
-
-@router.message(_private_only, F.text == "🔙 Скасувати створення", StateFilter("*"))
-async def admin_cancel_poll_wizard(message: Message, state: FSMContext, conn):
-    _require_admin_msg(conn, message.from_user.id)
-    await open_admin_polls_hub(message, state, conn)
 
 
 @router.message(_private_only, AdminPollState.entering_question, F.text)
 async def admin_receive_poll_question(message: Message, state: FSMContext, conn):
     _require_admin_msg(conn, message.from_user.id)
-    if message.text in {"🔙 Скасувати створення", "🔙 Назад", "↩️ Скасувати"}:
-        await open_admin_polls_hub(message, state, conn)
-        return
-
     q_text = message.text.strip()
     if len(q_text) < 3:
         await message.answer("⚠️ Запитання занадто коротке. Введіть змістовне запитання:")
@@ -218,7 +209,7 @@ async def admin_receive_poll_question(message: Message, state: FSMContext, conn)
         "• Або надсилати <b>по одному</b> повідомленню.",
         reply_markup=make_reply_keyboard([
             ["⚡ Шаблон: Так / Ні / Утримаюсь"],
-            ["🔙 Скасувати створення"],
+            [ui.CANCEL],
         ]),
     )
 
@@ -231,7 +222,7 @@ def _get_options_step_keyboard(options_count: int) -> ReplyKeyboardMarkup:
         rows.append(["⚡ Шаблон: Так / Ні / Утримаюсь"])
     if options_count > 0:
         rows.append(["🗑 Очистити варіанти"])
-    rows.append(["🔙 Скасувати створення"])
+    rows.append([ui.CANCEL])
     return make_reply_keyboard(rows)
 
 
@@ -239,10 +230,6 @@ def _get_options_step_keyboard(options_count: int) -> ReplyKeyboardMarkup:
 async def admin_receive_poll_options(message: Message, state: FSMContext, conn):
     _require_admin_msg(conn, message.from_user.id)
     txt = message.text.strip()
-
-    if txt in {"🔙 Скасувати створення", "↩️ Скасувати"}:
-        await open_admin_polls_hub(message, state, conn)
-        return
 
     data = await state.get_data()
     current_options: list[str] = list(data.get("options", []))
@@ -300,7 +287,7 @@ def _get_settings_keyboard(is_anon: bool, allows_mult: bool, target: str) -> Rep
         [mult_btn],
         [targ_btn],
         ["➡️ Далі: таймер закриття"],
-        ["🔙 Скасувати створення"],
+        [ui.CANCEL],
     ])
 
 
@@ -333,10 +320,6 @@ async def _render_poll_settings_step(message: Message, state: FSMContext, conn):
 async def admin_handle_poll_settings(message: Message, state: FSMContext, conn):
     _require_admin_msg(conn, message.from_user.id)
     txt = message.text.strip()
-
-    if txt == "🔙 Скасувати створення":
-        await open_admin_polls_hub(message, state, conn)
-        return
 
     data = await state.get_data()
     is_anon = bool(data.get("is_anonymous", True))
@@ -378,7 +361,7 @@ async def admin_handle_poll_settings(message: Message, state: FSMContext, conn):
                 ["⏱ 3 години", "⏱ 6 годин"],
                 ["⏱ 12 годин", "⏱ 24 години"],
                 ["♾ Без таймера (закрити вручну)"],
-                ["🔙 Скасувати створення"],
+                [ui.CANCEL],
             ]),
         )
         return
@@ -401,10 +384,6 @@ TIMER_PRESETS = {
 async def admin_receive_poll_timer(message: Message, state: FSMContext, conn):
     _require_admin_msg(conn, message.from_user.id)
     txt = message.text.strip()
-
-    if txt == "🔙 Скасувати створення":
-        await open_admin_polls_hub(message, state, conn)
-        return
 
     minutes: int | None = None
     if txt in TIMER_PRESETS:
@@ -449,7 +428,7 @@ async def admin_receive_poll_timer(message: Message, state: FSMContext, conn):
         "Опублікувати та розіслати опитування зараз?",
         reply_markup=make_reply_keyboard([
             ["🚀 Опублікувати опитування"],
-            ["🔙 Скасувати створення"],
+            [ui.CANCEL],
         ]),
     )
 
@@ -457,11 +436,8 @@ async def admin_receive_poll_timer(message: Message, state: FSMContext, conn):
 @router.message(_private_only, AdminPollState.confirming_poll, F.text)
 async def admin_confirm_and_publish_poll(message: Message, state: FSMContext, conn):
     _require_admin_msg(conn, message.from_user.id)
-    if message.text == "🔙 Скасувати створення":
-        await open_admin_polls_hub(message, state, conn)
-        return
     if message.text != "🚀 Опублікувати опитування":
-        await message.answer("Натисніть «🚀 Опублікувати опитування» або «🔙 Скасувати створення» 👇")
+        await message.answer("Натисніть «🚀 Опублікувати опитування» або «✖️ Скасувати» 👇")
         return
 
     data = await state.get_data()
@@ -649,7 +625,7 @@ async def admin_group_chat_settings(message: Message, state: FSMContext, conn):
         "<b>Як прив'язати групу:</b>\n"
         "1. Додайте бота до чату групи ПІ-231 та напишіть там команду <code>/link_group</code>.\n"
         "2. Або введіть числовий ID групового чату (зазвичай починається з <code>-100...</code>) прямо сюди:",
-        reply_markup=make_reply_keyboard([["🔙 Назад до опитувань"]]),
+        reply_markup=make_reply_keyboard([[ui.BACK]]),
     )
 
 
@@ -657,10 +633,6 @@ async def admin_group_chat_settings(message: Message, state: FSMContext, conn):
 async def admin_save_group_chat_id(message: Message, state: FSMContext, conn):
     _require_admin_msg(conn, message.from_user.id)
     txt = message.text.strip()
-    if txt in {"🔙 Назад до опитувань", "🔙 Назад", "🔙 В адмін-панель"}:
-        await open_admin_polls_hub(message, state, conn)
-        return
-
     if not re.match(r"^-?\d+$", txt):
         await message.answer("⚠️ ID чату має бути числом (наприклад: <code>-1001234567890</code>). Спробуйте ще раз:")
         return

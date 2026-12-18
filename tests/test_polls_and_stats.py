@@ -136,25 +136,22 @@ async def test_expired_poll_auto_closes(conn, make_user):
 def test_new_grouped_keyboards(conn):
     student_kb = get_reply_menu(conn, 999)
     student_texts = [btn.text for row in student_kb.keyboard for btn in row]
-    assert student_texts == ['👥 Черги', '📅 Розклад', '📖 Електронний журнал', '➕ Ще']
-    from queue_bot.handlers.common import get_student_more_menu
-    more_texts = [b.text for r in get_student_more_menu().keyboard for b in r]
-    assert more_texts == ['👥 Моя підгрупа', '❓ Допомога', '🐞 Повідомити про баг', '🏠 Головне меню']
-    assert '⚡ Адмін-панель' in [b.text for r in get_reply_menu(conn, 100).keyboard for b in r]
+    assert student_texts == ['📋 Черги', '📅 Розклад', '📓 Журнал', '👤 Профіль']
+    assert '🛡 Адмінка' in [b.text for r in get_reply_menu(conn, 100).keyboard for b in r]
     # Адмінські функції (опитування, заміни) не повинні бути в меню студента:
     assert "🗳 Опитування" not in student_texts
-    assert "🔄 Заміни" not in student_texts
+    assert "🔀 Заміни" not in student_texts
 
     admin_kb = get_admin_reply_menu()
     admin_rows = [[btn.text for btn in row] for row in admin_kb.keyboard]
     assert admin_rows == [
-        ['📋 Черги', '📅 Розклад і заміни'],
-        ['📖 Електронний журнал', '👥 Список групи'],
-        ['🗳 Опитування', '⚙️ Налаштування'],
-        ['🏠 Головне меню'],
+        ['📋 Керування чергами', '📅 Розклад і заміни'],
+        ['👥 Користувачі', '🗳 Опитування'],
+        ['📓 Журнал', '⚙️ Налаштування'],
+        ['🏠 Меню'],
     ]
     non_owner_rows = [[btn.text for btn in row] for row in get_admin_reply_menu(is_owner=False).keyboard]
-    assert non_owner_rows == admin_rows[:2] + [['🗳 Опитування', '🏠 Головне меню']]
+    assert non_owner_rows == admin_rows[:2] + [['📓 Журнал'], ['🏠 Меню']]
 
     polls_kb = get_admin_polls_menu()
     polls_texts = [btn.text for row in polls_kb.keyboard for btn in row]

@@ -304,8 +304,10 @@ async def _overview(event, state, conn, subjects, context, *, group=False):
     else:
         student = next(row for row in data["students"] if row["id"] == data["viewer_id"])
         sections = journal_overview_image.personal_sections(data["subjects"], data["records"], data["viewer_id"])
+        own_averages = data["averages"].get(str(data["viewer_id"]), {})
+        summaries = {subject["name"]: own_averages.get(subject["key"], {}) for subject in data["subjects"]}
         pages = await asyncio.to_thread(
-            journal_overview_image.render_personal, student["name"], data["period"], sections,
+            journal_overview_image.render_personal, student["name"], data["period"], sections, summaries,
         )
         reports = [("Мої оцінки", pages)]
 
@@ -360,7 +362,7 @@ async def journal_action(callback, state, conn, subjects):
     context = (await state.get_data()).get("journal")
     parts = callback.data.split(":")
     if not context or len(parts) != 3 or parts[1] != context["token"] or not parts[2].isdigit():
-        raise BotError("Ця кнопка застаріла. Відкрийте «Електронний журнал» знову.")
+        raise BotError("Ця кнопка застаріла. Відкрийте «📓 Журнал» знову.")
     index = int(parts[2])
     if not 0 <= index < len(context["actions"]):
         raise BotError("Ця кнопка застаріла.")

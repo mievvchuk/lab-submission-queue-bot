@@ -133,7 +133,7 @@ async def test_cancelling_preview_and_non_admin_cannot_save(conn, labs_app):
     await send(app, '🧪 Тестовий модуль Дзета ПС')
     await send(app, '➕ Додати / змінити лабораторні')
     await send(app, '1. Макет')
-    await send(app, '🔙 До лабораторних')
+    await send(app, '⬅️ Назад')
     await send(app, '✅ Зберегти лабораторні')
     await send(app, '🧪 Лабораторні', uid=1)
     await send(app, '1. Чужа робота', uid=1)

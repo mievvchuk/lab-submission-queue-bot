@@ -14,7 +14,7 @@ def is_exam(subject):
 def exam_slot(value):
     """Keep the printed time. Off-bell exams have their own internal slot."""
     from queue_bot.services.schedule import PAIR_TIMES
-    match = re.fullmatch(r"([01]?\d|2[0-3])\s*:\s*([0-5]\d)", str(value).strip())
+    match = re.fullmatch(r"([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)", str(value).strip())
     if not match:
         raise BotError("Вкажіть час екзамену у форматі 8:30.")
     hour, minute = map(int, match.groups())
@@ -225,5 +225,5 @@ def format_replacements_broadcast(items: list[dict], date_str: str) -> str:
             lines.append(f"   <i>(замість: {old_s})</i>")
         lines.append("")
 
-    lines.append("Актуальний розклад оновлено в меню <b>«📅 Розклад»</b> та <b>«🔄 Заміни»</b>.")
+    lines.append("Актуальний розклад оновлено в меню <b>«📅 Розклад»</b> → <b>«🔀 Заміни»</b>.")
     return "\n".join(lines)

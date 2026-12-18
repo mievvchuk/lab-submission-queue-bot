@@ -1,5 +1,6 @@
 """Temporary-ban wizard shared by user cards and queue student cards."""
 import html
+from queue_bot.handlers import ui
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
@@ -58,10 +59,9 @@ async def start_ban(message, state, conn):
         await state.update_data(session_id=data['session_id'])
     await message.answer(f'⏳ Бан для <b>{html.escape(user["full_name"])}</b>\n'
                          'Введіть кількість днів (1 день = 24 години). Студента буде знято з активних черг.',
-                         reply_markup=make_reply_keyboard([['🔙 Скасувати бан']]))
+                         reply_markup=make_reply_keyboard([[ui.CANCEL]]))
 
 
-@router.message(StateFilter(AdminBanFlow.entering_days, AdminBanFlow.confirming), F.text == '🔙 Скасувати бан')
 async def cancel_ban(message, state, conn):
     admins.require_admin(conn, message.from_user.id)
     await restore_card(message, state, conn, 'Скасовано.\n\n')
@@ -86,7 +86,7 @@ async def receive_days(message, state, conn):
     await state.set_state(AdminBanFlow.confirming)
     await message.answer(f'Забанити <b>{html.escape(user["full_name"])}</b> на <b>{days}</b> днів?\n'
                          f'До {until:%d.%m.%Y %H:%M} за Києвом.\nСтудента буде знято з усіх активних черг.',
-                         reply_markup=make_reply_keyboard([['✅ Підтвердити бан'], ['🔙 Скасувати бан']]))
+                         reply_markup=make_reply_keyboard([['✅ Підтвердити бан'], [ui.CANCEL]]))
 
 
 @router.message(AdminBanFlow.confirming, F.text == '✅ Підтвердити бан')

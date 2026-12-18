@@ -7,7 +7,7 @@ from queue_bot.services import recognition, replacements, schedule
 from queue_bot.services.errors import BotError
 
 
-@pytest.mark.parametrize('start', ['8:30', '09:15', '11:50'])
+@pytest.mark.parametrize('start', ['8:30', '09:15', '11:50', '8.30', '09.15'])
 def test_exam_from_table_to_review_storage_and_timetable(conn, start):
     day = '2099-12-14'
     result = recognition._parse_result({
@@ -16,7 +16,7 @@ def test_exam_from_table_to_review_storage_and_timetable(conn, start):
                       teacher='Уявний', room='243а')],
     }, 'ПІ-231', day, True, {})
     item, = result['replacements']
-    clock = start.zfill(5)
+    clock = start.replace('.', ':').zfill(5)
     assert item['exam_time'] == clock
     replacements.validate_review(day, [item])
     replacements.save_replacement(conn, replacement_item(item))
@@ -29,7 +29,7 @@ def test_exam_from_table_to_review_storage_and_timetable(conn, start):
     assert not next_event['endTime']
     for message in (replacements.format_review(day, [item]), replacements.format_replacement(stored),
                     replacements.format_replacements_broadcast([stored], day), schedule._format_lesson(lessons[0])):
-        assert 'ТЕХ екзамен' in message and start.lstrip('0') in message
+        assert 'ТЕХ екзамен' in message and clock.removeprefix('0') in message
         assert 'Уявний' in message and '243а' in message
         assert 'пара' not in message.lower()
 
@@ -51,3 +51,9 @@ def test_off_bell_exam_does_not_overwrite_regular_lesson():
     assert [slot['startTime'] for slot in schedule.get_day_slots(lessons)][:3] == ['08:30', '09:15', '10:00']
     with pytest.raises(BotError):
         replacements.exam_slot('25:70')
+
+
+@pytest.mark.parametrize('start', ['25.30', '8.60'])
+def test_invalid_dotted_exam_clock_is_rejected(start):
+    with pytest.raises(BotError, match='час екзамену'):
+        replacements.exam_slot(start)

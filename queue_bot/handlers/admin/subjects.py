@@ -1,4 +1,5 @@
 """Admin subjects handlers."""
+from queue_bot.handlers import ui
 from queue_bot.handlers.common import available_teacher_rows, selected_teacher_subject, teacher_subject_rows
 from datetime import date
 
@@ -71,7 +72,7 @@ async def admin_pick_pair_plan(message: Message, state: FSMContext, conn, subjec
     await state.set_data({"pair_plan_subjects": list(names.values())})
     await state.set_state(AdminSubjectsState.picking_pair_plan)
     rows = [[f"📘 {name}"] for name in sorted(names.values(), key=str.casefold)]
-    rows.append(["🔙 До предметів"])
+    rows.append([ui.BACK])
     await message.answer("Оберіть предмет, для якого потрібно внести залишок пар.", reply_markup=make_reply_keyboard(rows))
 
 
@@ -90,7 +91,7 @@ async def admin_pair_plan_subject_selected(message: Message, state: FSMContext, 
         "\nНадішліть лише кількість пар, що залишилися, наприклад <code>3</code>. "
         "Якщо предмет завершено, введіть <code>0</code>. Дату останньої пари бот визначить за розкладом."
     )
-    await message.answer(text, reply_markup=make_reply_keyboard([["🔙 До предметів"]]))
+    await message.answer(text, reply_markup=make_reply_keyboard([[ui.BACK]]))
 
 
 async def admin_save_pair_plan(message: Message, state: FSMContext, conn, subjects):
@@ -108,7 +109,7 @@ async def admin_save_pair_plan(message: Message, state: FSMContext, conn, subjec
 
 async def admin_add_teacher_start(message: Message, state: FSMContext, subjects):
     await state.set_state(AdminSubjectsState.select_subject_for_teacher)
-    rows = teacher_subject_rows(subjects, "🔙 До предметів")
+    rows = teacher_subject_rows(subjects, ui.BACK)
     await message.answer(
         "Оберіть предмет, до якого потрібно прикріпити викладача 👇",
         reply_markup=make_reply_keyboard(rows),
@@ -124,7 +125,7 @@ async def admin_add_teacher_subject_picked(message: Message, state: FSMContext, 
     await state.set_state(AdminSubjectsState.entering_teacher_name)
     await state.update_data(sub_id=matched_sub["id"], sub_name=matched_sub["name"])
 
-    rows = available_teacher_rows(subjects, matched_sub, "🔙 До предметів")
+    rows = available_teacher_rows(subjects, matched_sub, ui.BACK)
 
     await message.answer(
         f"👨‍🏫 <b>Прикріплення викладача до предмета «{html.escape(matched_sub['name'])}»</b>\n\n"
@@ -135,10 +136,6 @@ async def admin_add_teacher_subject_picked(message: Message, state: FSMContext, 
 
 
 async def admin_add_teacher_name_received(message: Message, state: FSMContext, conn, subjects):
-    if message.text in {"🔙 До предметів", "🔙 Скасувати", "↩️ Скасувати"}:
-        await admin_view_subjects_menu(message, state, conn, subjects)
-        return
-
     teacher_name = message.text.strip()
     data = await state.get_data()
     sub_id = data.get("sub_id")
@@ -154,7 +151,7 @@ async def admin_add_teacher_name_received(message: Message, state: FSMContext, c
             "Він уже доступний усім студентам для створення черг."
         )
     except BotError as e:
-        await message.answer(f"⚠️ {e}\nСпробуйте ще раз або натисніть «🔙 До предметів»:")
+        await message.answer(f"⚠️ {e}\nСпробуйте ще раз або натисніть «⬅️ Назад»:")
         return
 
     await admin_view_subjects_menu(message, state, conn, subjects)
@@ -166,16 +163,12 @@ async def admin_add_new_subject_start(message: Message, state: FSMContext):
     await message.answer(
         "➕ <b>Створення нового предмета</b>\n\n"
         "Введіть повну назву предмета (наприклад: <code>Програмування мовою Rust</code>):",
-        reply_markup=make_reply_keyboard([["🔙 До предметів"]]),
+        reply_markup=make_reply_keyboard([[ui.BACK]]),
     )
 
 
 
 async def admin_add_new_subject_name_received(message: Message, state: FSMContext, conn, subjects):
-    if message.text in {"🔙 До предметів", "🔙 Скасувати", "↩️ Скасувати"}:
-        await admin_view_subjects_menu(message, state, conn, subjects)
-        return
-
     sub_name = message.text.strip()
     if len(sub_name) < 2 or len(sub_name) > 80:
         await message.answer("Назва предмета має містити від 2 до 80 символів. Спробуйте ще раз:")
@@ -188,7 +181,7 @@ async def admin_add_new_subject_name_received(message: Message, state: FSMContex
     rows = []
     for i in range(0, len(all_teachers), 2):
         rows.append([t["name"] for t in all_teachers[i:i+2]])
-    rows.append(["🔙 До предметів"])
+    rows.append([ui.BACK])
 
     await message.answer(
         f"Тепер вкажіть першого викладача для предмета «<b>{html.escape(sub_name)}</b>».\n\n"
@@ -199,10 +192,6 @@ async def admin_add_new_subject_name_received(message: Message, state: FSMContex
 
 
 async def admin_add_new_subject_teacher_received(message: Message, state: FSMContext, conn, subjects):
-    if message.text in {"🔙 До предметів", "🔙 Скасувати", "↩️ Скасувати"}:
-        await admin_view_subjects_menu(message, state, conn, subjects)
-        return
-
     teacher_name = message.text.strip()
     data = await state.get_data()
     sub_name = data.get("new_sub_name")
@@ -218,7 +207,7 @@ async def admin_add_new_subject_teacher_received(message: Message, state: FSMCon
             "Тепер студенти та адміни можуть відкривати черги на цей предмет."
         )
     except BotError as e:
-        await message.answer(f"⚠️ {e}\nСпробуйте ще раз або натисніть «🔙 До предметів»:")
+        await message.answer(f"⚠️ {e}\nСпробуйте ще раз або натисніть «⬅️ Назад»:")
         return
 
     await admin_view_subjects_menu(message, state, conn, subjects)
@@ -229,7 +218,7 @@ async def admin_rename_subject_start(message: Message, state: FSMContext, conn, 
     admins.require_owner(conn, message.from_user.id)
     await state.set_state(AdminSubjectsState.select_subject_for_rename)
     rows = [[f"✏️ {s['name']}"] for s in subjects]
-    rows.append(["🔙 До предметів"])
+    rows.append([ui.BACK])
     await message.answer("Оберіть предмет для перейменування 👇", reply_markup=make_reply_keyboard(rows))
 
 
@@ -246,17 +235,13 @@ async def admin_rename_subject_picked(message: Message, state: FSMContext, conn,
     await state.update_data(sub_id=matched_sub["id"], old_name=matched_sub["name"])
     await message.answer(
         f"Введіть нову назву для предмета «<b>{html.escape(matched_sub['name'])}</b>»:",
-        reply_markup=make_reply_keyboard([["🔙 До предметів"]]),
+        reply_markup=make_reply_keyboard([[ui.BACK]]),
     )
 
 
 
 async def admin_rename_subject_name_received(message: Message, state: FSMContext, conn, subjects):
     admins.require_owner(conn, message.from_user.id)
-    if message.text in {"🔙 До предметів", "🔙 Скасувати", "↩️ Скасувати"}:
-        await admin_view_subjects_menu(message, state, conn, subjects)
-        return
-
     new_name = message.text.strip()
     data = await state.get_data()
     sub_id = data.get("sub_id")
@@ -284,7 +269,7 @@ async def admin_remove_teacher_start(message: Message, state: FSMContext, conn, 
             reply_markup=get_admin_subjects_menu(is_owner=True),
         )
         return
-    rows.append(["🔙 До предметів"])
+    rows.append([ui.BACK])
     await message.answer("Оберіть предмет, від якого потрібно відкріпити викладача 👇", reply_markup=make_reply_keyboard(rows))
 
 
@@ -300,7 +285,7 @@ async def admin_remove_teacher_subject_picked(message: Message, state: FSMContex
     await state.set_state(AdminSubjectsState.select_teacher_to_remove)
     await state.update_data(sub_id=matched_sub["id"], sub_name=matched_sub["name"])
     rows = [[f"❌ {t['name']}"] for t in matched_sub["teachers"]]
-    rows.append(["🔙 До предметів"])
+    rows.append([ui.BACK])
     await message.answer(
         f"Оберіть викладача для відкріплення від предмета «{html.escape(matched_sub['name'])}» 👇",
         reply_markup=make_reply_keyboard(rows),
@@ -340,7 +325,7 @@ async def admin_delete_subject_start(message: Message, state: FSMContext, conn, 
     admins.require_owner(conn, message.from_user.id)
     await state.set_state(AdminSubjectsState.select_subject_to_delete)
     rows = [[f"🗑 {s['name']}"] for s in subjects]
-    rows.append(["🔙 До предметів"])
+    rows.append([ui.BACK])
     await message.answer("Оберіть предмет, який потрібно видалити зі списку 👇", reply_markup=make_reply_keyboard(rows))
 
 
@@ -355,7 +340,7 @@ async def admin_delete_subject_picked(message: Message, state: FSMContext, conn,
 
     await state.set_state(AdminSubjectsState.confirming_delete_subject)
     await state.update_data(del_sub_id=matched_sub["id"], del_sub_name=matched_sub["name"])
-    rows = [["⚠️ Підтвердити видалення"], ["🔙 До предметів"]]
+    rows = [["⚠️ Підтвердити видалення"], [ui.BACK]]
     await message.answer(
         f"⚠️ <b>Ви впевнені, що хочете видалити предмет «{html.escape(matched_sub['name'])}»?</b>\n\n"
         "Студенти більше не зможуть відкривати на нього черги.",

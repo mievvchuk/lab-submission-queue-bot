@@ -2,16 +2,13 @@
 from aiogram import BaseMiddleware
 from aiogram.fsm.state import State, StatesGroup
 
-from queue_bot.handlers.common import make_reply_keyboard
+from queue_bot.handlers import ui
+from queue_bot.handlers.common import as_user, make_keyboard, replace_or_send
 from queue_bot.handlers.lab_picker import start_picker, selected_labs
 from queue_bot.services import queues, lab_catalog
 from queue_bot.services.errors import BotError
 from queue_bot.services.lab_estimates import validate_planned_minutes
 from queue_bot.services.restrictions import require_available
-
-LAB_COUNT_BUTTON = '🧪 Обрати лабораторні'
-TIME_BUTTON = '⏱ Час здачі'
-
 
 class LabCountFlow(StatesGroup):
     entering = State()
@@ -25,7 +22,7 @@ class QueueDraftNavigation(BaseMiddleware):
         selected = getattr(data.get('handler'), 'callback', None)
         current = await state.get_state() if state else None
         # A stale inline picker must not cancel a newer operation.
-        picker_callbacks = {lab_selection_callback, passed_selection_callback}
+        picker_callbacks = {lab_selection_callback, passed_selection_callback, minutes_choice_callback}
         receivers = {LabCountFlow.entering.state: receive_lab_count,
                      LabCountFlow.minutes.state: receive_planned_minutes,
                      CompletionFlow.count.state: receive_passed_labs}
@@ -36,7 +33,8 @@ class QueueDraftNavigation(BaseMiddleware):
         return await handler(event, data)
 
 
-async def begin_lab_count(message, state, conn, session_id, *, action='join', position=None, telegram_id=None, subjects=None):
+async def begin_lab_count(message, state, conn, session_id, *, action='join', position=None, telegram_id=None,
+                          subjects=None, edit_message=None):
     from queue_bot.handlers.student import open_queue_screen
     uid = telegram_id if telegram_id is not None else message.from_user.id
     require_available(conn, uid)
@@ -55,11 +53,12 @@ async def begin_lab_count(message, state, conn, session_id, *, action='join', po
         await state.clear()
         await state.update_data(session_id=session_id)
         if action == 'join':
-            place, total = queues.join_queue(conn, uid, session_id, position)
-            note = f'✅ Ви записалися. Ваше місце: <b>{place}</b> із {total}.'
+            queues.join_queue(conn, uid, session_id, position)
+            note = '✅ Ви записалися.'
         else:
             note = 'Ця черга без лабораторних і лімітів часу.'
-        await open_queue_screen(message, conn, subjects, session_id=session_id, note=note, telegram_id=uid)
+        await open_queue_screen(message, conn, subjects, session_id=session_id, note=note, telegram_id=uid,
+                                edit_message=edit_message)
         return
     numbers = lab_catalog.read_numbers(entry['selected_labs']) if entry else None
     completed = set(lab_catalog.read_numbers(entry['passed_labs']) or []) if entry else set()
@@ -69,31 +68,17 @@ async def begin_lab_count(message, state, conn, session_id, *, action='join', po
     if action == 'time' and numbers:
         await state.update_data(lab_numbers=numbers)
         await state.set_state(LabCountFlow.minutes)
-        await prompt_minutes(message, session, numbers, conn=conn)
+        await prompt_minutes(message, session, numbers, conn=conn, edit_message=edit_message)
         return
     if action == 'time':
         await state.update_data(lab_action='edit')
     await state.set_state(LabCountFlow.entering)
     await start_picker(message, state, session, prefix='labpick',
                        allowed=[lab['number'] for lab in lab_catalog.labs_for_session(session, conn=conn) if lab['number'] not in completed],
-                       selected=numbers or [], conn=conn)
+                       selected=numbers or [], conn=conn, edit_message=edit_message)
 
 
-async def ask_lab_count(message, state, conn, subjects):
-    from queue_bot.handlers.student import ensure_session_id
-    sid = await ensure_session_id(message, state)
-    if sid:
-        await begin_lab_count(message, state, conn, sid, action='edit', subjects=subjects)
-
-
-async def ask_planned_minutes(message, state, conn, subjects):
-    from queue_bot.handlers.student import ensure_session_id
-    sid = await ensure_session_id(message, state)
-    if sid:
-        await begin_lab_count(message, state, conn, sid, action='time', subjects=subjects)
-
-
-async def prepare_minutes(message, state, conn, numbers):
+async def prepare_minutes(message, state, conn, numbers, edit_message=None):
     data = await state.get_data()
     session = queues.get_session(conn, data['session_id'])
     numbers = lab_catalog.validate_numbers(session, numbers, conn=conn)
@@ -101,7 +86,7 @@ async def prepare_minutes(message, state, conn, numbers):
         raise BotError('Оберіть лише доступні лабораторні.')
     await state.update_data(lab_numbers=numbers)
     await state.set_state(LabCountFlow.minutes)
-    await prompt_minutes(message, session, numbers, conn=conn)
+    await prompt_minutes(message, session, numbers, conn=conn, edit_message=edit_message)
 
 
 async def receive_lab_count(message, state, conn, subjects):
@@ -117,19 +102,34 @@ async def receive_lab_count(message, state, conn, subjects):
 async def lab_selection_callback(callback, state, conn, subjects):
     numbers = await selected_labs(callback, state, conn, subjects, LabCountFlow.entering.state, 'labpick')
     if numbers is not None:
-        await prepare_minutes(callback.message, state, conn, numbers)
+        await prepare_minutes(callback.message, state, conn, numbers, edit_message=callback.message)
 
 
-async def prompt_minutes(message, session, numbers, *, conn=None):
+async def prompt_minutes(message, session, numbers, *, conn=None, edit_message=None):
     limit = lab_catalog.selection_limit(session, numbers, conn=conn)
     choices = sorted({n for n in (5, 10, 15, 20, limit) if n <= limit})
-    await message.answer(f'⏱ <b>Скільки хвилин приблизно займе здача?</b>\n\n'
-                         f'Обрано: {lab_catalog.format_numbers(numbers)}. Максимальний ліміт: <b>{limit} хв</b>.\n'
-                         f'Введіть ціле число від <b>5 до {limit}</b>. Це тривалість вашої здачі, не очікування.',
-                         reply_markup=make_reply_keyboard([[str(n) for n in choices], ['🔙 Назад до черги']]))
+    sid = session['id']
+    markup = make_keyboard([[(f'{n} хв', f'qmin:{sid}:{n}') for n in choices], [(ui.CANCEL, f'queue:{sid}:open')]])
+    text = (f'⏱ <b>Скільки хвилин займе здача?</b>\n'
+            f'Обрано: ЛР {lab_catalog.format_numbers(numbers)} · ліміт {limit} хв.\n'
+            f'<i>Натисніть варіант або напишіть число від 5 до {limit}. Це час самої здачі, а не очікування.</i>')
+    await replace_or_send(message, text, markup, edit_message)
 
 
-async def receive_planned_minutes(message, state, conn, subjects):
+async def minutes_choice_callback(callback, state, conn, subjects):
+    """Кнопка з кількістю хвилин — те саме, що написати число."""
+    parts = (callback.data or '').split(':')
+    data = await state.get_data()
+    if (await state.get_state() != LabCountFlow.minutes.state or len(parts) != 3
+            or str(data.get('session_id')) != parts[1] or not parts[2].isdigit()):
+        await callback.answer('Цей вибір уже неактуальний. Відкрийте дію ще раз.', show_alert=True)
+        return
+    await callback.answer()
+    message = as_user(callback).model_copy(update={'text': parts[2]})
+    await receive_planned_minutes(message, state, conn, subjects, edit_message=callback.message)
+
+
+async def receive_planned_minutes(message, state, conn, subjects, edit_message=None):
     from queue_bot.handlers.student import open_queue_screen
     data = await state.get_data()
     sid, action = data.get('session_id'), data.get('lab_action')
@@ -147,9 +147,9 @@ async def receive_planned_minutes(message, state, conn, subjects):
         return
     try:
         if action == 'join':
-            place, total = queues.join_queue(conn, message.from_user.id, sid, data.get('lab_position'),
-                                             lab_numbers=numbers, planned_minutes=minutes)
-            note = f'✅ Ви записалися. Ваше місце: <b>{place}</b> із {total}.'
+            queues.join_queue(conn, message.from_user.id, sid, data.get('lab_position'),
+                              lab_numbers=numbers, planned_minutes=minutes)
+            note = '✅ Ви записалися.'
         elif action == 'time':
             queues.set_own_planned_minutes(conn, message.from_user.id, sid, minutes,
                                            expected_entry_id=data['lab_entry_id'], expected_revision=data['lab_revision'])
@@ -161,4 +161,4 @@ async def receive_planned_minutes(message, state, conn, subjects):
     finally:
         await state.clear()
         await state.update_data(session_id=sid)
-    await open_queue_screen(message, conn, subjects, sid, note=note)
+    await open_queue_screen(message, conn, subjects, sid, note=note, edit_message=edit_message)

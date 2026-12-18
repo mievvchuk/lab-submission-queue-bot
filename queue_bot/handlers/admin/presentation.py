@@ -1,4 +1,6 @@
 """Admin presentation handlers."""
+from queue_bot.handlers import ui
+from queue_bot.handlers.common import make_keyboard
 from queue_bot.services import schedule
 
 from .common import (
@@ -29,126 +31,141 @@ def get_open_session(conn, session_id: int):
 
 
 
-def get_admin_queue_menu(is_open: bool, *, consultation=False, active=False, scheduled=False) -> ReplyKeyboardMarkup:
-    rows = [
-        ["➕ Додати студентів", "🔢 Порядок черги"],
-        ["👤 Режим студента", "🔄 Оновити"],
-        ["🗑 Видалити чергу"],
-        ["🔙 Назад", "🔙 В адмін-панель"],
+def _aq(sid, text, action):
+    return (text, f'aq:{sid}:{action}')
+
+
+def admin_queue_keyboard(session, *, active=False, scheduled=False):
+    """Керування чергою: основні дії зверху, видалення окремо внизу."""
+    sid = session['id']
+    rows = []
+    if session['queue_type'] == 'consultation':
+        if active:
+            rows.append([_aq(sid, '⏹ Зупинити консультацію', 'cstop')])
+        elif scheduled:
+            rows.append([_aq(sid, '✏️ Змінити запуск', 'cedit'), _aq(sid, '❌ Скасувати запуск', 'ccancel')])
+        else:
+            rows.append([_aq(sid, '▶️ Запустити консультацію', 'cstart')])
+    rows += [
+        [_aq(sid, '➕ Додати студентів', 'add'), _aq(sid, '👥 Студенти й порядок', 'students')],
+        [_aq(sid, '👁 Як бачить студент', 'student'), _aq(sid, ui.REFRESH, 'refresh')],
+        [_aq(sid, ui.BACK, 'list')],
+        [_aq(sid, '🗑 Видалити чергу', 'delete')],
     ]
-    if consultation:
-        controls = [['⏹ Зупинити консультацію']] if active else ([['✏️ Змінити запуск консультації', '❌ Скасувати запуск консультації']] if scheduled else [['▶️ Запуск консультації']])
-        rows = controls + rows
-    return make_reply_keyboard(rows)
+    return make_keyboard(rows)
 
 
-
-def get_admin_student_menu(is_blocked: bool) -> ReplyKeyboardMarkup:
-    block_btn = "🟢 Розблокувати" if is_blocked else "⛔ Заблокувати"
-    rows = [
-        ["⬆️ Вище", "⬇️ Нижче"],
-        ['⏳ Бан на N днів'],
-        ["🔢 Задати номер", "✏️ Змінити ім'я"],
-        [block_btn, "✅ Позначити «Здав»"],
-        ["❌ Видалити з черги"],
-        ["🔙 До списку студентів", "🔙 Назад"],
-    ]
-    return make_reply_keyboard(rows)
-
-
-
-async def open_admin_queue_manager(message: Message, conn, subjects, session_id: int, note: str = "", state=None, *, refresh=False):
+async def open_admin_queue_manager(message: Message, conn, subjects, session_id: int, note: str = "", state=None, *,
+                                   refresh=False, edit_message=None, markup=None):
+    """Картка керування чергою — одне повідомлення з інлайн-кнопками."""
     if state is not None:
         from queue_bot.handlers.navigation import AdminNavigation
         await state.set_state(AdminNavigation.queue)
         await state.update_data(session_id=session_id, ui_mode='admin')
     session = get_open_session(conn, session_id)
     entries = queues.get_entries(conn, session_id)
-    from queue_bot.services import attendance
-    text = '⚡ <b>Режим адміна</b>\n\n' + format_queue(
+    from queue_bot.services import attendance, consultations
+    text = '🛡 <b>Керування чергою</b>\n' + format_queue(
         subjects, session, entries, show_id=True, lesson=attendance.view(conn, session_id, message.from_user.id),
         pair_plans=schedule.read_queue_pair_plans(conn), conn=conn,
     )
     from queue_bot.handlers.attendance import lesson_summary
     text += lesson_summary(conn, session_id, message.from_user.id)
-    from queue_bot.services import consultations
     plan = consultations.get_plan(conn, session_id) if session['queue_type'] == 'consultation' else None
     if plan and plan['status'] in ('expired', 'cancelled'):
         text += '\n\nЗапланований запуск не відбувся. За потреби заплануйте консультацію ще раз.'
     if note:
         text = f"{note}\n\n{text}"
+    if markup is None:
+        markup = admin_queue_keyboard(session, active=bool(attendance.active_run(conn, session_id)),
+                                      scheduled=bool(plan and plan['status'] == 'pending'))
     from queue_bot.handlers import queue_messages
     uid = message.from_user.id
-    menu = get_admin_queue_menu(session['status'] == 'open',
-        consultation=session['queue_type'] == 'consultation', active=bool(attendance.active_run(conn, session_id)),
-        scheduled=bool(plan and plan['status'] == 'pending'))
-    if refresh and session['queue_type'] == 'consultation':
-        await message.answer('Керування консультацією', reply_markup=menu)
-    if refresh and await queue_messages.refresh(message, conn, uid, session_id, 'admin', text):
+    if (refresh or edit_message is not None) and await queue_messages.refresh(
+            message, conn, uid, session_id, 'admin', text, markup=markup, target=edit_message):
         return
-    if not refresh:
-        await message.answer('Керування чергою', reply_markup=menu)
-    sent = await message.answer(text)
+    sent = await message.answer(text, reply_markup=markup)
     queue_messages.remember(conn, sent, uid, session_id, 'admin')
 
 
+STUDENTS_PAGE_SIZE = 8
 
-async def open_admin_student_list(message: Message, conn, subjects, session_id: int, note: str = "", page: int = 1):
+
+async def open_admin_student_list(message: Message, conn, subjects, session_id: int, note: str = "", page: int = 1,
+                                  *, edit_message=None):
     session = get_open_session(conn, session_id)
     entries = queues.get_entries(conn, session_id)
     from queue_bot.services import attendance
     lesson = attendance.view(conn, session_id, message.from_user.id)
     entries = attendance.display_entries(entries, lesson)
     if not entries:
-        await open_admin_queue_manager(message, conn, subjects, session_id, note="У черзі немає студентів.")
+        await open_admin_queue_manager(message, conn, subjects, session_id, note="У черзі немає студентів.",
+                                       edit_message=edit_message)
         return
-    page_entries, cur_page, total_pages = paginate(entries, page, per_page=8)
-    rows = [[f"👤 {format_entry(e, show_id=True, conn=conn)}"] for e in page_entries]
-    markup = get_paginated_reply_keyboard(rows, cur_page, total_pages, back_text="🔙 Назад до черги")
-    text = format_queue(
-        subjects, session, entries, show_id=True, lesson=lesson, pair_plans=schedule.read_queue_pair_plans(conn), conn=conn,
-    )
-    text += "\n\nОберіть студента для дій на кнопках внизу 👇"
+    page_entries, cur_page, total_pages = paginate(entries, page, per_page=STUDENTS_PAGE_SIZE)
+    rows = []
+    for entry in page_entries:
+        name = entry['full_name'] or 'вільне місце'
+        rows.append([(f"{entry['position']}. {name}", f"ae:{entry['id']}:open")])
+    nav = []
+    if cur_page > 1:
+        nav.append(_aq(session_id, ui.PREV_PAGE, f'students:{cur_page - 1}'))
+    if total_pages > 1:
+        nav.append(_aq(session_id, f'{cur_page}/{total_pages}', f'students:{cur_page}'))
+    if cur_page < total_pages:
+        nav.append(_aq(session_id, ui.NEXT_PAGE, f'students:{cur_page + 1}'))
+    if nav:
+        rows.append(nav)
+    rows.append([_aq(session_id, ui.BACK, 'open')])
+    subject, teacher = session_names(subjects, session)
+    text = f"👥 <b>Студенти в черзі</b>\n{html.escape(subject)} · {html.escape(teacher)}\n\nОберіть студента, щоб змінити місце чи позначити здачу."
     if note:
         text = f"{note}\n\n{text}"
-    await message.answer(text, reply_markup=markup)
+    from queue_bot.handlers.common import replace_or_send
+    await replace_or_send(message, text, make_keyboard(rows), edit_message)
 
 
+def admin_student_keyboard(entry, user, run=None):
+    """Дії зі студентом, згруповані за змістом; видалення — окремо внизу."""
+    eid = entry['id']
+    def b(text, action):
+        return (text, f'ae:{eid}:{action}')
+    rows = [[b('⬆️ Вище', 'up'), b('⬇️ Нижче', 'down'), b('🔢 На місце…', 'num')],
+            [b('✅ Позначити «Здав»', 'passed')]]
+    if user:
+        rows.append([b("✏️ Ім'я", 'name'), b('🟢 Розблокувати' if user['is_blocked'] else '⛔ Заблокувати', 'block'),
+                     b('⏳ Бан', 'ban')])
+    if run:
+        rows.append([(label, f'attadmin:{eid}:{run["id"]}:{action}') for label, action in
+                     [('🙋 На місці', 'present'), ('⏭ Пропустити', 'skipped'), ('🏁 Завершити підхід', 'finish')]])
+    rows.append([b(ui.BACK, 'list')])
+    rows.append([b('❌ Прибрати з черги', 'remove')])
+    return make_keyboard(rows)
 
-async def open_admin_student_manager(message: Message, conn, subjects, entry_id: int, note: str = ""):
+
+async def open_admin_student_manager(message: Message, conn, subjects, entry_id: int, note: str = "", *, edit_message=None):
     entry = queues.get_entry(conn, entry_id)
     if entry is None or entry["status"] != "active":
         raise BotError("Запис не знайдено або він уже неактивний.")
     session = get_open_session(conn, entry["session_id"])
     subject, teacher = session_names(subjects, session)
-
-    user = None
-    if entry["user_id"]:
-        user = conn.execute("SELECT * FROM users WHERE id = ?", (entry["user_id"],)).fetchone()
-
-    lines = []
-    lines.append(f"📚 <b>{html.escape(subject)} — {html.escape(teacher)}</b>")
-    user_name = html.escape(user["full_name"]) if user else "— вільне місце —"
-    tg_info = f" <code>[ID: {user['telegram_id']}]</code>" if user and user["telegram_id"] and user["telegram_id"] > 0 else " [без TG]"
-    status_info = "⛔ Заблокований" if user and user["is_blocked"] else "✅ Активний"
-    lines.append(f"👤 Студент: <b>{user_name}</b>{tg_info} — {status_info}")
-    lines.append(f"📍 Поточна позиція в черзі: <b>{entry['position']}</b>")
-    lines.append("")
-    lines.append("Оберіть дію на кнопках внизу 👇")
+    user = conn.execute("SELECT * FROM users WHERE id = ?", (entry["user_id"],)).fetchone() if entry["user_id"] else None
+    user_name = html.escape(user["full_name"]) if user else "вільне місце"
+    tg_info = f" <code>[ID: {user['telegram_id']}]</code>" if user and user["telegram_id"] and user["telegram_id"] > 0 else ""
+    lines = [f"👤 <b>{user_name}</b>{tg_info}",
+             f"📋 {html.escape(subject)} · {html.escape(teacher)}",
+             f"📍 Місце в черзі: <b>{entry['position']}</b>"]
+    if user and user["is_blocked"]:
+        lines.append("⛔ Заблокований")
+    from queue_bot.services import attendance
+    run = attendance.active_run(conn, entry['session_id'])
+    if run:
+        lines.append("⚡ Іде здача — можна змінити готовність студента.")
     text = "\n".join(lines)
     if note:
         text = f"{note}\n\n{text}"
-
-    is_blocked = bool(user and user["is_blocked"])
-    await message.answer(text, reply_markup=get_admin_student_menu(is_blocked))
-    from queue_bot.services import attendance
-    if attendance.active_run(conn, entry['session_id']):
-        from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-        await message.answer('Готовність на цій парі:', reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=label, callback_data=f'attadmin:{entry_id}:{attendance.active_run(conn, entry["session_id"])["id"]}:{action}')]
-            for label, action in [('✅ Підтвердити присутність', 'present'), ('⏭ Пропустити на цій парі', 'skipped'),
-                                  ('🏁 Завершити підхід з рештою робіт', 'finish')]]))
-
+    from queue_bot.handlers.common import replace_or_send
+    await replace_or_send(message, text, admin_student_keyboard(entry, user, run), edit_message)
 
 
 def format_user_card(user) -> str:
@@ -201,4 +218,4 @@ async def show_users_list(message: Message, state: FSMContext, conn):
     if not users_list:
         await message.answer("Користувачів у базі ще немає.", reply_markup=get_admin_users_menu())
         return
-    await send_user_rows(message, users_list, f"👥 <b>Користувачі</b> · Усього: {len(users_list)}", '🔙 В адмін-панель')
+    await send_user_rows(message, users_list, f"👥 <b>Користувачі</b> · Усього: {len(users_list)}", ui.BACK)

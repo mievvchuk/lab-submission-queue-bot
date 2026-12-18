@@ -93,7 +93,7 @@ def rows_to_replacements(rows: list[dict], group_name: str) -> list[dict]:
         if target not in current:
             continue
         hours = str(row.get("lessons") or "")
-        exam = replacements.is_exam(row.get("subject")) and ":" in hours
+        exam = replacements.is_exam(row.get("subject")) and (":" in hours or "." in hours)
         pairs = [replacements.exam_slot(hours)[0]] if exam else lesson_pairs(hours)
         if not pairs:
             raise BotError(f"Не вдалося прочитати номер пари «{row.get('lessons')}» для {group_name}. Внесіть заміну вручну.")
@@ -740,7 +740,7 @@ def _parse_result(result, group_name: str, next_work_date: str, allow_empty: boo
                 raise BotError("Не вдалося прочитати предмет заміни. Перевірте таблицю.")
             hours = str(r.get("lessons") or r.get("lessonNumber") or "")
             clock = None
-            if replacements.is_exam(subj_raw) and ":" in hours:
+            if replacements.is_exam(subj_raw) and (":" in hours or "." in hours):
                 pair_num, clock = replacements.exam_slot(hours)
             else:
                 pair_num = normalize_lesson_pair(r.get("lessonNumber"), r.get("lessons", ""))

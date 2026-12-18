@@ -1,6 +1,7 @@
 """Add laboratory titles and multiple works to a selected subject."""
 import html
 
+from queue_bot.handlers import ui
 from aiogram import F, Router
 from aiogram.filters import StateFilter
 from aiogram.fsm.state import State, StatesGroup
@@ -21,13 +22,12 @@ class AdminLabs(StatesGroup):
 
 
 @router.message(StateFilter('*'), F.text == '🧪 Лабораторні')
-@router.message(StateFilter(AdminLabs), F.text == '🔙 Обрати інший предмет')
 async def choose_subject(message, state, subjects):
     await state.clear()
     await state.set_state(AdminLabs.subject)
     rows = [[f'🧪 {subject["name"]}'] for subject in subjects]
     await message.answer('Оберіть предмет для керування лабораторними:',
-        reply_markup=make_reply_keyboard(rows+[['🔙 До предметів']]))
+        reply_markup=make_reply_keyboard(rows+[[ui.BACK]]))
 
 
 async def current_subject(state, subjects):
@@ -46,7 +46,7 @@ async def show_subject(message, state, conn, subjects, note=''):
     if not labs:
         lines.append('Лабораторних ще немає. Додайте одну роботу або список.')
     await message.answer('\n'.join(lines).strip(), reply_markup=make_reply_keyboard([
-        ['➕ Додати / змінити лабораторні'], ['🔙 Обрати інший предмет', '🔙 До предметів']]))
+        ['➕ Додати / змінити лабораторні'], [ui.BACK]]))
 
 
 @router.message(AdminLabs.subject, F.text.startswith('🧪 '))
@@ -59,7 +59,6 @@ async def subject_selected(message, state, conn, subjects):
     await show_subject(message, state, conn, subjects)
 
 
-@router.message(StateFilter(AdminLabs), F.text == '🔙 До лабораторних')
 async def back(message, state, conn, subjects):
     await state.update_data(labs_batch=None)
     await show_subject(message, state, conn, subjects)
@@ -78,7 +77,7 @@ async def enter_batch(message, state, subjects):
         'Для наявного номера оновиться назва, а час збережеться, якщо його не вказувати. '
         'Новій роботі без указаного часу буде задано 20 хв. До 20 робіт на предмет. '
         'Перед збереженням покажу список для перевірки.',
-        reply_markup=make_reply_keyboard([['🔙 До лабораторних']]))
+        reply_markup=make_reply_keyboard([[ui.BACK]]))
 
 
 @router.message(AdminLabs.batch, F.text)
@@ -92,7 +91,7 @@ async def preview_batch(message, state, conn, subjects):
     lines += [f'№{lab["number"]} — {html.escape(lab["title"])} · до {lab["max_minutes"]} хв' for lab in labs]
     lines += ['', 'Інші лабораторні цього предмета залишаться у списку.']
     await message.answer('\n'.join(lines), reply_markup=make_reply_keyboard([
-        ['✅ Зберегти лабораторні'], ['✏️ Виправити список', '🔙 До лабораторних']]))
+        ['✅ Зберегти лабораторні'], ['✏️ Виправити список', ui.BACK]]))
 
 
 @router.message(AdminLabs.confirm, F.text == '✅ Зберегти лабораторні')

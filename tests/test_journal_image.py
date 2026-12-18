@@ -1,6 +1,6 @@
 from io import BytesIO
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from queue_bot.services import journal_image
 from queue_bot.services.journal_layout import layout
@@ -82,3 +82,42 @@ def test_overview_images_paginate_large_reports_and_preserve_privacy():
         with Image.open(BytesIO(content)) as image:
             assert image.format == "PNG" and image.width + image.height < 10000
             image.verify()
+
+
+def test_pixel_overview_renders_both_attestations_and_exact_work_marks(monkeypatch):
+    from queue_bot.services import journal_overview_image as report
+
+    labels = []
+    original = ImageDraw.ImageDraw.text
+
+    def text(draw, point, label, *args, **kwargs):
+        labels.append(label)
+        return original(draw, point, label, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", text)
+    sections = [("Філософія", [(1, "Есе", (0, 4.25, None)), (2, "Тест", (5,)), (None, "Раніше", (3,))]),
+                ("Без оцінок", []), ("Курсова робота", [(None, "Курсова робота", (5,))])]
+    summaries = {"Філософія": {"1": {"average": 4.49}, "2": {"average": 4.50}},
+                 "Без оцінок": {"1": {}, "2": {}}, "Курсова робота": {"all": {"average": 5}}}
+    content, = report.render_personal("Тестовий студент", "2026-2027:1", sections, summaries)
+    with Image.open(BytesIO(content)) as image:
+        assert image.format == "PNG"
+        assert image.getpixel((0, 0)) != (255, 255, 255)
+    assert {"ПІКСА / 8-БІТНИЙ ЖУРНАЛ", "А1  4", "А2  5", "0", "4,25", "—", "Есе",
+            "Тест", "Раніше", "Без оцінок", "Курсова робота"} <= set(labels)
+
+
+def test_pixel_overview_preserves_unusually_wide_legacy_rows(monkeypatch):
+    from queue_bot.services import journal_overview_image as report
+
+    seen = []
+    original = ImageDraw.ImageDraw.text
+
+    def text(draw, point, label, *args, **kwargs):
+        seen.append(label)
+        return original(draw, point, label, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", text)
+    report.render_personal("Тестовий студент", "2026-2027:1",
+                           [("Історія", [(None, "Робота", tuple(range(7)))])])
+    assert {str(n) for n in range(7)} <= set(seen)

@@ -5,7 +5,7 @@ import pytest
 from aiogram.fsm.storage.base import StorageKey
 
 from queue_bot.handlers.consultations import parse_time
-from queue_bot.handlers.admin.presentation import get_admin_queue_menu
+from queue_bot.handlers.admin.presentation import admin_queue_keyboard
 from queue_bot.services import attendance, consultations, queues, admins
 from queue_bot.services.errors import BotError
 from queue_bot.services.schedule import UK_TZ
@@ -177,7 +177,7 @@ async def test_cancelled_form_does_not_change_plan_and_non_admin_cannot_start(co
     await select(app, sid)
     await send(app, '✏️ Змінити запуск консультації')
     await send(app, '⏳ Через кілька хвилин')
-    await send(app, '🔙 Назад до черги')
+    await send(app, '⬅️ Назад')
     assert consultations.get_plan(conn, sid) == original
     await select(app, sid, uid=1)
     await send(app, '▶️ Запуск консультації', uid=1)
@@ -186,10 +186,13 @@ async def test_cancelled_form_does_not_change_plan_and_non_admin_cannot_start(co
 
 
 def test_consultation_controls_are_absent_from_normal_lessons():
-    normal = [b.text for r in get_admin_queue_menu(True).keyboard for b in r]
-    consultation = [b.text for r in get_admin_queue_menu(True, consultation=True).keyboard for b in r]
-    assert '▶️ Запуск консультації' not in normal
-    assert '▶️ Запуск консультації' in consultation
+    def labels(queue_type, **flags):
+        markup = admin_queue_keyboard({'id': 1, 'queue_type': queue_type}, **flags)
+        return {b.text: b.callback_data for r in markup.inline_keyboard for b in r}
+    assert not any('консультац' in text for text in labels('lesson'))
+    assert labels('consultation')['▶️ Запустити консультацію'] == 'aq:1:cstart'
+    assert labels('consultation', active=True)['⏹ Зупинити консультацію'] == 'aq:1:cstop'
+    assert {'✏️ Змінити запуск', '❌ Скасувати запуск'} <= set(labels('consultation', scheduled=True))
 
 
 @pytest.mark.asyncio
@@ -218,4 +221,4 @@ async def test_custom_duration_stop_and_refresh_after_timer_start(conn, consulta
     await open_admin_queue_manager(message, conn, app[0]['subjects'], sid, refresh=True)
     menu = next(call.args[0].reply_markup for call in reversed(app[1].call_args_list)
                 if getattr(call.args[0], 'reply_markup', None))
-    assert '⏹ Зупинити консультацію' in [b.text for row in menu.keyboard for b in row]
+    assert '⏹ Зупинити консультацію' in [b.text for row in menu.inline_keyboard for b in row]

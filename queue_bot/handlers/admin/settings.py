@@ -1,4 +1,5 @@
 """Admin settings handlers."""
+from queue_bot.handlers import ui
 from .common import (
     AdminManageState,
     AdminPanelState,
@@ -29,7 +30,7 @@ async def admins_menu(message: Message, state: FSMContext, conn=None):
     await state.set_state(AdminManageState.in_admins_menu)
     rows = [
         ["📋 Список адміністраторів", "➕ Додати адміністратора"],
-        ["❌ Видалити адміністратора", "🔙 До налаштувань"],
+        ["❌ Видалити адміністратора", ui.BACK],
     ]
     await message.answer("Керування адміністраторами. Оберіть дію на кнопках внизу 👇", reply_markup=make_reply_keyboard(rows))
 
@@ -46,7 +47,7 @@ async def list_admins_message(message: Message, conn, state: FSMContext):
         lines.append(f"• <b>{html.escape(name)}</b> (<code>{r['telegram_id']}</code>)")
     rows = [
         ["➕ Додати адміністратора", "❌ Видалити адміністратора"],
-        ["🔙 До адміністраторів"],
+        [ui.BACK],
     ]
     await message.answer("\n".join(lines), reply_markup=make_reply_keyboard(rows))
 
@@ -55,19 +56,16 @@ async def list_admins_message(message: Message, conn, state: FSMContext):
 async def ask_admin_id(message: Message, state: FSMContext, conn=None):
     admins.require_owner(conn, message.from_user.id)
     await state.set_state(AdminManageState.add_admin_id)
-    rows = [["↩️ Скасувати", "🔙 Назад"]]
+    rows = [[ui.CANCEL]]
     await message.answer("Введіть числовий Telegram ID нового адміністратора:", reply_markup=make_reply_keyboard(rows))
 
 
 
 async def receive_admin_id(message: Message, state: FSMContext, conn):
     admins.require_owner(conn, message.from_user.id)
-    if message.text in {"↩️ Скасувати", "🔙 Скасувати", "🔙 Назад"}:
-        await admins_menu(message, state, conn=conn)
-        return
     text = message.text.strip()
     if not text.isdigit() or int(text) <= 0:
-        await message.answer("Telegram ID — це число. Спробуйте ще раз або натисніть «↩️ Скасувати»:")
+        await message.answer("Telegram ID — це число. Спробуйте ще раз або натисніть «✖️ Скасувати»:")
         return
     new_admin_id = int(text)
     if admins.is_admin(conn, new_admin_id):
@@ -89,7 +87,7 @@ async def choose_admin_to_remove(message: Message, state: FSMContext, conn):
             continue
         name = r["full_name"] or "без реєстрації"
         rows.append([f"❌ Видалити: {name} ({r['telegram_id']})"])
-    rows.append(["↩️ Скасувати", "🔙 Назад"])
+    rows.append([ui.CANCEL])
     await state.set_state(AdminManageState.select_admin_to_remove)
     await message.answer("Оберіть адміністратора для видалення на кнопках внизу 👇", reply_markup=make_reply_keyboard(rows))
 
@@ -123,8 +121,8 @@ async def start_broadcast_flow(message: Message, state: FSMContext, conn):
         f"📢 <b>Розсилка повідомлення всім користувачам</b>\n\n"
         f"Зареєстровано активних користувачів: <b>{len(uids)}</b>.\n\n"
         "Надішліть текст оголошення (підтримується HTML-розмітка: <code>&lt;b&gt;жирний&lt;/b&gt;</code> тощо):\n"
-        "Або натисніть «🔙 Скасувати» нижче 👇",
-        reply_markup=make_reply_keyboard([["🔙 Скасувати"]]),
+        "Або натисніть «✖️ Скасувати» нижче 👇",
+        reply_markup=make_reply_keyboard([[ui.CANCEL]]),
     )
 
 
@@ -132,13 +130,9 @@ async def start_broadcast_flow(message: Message, state: FSMContext, conn):
 async def preview_broadcast_message(message: Message, state: FSMContext, conn):
     from .settings import admin_category_settings
     admins.require_owner(conn, message.from_user.id)
-    if message.text in {"🔙 Скасувати", "🔙 Назад", "↩️ Скасувати"}:
-        await state.clear()
-        await admin_category_settings(message, state, conn=conn)
-        return
     text = message.text.strip()
     if not text:
-        await message.answer("Введіть текст оголошення або натисніть «🔙 Скасувати»:")
+        await message.answer("Введіть текст оголошення або натисніть «✖️ Скасувати»:")
         return
 
     from queue_bot.services.updates import get_active_user_ids
@@ -150,7 +144,7 @@ async def preview_broadcast_message(message: Message, state: FSMContext, conn):
         f"👀 <b>Попередній перегляд оголошення:</b>\n\n{text}\n\n"
         f"➖➖➖➖➖➖➖➖\n"
         f"Надіслати це повідомлення усім <b>{len(uids)}</b> користувачам?",
-        reply_markup=make_reply_keyboard([["✅ Надіслати всім"], ["🔙 Скасувати"]]),
+        reply_markup=make_reply_keyboard([["✅ Надіслати всім"], [ui.CANCEL]]),
     )
 
 
@@ -158,12 +152,8 @@ async def preview_broadcast_message(message: Message, state: FSMContext, conn):
 async def perform_broadcast(message: Message, state: FSMContext, conn):
     from .settings import admin_category_settings
     admins.require_owner(conn, message.from_user.id)
-    if message.text in {"🔙 Скасувати", "🔙 Назад", "↩️ Скасувати"}:
-        await state.clear()
-        await admin_category_settings(message, state, conn=conn)
-        return
     if message.text != "✅ Надіслати всім":
-        await message.answer("Оберіть дію на кнопках: «✅ Надіслати всім» або «🔙 Скасувати» 👇")
+        await message.answer("Оберіть дію на кнопках: «✅ Надіслати всім» або «✖️ Скасувати» 👇")
         return
 
     data = await state.get_data()
@@ -203,7 +193,7 @@ async def start_maintenance_prompt(message: Message, state: FSMContext, conn):
     keyboard = make_reply_keyboard([
         ["через 15 хв", "через 30 хв"],
         ["через 1 год", "через 2 год"],
-        ["🔙 Скасувати"],
+        [ui.CANCEL],
     ])
     await message.answer(
         "🛠 <b>Увімкнення режиму технічних робіт</b>\n\n"
@@ -216,15 +206,6 @@ async def start_maintenance_prompt(message: Message, state: FSMContext, conn):
 
 async def process_maintenance_time_entry(message: Message, state: FSMContext, conn):
     admins.require_owner(conn, message.from_user.id)
-    if message.text in {"🔙 Скасувати", "🔙 Назад"}:
-        await state.set_state(AdminPanelState.in_settings_menu)
-        from queue_bot.services.maintenance import is_maintenance_active
-        await message.answer(
-            "Скасовано. Режим техробіт не увімкнено.",
-            reply_markup=get_admin_settings_menu(is_maintenance=is_maintenance_active(conn)),
-        )
-        return
-
     from queue_bot import config
     from datetime import datetime, timedelta
     from zoneinfo import ZoneInfo

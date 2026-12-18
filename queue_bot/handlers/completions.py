@@ -12,7 +12,8 @@ class CompletionFlow(StatesGroup):
     count = State()
 
 
-async def begin_completion(message, state, conn, session_id, *, telegram_id=None, subjects=None, end_consultation=False):
+async def begin_completion(message, state, conn, session_id, *, telegram_id=None, subjects=None, end_consultation=False,
+                           edit_message=None):
     from queue_bot.handlers.student import open_queue_screen
     uid = telegram_id if telegram_id is not None else message.from_user.id
     require_available(conn, uid)
@@ -24,7 +25,8 @@ async def begin_completion(message, state, conn, session_id, *, telegram_id=None
         raise BotError('Ви не записані в цю чергу.')
     labs_available = bool(lab_catalog.labs_for_session(session, conn=conn))
     pending = lab_catalog.read_numbers(entry['selected_labs']) if labs_available else None
-    consultation = session['queue_type'] == 'consultation' or session['subject_id'] == 7
+    from queue_bot.handlers.queue_card import is_consultation
+    consultation = is_consultation(session)
     if end_consultation and not consultation:
         raise BotError('Ця дія доступна лише для консультації.')
     if not pending or end_consultation:
@@ -33,18 +35,19 @@ async def begin_completion(message, state, conn, session_id, *, telegram_id=None
         await state.clear()
         await state.update_data(session_id=session_id)
         await notify_next_students(message.bot, conn, subjects, session_id, removed_position=old_position)
-        note = '✅ Здачу позначено. Вас знято з черги.' if labs_available and not consultation else '✅ Консультацію / запис завершено.'
-        await open_queue_screen(message, conn, subjects, session_id, note=note, telegram_id=uid)
+        note = '✅ Здачу позначено. Вас знято з черги.' if labs_available and not consultation else '✅ Консультацію завершено.'
+        await open_queue_screen(message, conn, subjects, session_id, note=note, telegram_id=uid, edit_message=edit_message)
         return
     await state.update_data(session_id=session_id, passed_entry_id=entry['id'], passed_revision=entry['entry_revision'])
     if len(pending) == 1:
-        await finish_selection(message, state, conn, subjects, pending, telegram_id=uid)
+        await finish_selection(message, state, conn, subjects, pending, telegram_id=uid, edit_message=edit_message)
         return
     await state.set_state(CompletionFlow.count)
-    await start_picker(message, state, session, prefix='labdone', allowed=pending, selected=[], conn=conn)
+    await start_picker(message, state, session, prefix='labdone', allowed=pending, selected=[], conn=conn,
+                       edit_message=edit_message)
 
 
-async def finish_selection(message, state, conn, subjects, numbers, *, telegram_id=None, bot=None):
+async def finish_selection(message, state, conn, subjects, numbers, *, telegram_id=None, bot=None, edit_message=None):
     from queue_bot.handlers.student import open_queue_screen
     uid = telegram_id if telegram_id is not None else message.from_user.id
     data = await state.get_data()
@@ -62,11 +65,11 @@ async def finish_selection(message, state, conn, subjects, numbers, *, telegram_
     if remaining:
         note = (f'✅ Здано: {lab_catalog.format_numbers(numbers)}. '
                 f'Залишилось: <b>{lab_catalog.format_numbers(remaining)}</b>.\n'
-                'Якщо продовжуєте здавати, місце збережено. Коли закінчите, натисніть «Завершити підхід». Решта робіт перейде в кінець черги.')
+                'Місце збережено. Коли закінчите, натисніть «🏁 Завершити підхід» — решта робіт перейде в кінець черги.')
     else:
         note = '✅ Усі вибрані лабораторні здані. Вас знято з черги.'
         await notify_next_students(bot or message.bot, conn, subjects, sid, removed_position=old_position)
-    await open_queue_screen(message, conn, subjects, sid, note=note, telegram_id=uid)
+    await open_queue_screen(message, conn, subjects, sid, note=note, telegram_id=uid, edit_message=edit_message)
 
 
 async def receive_passed_labs(message, state, conn, subjects):
@@ -86,4 +89,4 @@ async def passed_selection_callback(callback, state, conn, subjects):
     numbers = await selected_labs(callback, state, conn, subjects, CompletionFlow.count.state, 'labdone')
     if numbers is not None:
         await finish_selection(callback.message, state, conn, subjects, numbers,
-                               telegram_id=callback.from_user.id, bot=callback.bot)
+                               telegram_id=callback.from_user.id, bot=callback.bot, edit_message=callback.message)

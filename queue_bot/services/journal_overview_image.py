@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from io import BytesIO
+from itertools import groupby
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -77,60 +78,179 @@ def _heading(draw, title, subtitle, period, fonts, width):
     draw.text((_PAD, 83), f"{year} · семестр {semester}", font=small, fill=_MUTED)
 
 
+# Personal-only palette. Group reports deliberately retain the plain table.
+_PIXEL_BG = "#211431"
+_PIXEL_FRAME = "#a56ef1"
+_PIXEL_SURFACE = "#332449"
+_PIXEL_LINE = "#634c82"
+_PIXEL_TEXT = "#fff2dd"
+_PIXEL_MUTED = "#d1bde8"
+_PIXEL_ACCENTS = ("#ffd082", "#93f7d6", "#b9a6ff", "#ffb4d4")
+_PIXEL_ICONS = (
+    (".##..##.", "#..##..#", "#...#..#", "#...#..#", "###.####", "...##..."),
+    ("..#..#..", ".#....#.", "#..##..#", ".#....#.", "..#..#..", "########"),
+    (".######.", "##....##", ".######.", "##....##", ".######.", "........"),
+    ("..###...", "..#.#...", "..###...", "...#....", "#######.", "#.....#."),
+)
+_PIXEL_ROW_H = 38
+_PIXEL_GRADES = 5
+
+
 def _personal_pages(sections):
     pages, page = [], []
     for name, rows in sections:
-        rows = rows or [(None, "Оцінок ще немає", ())]
-        # Keep each heading with at least its first work. Repeat it after a page break.
         if len(page) + 2 > _PERSONAL_ROWS:
             pages.append(page)
             page = []
         page.append((True, (None, name, ())))
-        for row in rows:
-            if len(page) == _PERSONAL_ROWS:
-                pages.append(page)
-                page = [(True, (None, name + " (продовження)", ()))]
-            page.append((False, row))
+        for attestation, title, values in rows or [(None, "Оцінок ще немає", ())]:
+            for start in range(0, len(values) or 1, _PIXEL_GRADES):
+                if len(page) == _PERSONAL_ROWS:
+                    pages.append(page)
+                    page = [(True, (None, name + " (продовження)", ()))]
+                label = title if not start else f"{title} · {start + 1}–{min(start + _PIXEL_GRADES, len(values))}"
+                page.append((False, (attestation, label, values[start:start + _PIXEL_GRADES])))
     return pages + ([page] if page else [])
 
 
-def render_personal(student, period, sections):
-    pages = _personal_pages(sections) or [[(False, (None, "Предметів поки немає", ()))]]
-    big, small, body, score = _fonts(30, 18, 20, 22)
+def _pixel_block(draw, box, fill, step=7):
+    x, y, right, bottom = box
+    draw.polygon(((x + step, y), (right - step, y), (right - step, y + step),
+                  (right, y + step), (right, bottom - step), (right - step, bottom - step),
+                  (right - step, bottom), (x + step, bottom), (x + step, bottom - step),
+                  (x, bottom - step), (x, y + step), (x + step, y + step)), fill=fill)
+
+
+def _pixel_cards(lines):
+    """Keep the original subject and row order within each attestation."""
+    def section_key(item):
+        return item[0]
+
+    heading = None
+    for is_heading, group in groupby(lines, key=section_key):
+        if is_heading:
+            heading = next(group)[1][1]
+            continue
+
+        first, second, other = [], [], []
+        for _, (attestation, title, grades) in group:
+            if grades:
+                (first if attestation == 1 else second if attestation == 2 else other).append((title, grades))
+        yield heading, first, second, other
+
+
+def _pixel_grade(draw, xy, grade, font, chip_w):
+    label = _label(grade)
+    if draw.textlength(label, font=font) > chip_w - 5:
+        size = font.size
+        while size > 9 and draw.textlength(label, font=font) > chip_w - 5:
+            size -= 1
+            font = _fonts(size)[0]
+    draw.text(xy, label, font=font, fill=_PIXEL_TEXT if grade is not None else _PIXEL_MUTED, anchor="mm")
+
+
+def _pixel_rows(draw, x, y, width, rows, body, score):
+    for offset, (title, grades) in enumerate(rows):
+        top = y + offset * _PIXEL_ROW_H
+        chip_w, gap = 46, 5
+        start = x + width - len(grades) * (chip_w + gap) + gap
+        draw.text((x, top + 6), _shorten(draw, title, body, start - x - 10), font=body, fill=_PIXEL_TEXT)
+        for i, value in enumerate(grades):
+            left = start + i * (chip_w + gap)
+            draw.rectangle((left, top + 2, left + chip_w, top + 31), fill="#45345f")
+            _pixel_grade(draw, (left + chip_w // 2, top + 17), value, score, chip_w)
+
+
+def render_personal(student, period, sections, summaries=None):
+    """Render the existing private gradebook as pixel-art cards, not a flat grid."""
+    summaries = summaries or {}
+    raw_pages = _personal_pages(sections)
+    pages = [list(_pixel_cards(page)) for page in raw_pages] or [[]]
+    hero, subject, small, body, score = _fonts(58, 32, 20, 19, 21)
+    year, semester = period.split(":")
+    left, right, top = 54, _PERSONAL_WIDTH - 54, 176
     images = []
-    left, right, row_h, grade_step = _PAD, _PERSONAL_WIDTH - _PAD, 40, 96
-    grade_start = right - 5 * grade_step
-    for page, lines in enumerate(pages, 1):
-        bottom = _TOP + row_h * (len(lines) + 1)
-        image = Image.new("RGB", (_PERSONAL_WIDTH, bottom + 38), "white")
+    for page_number, cards in enumerate(pages, 1):
+        def card_height(card):
+            name, first, second, other = card
+            detail = summaries.get(name.removesuffix(" (продовження)"), {})
+            has_attestations = bool(first or second or "1" in detail or "2" in detail)
+            height = 72
+            if has_attestations:
+                height += 39 + _PIXEL_ROW_H * max(len(first), len(second), 1)
+            if other:
+                height += (26 if has_attestations else 0) + _PIXEL_ROW_H * len(other)
+            if not has_attestations and not other:
+                height += 32
+            return height + 12
+
+        bottom = top + sum(card_height(card) + 14 for card in cards) if cards else top + 88
+        image = Image.new("RGB", (_PERSONAL_WIDTH, bottom + 77), "#171025")
         draw = ImageDraw.Draw(image)
-        _heading(draw, "Електронний журнал", student, period, (big, small), _PERSONAL_WIDTH)
-        draw.rectangle((left, _TOP, right, _TOP + row_h), fill=_ALT)
-        for x, label in ((left + 12, "Ат."), (left + 75, "Робота"), (grade_start + 12, "Оцінки")):
-            draw.text((x, _TOP + 9), label, font=small, fill=_MUTED)
-        for index, (heading, (attestation, title, values)) in enumerate(lines, 1):
-            y = _TOP + index * row_h
-            if heading:
-                draw.rectangle((left, y, right, y + row_h), fill=_HEADER)
-                draw.text((left + 12, y + 8), _shorten(draw, title, body, right - left - 24),
-                          font=body, fill=_INK)
-                continue
-            draw.line((left, y, right, y), fill=_GRID)
-            if attestation is not None:
-                draw.text((left + 12, y + 9), str(attestation), font=small, fill=_MUTED)
-            draw.text((left + 75, y + 8), _shorten(draw, title, body, grade_start - left - 90),
-                      font=body, fill=_INK)
-            for offset, value in enumerate(values):
-                label = _label(value)
-                x = grade_start + grade_step * offset + grade_step // 2
-                p = (x, y + row_h // 2)
-                if draw.textlength(label, font=score) <= grade_step - 10:
-                    draw.text(p, label, font=score, fill=_INK if value is not None else _MUTED, anchor="mm")
-                else:
-                    text = "\n".join(label[i:i + 11] for i in range(0, len(label), 11))
-                    draw.multiline_text(p, text, font=small, fill=_INK, anchor="mm", align="center", spacing=0)
+        _pixel_block(draw, (13, 13, _PERSONAL_WIDTH - 14, image.height - 14), _PIXEL_FRAME, 14)
+        _pixel_block(draw, (20, 20, _PERSONAL_WIDTH - 21, image.height - 21), _PIXEL_BG, 11)
+        draw.text((left, 34), "ПІКСА / 8-БІТНИЙ ЖУРНАЛ", font=small, fill=_PIXEL_ACCENTS[2])
+        draw.text((left + 3, 63), "Мої оцінки", font=hero, fill="#9664d0", stroke_width=1)
+        draw.text((left, 60), "Мої оцінки", font=hero, fill=_PIXEL_TEXT, stroke_width=1)
+        subtitle = f"{student} · {year} · семестр {semester}"
+        draw.text((left, 133), _shorten(draw, subtitle, small, right - left), font=small, fill=_PIXEL_MUTED)
+        draw.line((left, 162, right, 162), fill=_PIXEL_LINE, width=2)
+        for (x, y, length) in ((846, 79, 15), (890, 55, 8), (886, 109, 6)):
+            draw.rectangle((x - length, y - 3, x + length, y + 3), fill=_PIXEL_ACCENTS[0])
+            draw.rectangle((x - 3, y - length, x + 3, y + length), fill=_PIXEL_ACCENTS[0])
+        y = top
+        if not cards:
+            draw.text((left, y + 20), "Предметів поки немає", font=subject, fill=_PIXEL_MUTED)
+        for card in cards:
+            name, first, second, other = card
+            base_name = name.removesuffix(" (продовження)")
+            detail = summaries.get(base_name, {})
+            has_attestations = bool(first or second or "1" in detail or "2" in detail)
+            key = base_name.casefold()
+            icon = next((i for i, part in enumerate(("філос", "констру", "бази", "мереж"))
+                         if part in key), sum(map(ord, key)) % len(_PIXEL_ICONS))
+            accent = _PIXEL_ACCENTS[icon]
+            height = card_height(card)
+            _pixel_block(draw, (left + 4, y + 5, right + 4, y + height + 5), "#100c1b")
+            _pixel_block(draw, (left, y, right, y + height), _PIXEL_LINE)
+            _pixel_block(draw, (left + 2, y + 2, right - 2, y + height - 2), _PIXEL_SURFACE)
+            draw.rectangle((left + 13, y + 13, left + 65, y + 61), fill=_PIXEL_BG)
+            for j, pixels in enumerate(_PIXEL_ICONS[icon]):
+                for i, pixel in enumerate(pixels):
+                    if pixel == "#":
+                        x, py = left + 19 + i * 5, y + 22 + j * 5
+                        draw.rectangle((x, py, x + 4, py + 4), fill=accent)
+            draw.text((left + 81, y + 15), _shorten(draw, name, subject, right - left - 99),
+                      font=subject, fill=_PIXEL_TEXT, stroke_width=1)
+            draw.line((left + 15, y + 65, right - 15, y + 65), fill=_PIXEL_LINE)
+            current = y + 72
+            if has_attestations:
+                middle = (left + right) // 2
+                span = (right - left) // 2 - 29
+                draw.line((middle, current + 2, middle, current + 35 + _PIXEL_ROW_H * max(len(first), len(second), 1)),
+                          fill=_PIXEL_LINE)
+                for n, (x, rows) in enumerate(((left + 16, first), (middle + 13, second)), 1):
+                    mark = attestation_grade(detail.get(str(n), {}))
+                    _pixel_block(draw, (x, current, x + 118, current + 31), accent, 4)
+                    draw.text((x + 59, current + 15), f"А{n}  {_label(mark)}",
+                              font=score, fill=_PIXEL_BG, anchor="mm")
+                    if rows:
+                        _pixel_rows(draw, x, current + 36, span, rows, body, score)
+                    else:
+                        draw.text((x, current + 43), "Ще немає оцінок", font=body, fill=_PIXEL_MUTED)
+                current += 39 + _PIXEL_ROW_H * max(len(first), len(second), 1)
+            if other:
+                if has_attestations:
+                    draw.text((left + 16, current), "Інші записи", font=small, fill=_PIXEL_MUTED)
+                    current += 26
+                _pixel_rows(draw, left + 16, current, right - left - 32, other, body, score)
+            elif not has_attestations:
+                draw.text((left + 16, current + 3), "Ще немає оцінок", font=body, fill=_PIXEL_MUTED)
+            y += height + 14
+        draw.line((left, bottom + 7, right, bottom + 7), fill=_PIXEL_LINE)
+        draw.text((left, bottom + 21), "А1 / А2 = атестації", font=small, fill=_PIXEL_MUTED)
         if len(pages) > 1:
-            draw.text((right, bottom + 10), f"{page} / {len(pages)}", font=small, fill=_MUTED, anchor="ra")
+            draw.text((right, bottom + 20), f"{page_number} / {len(pages)}", font=small, fill=_PIXEL_MUTED, anchor="ra")
         images.append(_png(image))
     return images
 
