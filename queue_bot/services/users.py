@@ -139,9 +139,10 @@ def search_users(conn, query: str) -> list:
     clean = query.strip().lower()
     if not clean:
         return []
+    # strpos шукає текст буквально: «%» чи «_» у запиті не стають шаблоном LIKE.
     return sort_users(conn.execute(
-        "SELECT * FROM users WHERE deleted_at IS NULL AND LOWER(full_name) LIKE ?",
-        (f"%{clean}%",),
+        "SELECT * FROM users WHERE deleted_at IS NULL AND strpos(LOWER(full_name), ?) > 0",
+        (clean,),
     ).fetchall())
 
 

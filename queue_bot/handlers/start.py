@@ -1,3 +1,5 @@
+import html
+
 from aiogram import F, Router
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
@@ -223,7 +225,7 @@ async def admin_reply_bug_callback(callback: CallbackQuery, state: FSMContext, c
     await state.update_data(reply_bug_id=report_id)
     await callback.answer()
     await callback.message.answer(
-        f"💬 <b>Відповідь на баг-репорт #{report_id}</b> (студент: <b>{report['user_name']}</b>)\n\n"
+        f"💬 <b>Відповідь на баг-репорт #{report_id}</b> (студент: <b>{html.escape(report['user_name'])}</b>)\n\n"
         "Напишіть текст відповіді в чат — бот надішле її студенту та позначить звернення вирішеним 👇",
         reply_markup=make_reply_keyboard([[ui.CANCEL]]),
     )
@@ -255,7 +257,7 @@ async def admin_send_bug_reply(message: Message, state: FSMContext, conn):
         await message.bot.send_message(
             report["user_telegram_id"],
             f"💬 <b>Відповідь адміністратора на ваш баг-репорт #{report_id}:</b>\n\n"
-            f"{reply_text}",
+            f"{html.escape(reply_text)}",
         )
         delivered = True
 
