@@ -83,7 +83,7 @@ async def choose_admin_to_remove(message: Message, state: FSMContext, conn):
     adm_list = admins.list_admins(conn)
     rows = []
     for r in adm_list:
-        if r["telegram_id"] == message.from_user.id:
+        if admins.is_owner(conn, r["telegram_id"]):
             continue
         name = r["full_name"] or "без реєстрації"
         rows.append([f"❌ Видалити: {name} ({r['telegram_id']})"])

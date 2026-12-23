@@ -8,7 +8,7 @@ from aiogram.types import MenuButtonWebApp, WebAppInfo
 from queue_bot import config
 from queue_bot.routing import create_dispatcher
 from queue_bot.storage.database import connect
-from queue_bot.services.admins import init_admins
+from queue_bot.services.admins import ensure_owner, init_admins
 from queue_bot.services.subjects import load_subjects
 from queue_bot.web import run_web_server, configure_mini_app, prepare_shutdown
 
@@ -23,6 +23,7 @@ async def main():
     try:
         conn = connect(config.DATABASE_URL)
         init_admins(conn, config.get_initial_admin_ids())
+        ensure_owner(conn)
         from queue_bot.services import catalog_settings
         catalog_settings.initialize(conn)
         subjects = load_subjects(conn)

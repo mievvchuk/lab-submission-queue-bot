@@ -14,7 +14,8 @@ def utc_now():
 
 def restriction_message(conn, telegram_id: int, now=None) -> str | None:
     user = conn.execute('SELECT * FROM users WHERE telegram_id = ?', (telegram_id,)).fetchone()
-    if not user or not user['is_blocked']:
+    # Помилковий запис у базі не має позбавляти власника доступу до бота.
+    if not user or not user['is_blocked'] or admins.is_owner(conn, telegram_id):
         return None
     until = user['banned_until']
     if until:

@@ -287,9 +287,7 @@ async def manage(request):
     elif section == 'admins':
         target = api.integer(data.get('telegram_id'), maximum=2**53-1)
         if action == 'add': admins.add_admin(conn, uid, target)
-        elif action == 'remove':
-            if target in admins.get_owner_ids(conn): raise BotError('Не можна видалити власника.')
-            admins.remove_admin(conn, uid, target)
+        elif action == 'remove': admins.remove_admin(conn, uid, target)
         else: raise BotError('Невідома дія.')
     elif section == 'bugs':
         rid = api.integer(data.get('report_id'))

@@ -8,18 +8,14 @@ def is_admin(conn: Database, telegram_id: int) -> bool:
 
 
 def get_owner_ids(conn: Database | None = None) -> set[int]:
+    """Власника визначає лише серверний OWNER_ID.
+
+    Без нього (локальний запуск, тести) власником вважається перший адміністратор."""
     from queue_bot import config
-    owners = {config.OWNER_ID}
-    if conn is not None:
-        has_configured_owner = any(
-            conn.execute("SELECT 1 FROM admins WHERE telegram_id = ?", (oid,)).fetchone()
-            for oid in owners
-        )
-        if not has_configured_owner:
-            row = conn.execute("SELECT telegram_id FROM admins ORDER BY id ASC LIMIT 1").fetchone()
-            if row:
-                return {row["telegram_id"]}
-    return owners
+    if config.OWNER_ID > 0 or conn is None:
+        return {config.OWNER_ID}
+    row = conn.execute("SELECT telegram_id FROM admins ORDER BY id ASC LIMIT 1").fetchone()
+    return {row["telegram_id"]} if row else set()
 
 
 def is_owner(conn: Database | None, telegram_id: int) -> bool:
@@ -60,9 +56,27 @@ def init_admins(conn: Database, initial_ids: list[int]) -> None:
             conn.execute("INSERT INTO admins (telegram_id) VALUES (?)", (telegram_id,))
 
 
+def ensure_owner(conn: Database) -> None:
+    """Під час запуску повертає власнику з OWNER_ID права та знімає помилкове блокування."""
+    from queue_bot import config
+    if config.OWNER_ID <= 0:
+        return
+    with transaction(conn):
+        restored = conn.execute(
+            "INSERT INTO admins (telegram_id) VALUES (?) ON CONFLICT (telegram_id) DO NOTHING",
+            (config.OWNER_ID,),
+        ).rowcount
+        unblocked = conn.execute(
+            "UPDATE users SET is_blocked = FALSE, banned_until = NULL WHERE telegram_id = ? AND is_blocked",
+            (config.OWNER_ID,),
+        ).rowcount
+        if restored or unblocked:
+            log_action(conn, config.OWNER_ID, "restore_owner", f"admin={restored}, unblocked={unblocked}")
+
+
 def add_admin(conn: Database, actor_id: int, new_id: int) -> None:
     with transaction(conn):
-        require_admin(conn, actor_id)
+        require_owner(conn, actor_id)
         if is_admin(conn, new_id):
             raise BotError("Цей користувач уже є адміністратором.")
         conn.execute(
@@ -73,10 +87,10 @@ def add_admin(conn: Database, actor_id: int, new_id: int) -> None:
 
 def remove_admin(conn: Database, actor_id: int, target_id: int) -> None:
     with transaction(conn):
-        require_admin(conn, actor_id)
+        require_owner(conn, actor_id)
+        if is_owner(conn, target_id):
+            raise BotError("Не можна забрати права у власника бота.")
         if not is_admin(conn, target_id):
             raise BotError("Цей користувач не є адміністратором.")
-        if conn.execute("SELECT COUNT(*) FROM admins").fetchone()[0] <= 1:
-            raise BotError("Не можна видалити останнього адміністратора.")
         conn.execute("DELETE FROM admins WHERE telegram_id = ?", (target_id,))
         log_action(conn, actor_id, "remove_admin", str(target_id))
