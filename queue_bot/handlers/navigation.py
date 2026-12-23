@@ -9,8 +9,9 @@ import inspect
 from aiogram import BaseMiddleware, F, Router
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import BotCommand, CallbackQuery, Message
+from aiogram.types import BotCommand, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
+from queue_bot import config
 from queue_bot.handlers import journal as journal_handlers
 from queue_bot.handlers import schedule as schedule_handlers
 from queue_bot.handlers import ui
@@ -32,12 +33,14 @@ class StudentNavigation(StatesGroup):
 
 
 COMMANDS = [
-    ('start', 'Головне меню'),
-    ('queues', 'Мої та всі черги'),
+    ('start', 'Почати або повернутися на головну'),
+    ('menu', 'Головне меню'),
+    ('queue', 'Мої та всі черги'),
     ('today', 'Розклад на сьогодні'),
     ('tomorrow', 'Розклад на завтра'),
     ('week', 'Розклад на тиждень'),
-    ('journal', 'Електронний журнал'),
+    ('grades', 'Мої оцінки'),
+    ('app', 'Відкрити Mini App'),
     ('profile', 'Профіль і підгрупа'),
     ('help', 'Як користуватися ботом'),
     ('bug', 'Повідомити про баг'),
@@ -106,7 +109,7 @@ async def switch_admin(message, state, conn, subjects, *, edit_message=None):
 # ---------- Головне меню ----------
 
 @router.message(F.text == ui.QUEUES, StateFilter('*'))
-@router.message(Command('queues'), StateFilter('*'))
+@router.message(Command('queues', 'queue'), StateFilter('*'))
 async def student_queues_section(message, state, conn, subjects):
     await _require_registered(conn, message.from_user.id)
     from queue_bot.handlers.student import view_all_queues
@@ -119,7 +122,7 @@ async def schedule_section(message, state, conn):
 
 
 router.message(F.text == ui.JOURNAL, StateFilter('*'))(journal_handlers.open_journal)
-router.message(Command('journal'), StateFilter('*'))(journal_handlers.open_journal)
+router.message(Command('journal', 'grades'), StateFilter('*'))(journal_handlers.open_journal)
 
 
 @router.message(F.text == ui.ADMIN, StateFilter('*'))
@@ -131,6 +134,16 @@ async def admin_panel(message, state, conn):
 @router.message(Command('menu'), StateFilter('*'))
 async def home(message, state, conn):
     await student_home(message, state, conn)
+
+
+@router.message(Command('app'), StateFilter('*'))
+async def open_app(message, conn):
+    await _require_registered(conn, message.from_user.id)
+    if not config.MINI_APP_URL:
+        await message.answer('Mini App зараз недоступний. Усі розділи є в меню внизу.')
+        return
+    await message.answer('📱 Черги, розклад і оцінки в одному застосунку.', reply_markup=InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text='📱 Відкрити Mini App', web_app=WebAppInfo(url=config.MINI_APP_URL))]]))
 
 
 @router.message(F.text.in_(ui.RETIRED), StateFilter('*'))

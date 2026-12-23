@@ -201,6 +201,22 @@ async def save_settings(request):
     return web.json_response({'message': 'Налаштування збережено.', 'settings': settings})
 
 
+async def history(request):
+    ctx = request[REQ_CONTEXT]
+    try:
+        page = integer(int(request.query.get('page', 1)), maximum=10000)
+    except ValueError:
+        raise BotError('Некоректна сторінка.')
+    items, more = queues.student_history(ctx['conn'], request[REQ_UID], page)
+    public = []
+    for row in items:
+        subject, teacher = names(ctx['subjects'], row)
+        public.append({'id': row['id'], 'subject': subject, 'teacher': teacher, 'type': row['queue_type'],
+                       'status': row['status_text'], 'labs': row['passed_labs'],
+                       'date': str(row['completed_at'] or row['created_at'])})
+    return web.json_response({'items': public, 'page': page, 'more': more})
+
+
 async def detail(request):
     ctx = request[REQ_CONTEXT]
     return web.json_response(queue_view(ctx['conn'], ctx['subjects'], session_for(request), request[REQ_UID],
@@ -448,6 +464,7 @@ def setup(app):
     avatars.setup(app)
     app.router.add_get(prefix+'/bootstrap', bootstrap)
     app.router.add_get(prefix+'/schedule', timetable)
+    app.router.add_get(prefix+'/history', history)
     app.router.add_post(prefix+'/settings', save_settings)
     app.router.add_get(prefix+'/queues/{sid}', detail)
     app.router.add_post(prefix+'/queues/{sid}/{action}', student_action)

@@ -36,6 +36,27 @@ def list_student_sessions(conn, telegram_id, *, mine=False):
     return filter_sessions(conn, telegram_id, sessions)
 
 
+HISTORY_LABELS = {'completed': 'Здано', 'left': 'Вихід із черги', 'removed': 'Прибрано адміністратором',
+                  'transferred': 'Перенесено в іншу чергу'}
+HISTORY_PAGE_SIZE = 20
+
+
+def student_history(conn, telegram_id, page=1):
+    """Завершені записи самого студента, новіші перші. Повертає (записи, чи є ще)."""
+    rows = conn.execute(
+        """SELECT e.id, e.status, e.created_at, e.completed_at, e.passed_labs,
+                  s.subject_id, s.teacher_id, s.queue_type, s.status AS session_status
+           FROM queue_entries e JOIN queue_sessions s ON s.id = e.session_id
+           JOIN users u ON u.id = e.user_id
+           WHERE u.telegram_id = ? AND u.deleted_at IS NULL AND e.status <> 'active'
+           ORDER BY COALESCE(e.completed_at, e.created_at) DESC, e.id DESC LIMIT ? OFFSET ?""",
+        (telegram_id, HISTORY_PAGE_SIZE + 1, (page - 1) * HISTORY_PAGE_SIZE),
+    ).fetchall()
+    items = [{**row, 'status_text': HISTORY_LABELS[row['status']],
+              'passed_labs': lab_catalog.read_numbers(row['passed_labs']) or []} for row in rows[:HISTORY_PAGE_SIZE]]
+    return items, len(rows) > HISTORY_PAGE_SIZE
+
+
 def entries_by_session(conn, session_ids):
     """Load active rows once, preserving queue order including vacant slots."""
     grouped = {sid: [] for sid in session_ids}

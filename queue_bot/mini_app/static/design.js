@@ -371,6 +371,7 @@ window.createPI231Design = function (H) {
       card('profile-card',el('div',{class:'profile-avatar'},avatarFace('me',initials(name))),
         el('div',{},el('h2',{},name),el('p',{},'ПІ-231 · '+(isAdmin()?'Адміністратор':'Студент')),badge([glyph('shield-check'),' Telegram підтверджено'],'success'))),
       group('Навчання',settings('arrow-left-right','Обміни',S.data.swaps.length?'Запитів на обмін: '+S.data.swaps.length:'Запити на обмін місцями',()=>go('swaps')),
+        settings('clock-history','Історія черг','Здані роботи й завершені записи',()=>openFeature('history')),
         settings('journal-bookmark','Мої пропозиції','Предмети та викладачі',()=>openFeature('proposals'))),
       isAdmin()?group('Керування групою',...management.map(([key,label,icon])=>settings(icon,label,null,()=>go(key)))):null,
       group('Налаштування',
