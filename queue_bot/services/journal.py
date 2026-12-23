@@ -10,7 +10,7 @@ from queue_bot.services.catalog_settings import settings
 from queue_bot.services import admins, users, schedule
 from queue_bot.services.errors import BotError, PermissionDenied
 from queue_bot.services.lesson_scheduler import subject_name
-from queue_bot.services.journal_layout import layout, summary
+from queue_bot.services.journal_layout import RESULT_NUMBERS, is_result, layout, summary
 from queue_bot.storage.database import transaction
 
 
@@ -149,8 +149,8 @@ def submit(conn, uid, subjects, data, *, admin_mode=False):
     if not subject:
         raise BotError('Оберіть предмет зі списку журналу.')
     kind = data.get('kind')
-    if kind not in ('lab', 'attestation'):
-        raise BotError('Оберіть лабораторну або атестацію.')
+    if kind != 'lab' and kind not in RESULT_NUMBERS:
+        raise BotError('Оберіть роботу або підсумковий результат.')
     number = _number(data.get('number'))
     part = data.get('part', 1)
     if type(part) is not int or not 1 <= part <= 5:
@@ -160,16 +160,28 @@ def submit(conn, uid, subjects, data, *, admin_mode=False):
     grade = data.get('grade')
     if type(grade) not in (int, float) or not math.isfinite(grade) or not 0 <= grade <= 5:
         raise BotError('Оцінка має бути від 0 до 5.')
+    if kind == 'credit' and grade not in (0, 1):
+        raise BotError('Для заліку оберіть «Зараховано» або «Не зараховано».')
+    if is_result(kind, number) and grade != int(grade):
+        raise BotError('Підсумкова оцінка має бути цілим числом від 0 до 5.')
     note = _text(data.get('note', ''))
     with transaction(conn):
         from queue_bot.services.queues import _require_roster_user
         _require_roster_user(conn, target_id)
         record_id = data.get('record_id')
         previous = _record(conn, record_id) if record_id is not None else None
-        allowed_parts = next((work['parts'] for work in subject['labs'] if work['number'] == number), 0) if kind == 'lab' else 1
+        if kind == 'lab':
+            allowed_parts = next((work['parts'] for work in subject['labs'] if work['number'] == number), 0)
+        else:
+            allowed_parts = int(is_result(kind, number))
         same_cell = previous is not None and (previous['period'], previous['subject_key'], previous['kind'], previous['number'], previous['part']) == (period, subject['key'], kind, number, part)
         if not same_cell and not 1 <= part <= allowed_parts:
             raise BotError('Цієї клітинки немає у структурі предмета. Оберіть лабораторну й номер оцінки з таблиці.')
+        if not same_cell and kind in ('exam', 'credit'):
+            control = conn.execute('SELECT control FROM journal_controls WHERE period = ? AND subject_key = ?',
+                                   (period, subject['key'])).fetchone()
+            if control and control['control'] != kind:
+                raise BotError('Для цього предмета вказано інший тип контролю.')
         if record_id is not None:
             row = previous
             record_id = row['id']
@@ -242,6 +254,26 @@ def set_date(conn, uid, subjects, data):
         admins.log_action(conn, uid, 'journal_date', f'{period} {key} {number} {due}')
 
 
+def set_control(conn, uid, subjects, data):
+    """Власник указує, чим завершується предмет у семестрі: екзаменом чи заліком."""
+    admins.require_owner(conn, uid)
+    period = period_value(data.get('period', current_period()))
+    subject = next((s for s in catalog(subjects, conn=conn) if s['key'] == data.get('subject_key')), None)
+    if not subject or subject.get('coursework_for'):
+        raise BotError('Оберіть предмет зі списку журналу.')
+    control = data.get('control')
+    if control not in ('exam', 'credit', None):
+        raise BotError('Оберіть екзамен або залік.')
+    with transaction(conn):
+        if control is None:
+            conn.execute('DELETE FROM journal_controls WHERE period = ? AND subject_key = ?', (period, subject['key']))
+        else:
+            conn.execute('''INSERT INTO journal_controls(period, subject_key, control, updated_by) VALUES (?, ?, ?, ?)
+                ON CONFLICT(period, subject_key) DO UPDATE
+                SET control = excluded.control, updated_by = excluded.updated_by''', (period, subject['key'], control, uid))
+        admins.log_action(conn, uid, 'journal_control', f"{period} {subject['key']} {control}")
+
+
 def view(conn, uid, subjects, *, group=False, period=None):
     actor = users.get_user(conn, uid)
     if not actor:
@@ -294,4 +326,6 @@ def view(conn, uid, subjects, *, group=False, period=None):
             'records': records, 'group': group, 'viewer_id': actor['id'],
             'can_set_dates': group and admins.is_owner(conn, uid),
             'students': [{'id': row['id'], 'name': row['full_name']} for row in students],
+            'controls': {row['subject_key']: row['control'] for row in conn.execute(
+                'SELECT subject_key, control FROM journal_controls WHERE period = ?', (period,)).fetchall()},
             'dates': [dict(row) for row in conn.execute('SELECT subject_key, number, due_date FROM journal_dates WHERE period = ?', (period,)).fetchall()]}

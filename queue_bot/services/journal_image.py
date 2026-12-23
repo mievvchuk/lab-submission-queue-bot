@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from queue_bot.services.journal_layout import attestation_grade, coursework_grade
+from queue_bot.services.journal_layout import attestation_grade, coursework_grade, result_title
 
 _ASSETS = Path(__file__).resolve().parents[1] / "assets"
 _WIDTH = 960
@@ -42,7 +42,9 @@ def _journal_rows(subject, records, coursework_records=None):
     for (kind, number, part), grade in sorted(by_cell.items()):
         older.setdefault((kind, number), {})[part] = grade
     for (kind, number), parts in older.items():
-        title = ("ЛР" if kind == "lab" else "Атестація") + f" {number} (раніше)"
+        title = f"ЛР {number} (раніше)" if kind == "lab" else result_title(kind, number)
+        if kind == "credit":
+            parts = {part: "✓" if grade else "✗" for part, grade in parts.items()}
         rows.append((None, title, tuple(parts.get(part) for part in range(1, max(parts) + 1))))
     return rows
 

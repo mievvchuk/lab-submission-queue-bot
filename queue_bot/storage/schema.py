@@ -249,6 +249,13 @@ CREATE TABLE IF NOT EXISTS journal_cells (
     UNIQUE(user_id, period, subject_key, kind, number, part)
 );
 CREATE INDEX IF NOT EXISTS ix_journal_cells_period ON journal_cells(period, user_id, status);
+CREATE TABLE IF NOT EXISTS journal_controls (
+    period TEXT NOT NULL,
+    subject_key TEXT NOT NULL,
+    control TEXT NOT NULL CHECK (control IN ('exam', 'credit')),
+    updated_by BIGINT NOT NULL,
+    PRIMARY KEY (period, subject_key)
+);
 CREATE TABLE IF NOT EXISTS journal_cell_events (
     id TEXT PRIMARY KEY,
     record_id TEXT NOT NULL REFERENCES journal_cells(id),
@@ -376,6 +383,16 @@ UPGRADES = [
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE;',
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS source_note TEXT;',
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS exam_time TEXT;',
+    # Фактичні результати (семестр, екзамен, залік) зберігаються поруч з оцінками за роботи.
+    """DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'journal_cells'::regclass
+                       AND conname = 'journal_cells_kind_check'
+                       AND pg_get_constraintdef(oid) LIKE '%semester%') THEN
+            ALTER TABLE journal_cells DROP CONSTRAINT IF EXISTS journal_cells_kind_check;
+            ALTER TABLE journal_cells ADD CONSTRAINT journal_cells_kind_check
+                CHECK (kind IN ('lab', 'attestation', 'semester', 'exam', 'credit'));
+        END IF;
+    END $$;""",
     # Стара версія індексу не враховувала тип черги. Перебудовуємо лише її, а не на кожному старті.
     """DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'ux_one_unfinished_session'

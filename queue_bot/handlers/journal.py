@@ -14,7 +14,7 @@ from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboar
 from queue_bot.handlers.common import journal_web_app, show
 from queue_bot.services import admins, journal, journal_overview_image
 from queue_bot.services.errors import BotError
-from queue_bot.services.journal_layout import attestation_grade
+from queue_bot.services.journal_layout import RESULT_NUMBERS, attestation_grade, credit_text, is_result, result_title
 
 
 log = logging.getLogger(__name__)
@@ -56,7 +56,16 @@ def _cell_index(data, student_id, subject_key):
 
 
 def _grade_text(record):
+    if record and record["kind"] == "credit":
+        return credit_text(record["grade"])
     return f"{record['grade']:g}" if record else "—"
+
+
+def _result_cells(data, subject, records):
+    """Підсумкові результати предмета: зайвий тип контролю показуємо, лише якщо він уже внесений."""
+    control = data["controls"].get(subject["key"])
+    return [(kind, number) for kind, numbers in RESULT_NUMBERS.items() for number in numbers
+            if kind not in ("exam", "credit") or control in (None, kind) or (kind, number, 1) in records]
 
 
 def _work_button(work, records, button, attestation):
@@ -162,11 +171,20 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
                     lines.append(f"\nДля атестації {selected} робіт ще немає.")
                 if dates:
                     rows.append(dates)
+                rows.append([button("🎓 Підсумкові результати", "results")])
                 configured = {("lab", work["number"], p) for work in subject["labs"] for p in range(1, work["parts"] + 1)}
-                if records.keys() - configured:
+                if any(cell not in configured and not is_result(*cell[:2]) for cell in records):
                     rows.append([button("🗂 Попередні записи", "works", 0)])
             rows.append([button("🖼 Зображення оцінок", "image")])
             rows.append([button("‹ До предметів", "subjects")])
+
+        elif screen == "results":
+            lines.append("\n<b>Підсумкові результати</b>\nЗапишіть оцінки, які ви фактично отримали. "
+                         "Середній бал за роботи від них не змінюється.")
+            for kind, number in _result_cells(data, subject, records):
+                text = f"{result_title(kind, number)} · {_grade_text(records.get((kind, number, 1)))}"
+                rows.append([button(text, "cell", kind, number, 1, 0)])
+            rows.append([button("‹ До предмета", "subject")])
 
         elif screen == "works":
             attestation, *page = args
@@ -176,7 +194,7 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
             else:
                 configured = {("lab", w["number"], p) for w in subject["labs"] for p in range(1, w["parts"] + 1)}
                 entries = [button(f"{'ЛР' if kind == 'lab' else 'Атестація'} {n} · оцінка {p}: {_grade_text(rec)}", "cell", kind, n, p, 0)
-                           for (kind, n, p), rec in records.items() if (kind, n, p) not in configured]
+                           for (kind, n, p), rec in records.items() if (kind, n, p) not in configured and not is_result(kind, n)]
             if not entries:
                 lines.append("Робіт у цьому розділі немає.")
             paged(entries, page[0] if page else 0, "works", attestation)
@@ -199,27 +217,38 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
             work = next((w for w in subject["labs"] if kind == "lab" and w["number"] == number), None)
             if record and not record["can_edit"]:
                 raise BotError("Цю оцінку може редагувати лише її власник або адміністратор.")
-            if not record and (not work or part > work["parts"]):
+            result = is_result(kind, number) and not subject.get("coursework_for")
+            if not record and not result and (not work or part > work["parts"]):
                 raise BotError("Такої клітинки в журналі немає.")
-            title = work["title"] if work else f"{'ЛР' if kind == 'lab' else 'Атестація'} {number}"
-            part_label = "" if subject.get("coursework_for") else f" · оцінка {part}"
+            title = work["title"] if work else f"ЛР {number}" if kind == "lab" else result_title(kind, number)
+            part_label = "" if subject.get("coursework_for") or kind != "lab" else f" · оцінка {part}"
             lines.append(f"\n<b>{html.escape(title)}{part_label}</b>\nПоточна оцінка: {_grade_text(record)}")
             if record and record.get("note"):
                 lines.append(f"Примітка: {html.escape(record['note'])}")
-            lines.append("Оберіть бал або надішліть число від 0 до 5. Дробову оцінку можна ввести через кому.")
+            if kind == "credit":
+                lines.append("Оберіть результат заліку.")
+            elif result:
+                lines.append("Оберіть фактично отриману оцінку.")
+            else:
+                lines.append("Оберіть бал або надішліть число від 0 до 5. Дробову оцінку можна ввести через кому.")
             context["draft"] = dict(period=data["period"], user_id=target, subject_key=subject["key"], kind=kind,
                                     number=number, part=part, note=record.get("note", "") if record else "")
             if record:
                 context["draft"].update(record_id=record["id"], revision=record["revision"])
             if subject.get("coursework_for"):
                 context["return_to"] = ["subject"]
+            elif result:
+                context["return_to"] = ["results"]
             elif attestation == 0:
                 context["return_to"] = ["works", 0]
             elif work and work["parts"] > 1:
                 context["return_to"] = ["parts", number, attestation]
             else:
                 context["return_to"] = ["subject", attestation, context.get("works_page", 0)]
-            rows.extend([[button(str(n), "grade", n) for n in range(first, first + 3)] for first in (0, 3)])
+            if kind == "credit":
+                rows.append([button(credit_text(n), "grade", n) for n in (1, 0)])
+            else:
+                rows.extend([[button(str(n), "grade", n) for n in range(first, first + 3)] for first in (0, 3)])
             if record:
                 rows.append([button("🗑 Видалити оцінку", "confirm_delete_grade", _grade_text(record), *args)])
             rows.append([button("❌ Скасувати", *context["return_to"])])

@@ -25,6 +25,10 @@ async def handle(request):
         api.require_admin(request)
         journal.set_date(ctx['conn'], uid, ctx['subjects'], data)
         message = 'Дату атестації збережено.'
+    elif action == 'control':
+        api.require_admin(request)
+        journal.set_control(ctx['conn'], uid, ctx['subjects'], data)
+        message = 'Тип контролю збережено.'
     else:
         raise BotError('Невідома дія журналу.')
     return web.json_response({'message': message})
