@@ -10,7 +10,7 @@ from queue_bot.services.catalog_settings import settings
 from queue_bot.services import admins, users, schedule
 from queue_bot.services.errors import BotError, Conflict, NotFound, PermissionDenied
 from queue_bot.services.lesson_scheduler import subject_name
-from queue_bot.services.journal_layout import RESULT_NUMBERS, is_result, layout, summary
+from queue_bot.services.journal_layout import RESULT_NUMBERS, credit_text, is_result, layout, result_title, summary
 from queue_bot.storage.database import transaction
 
 
@@ -278,6 +278,27 @@ def set_control(conn, uid, subjects, data):
                 ON CONFLICT(period, subject_key) DO UPDATE
                 SET control = excluded.control, updated_by = excluded.updated_by''', (period, subject['key'], control, uid))
         admins.log_action(conn, uid, 'journal_control', f"{period} {subject['key']} {control}")
+
+
+def recent(conn, uid, limit=3):
+    """Останні власні оцінки поточного семестру для головної сторінки."""
+    rows = conn.execute(
+        """SELECT r.subject_key, r.subject_name, r.kind, r.number, r.part, r.grade
+           FROM journal_cells r JOIN users u ON u.id = r.user_id
+           WHERE u.telegram_id = ? AND u.deleted_at IS NULL AND r.deleted_at IS NULL AND r.period = ?
+           ORDER BY r.updated_at DESC, r.id LIMIT ?""", (uid, current_period(), limit)).fetchall()
+    return [{'subject_key': row['subject_key'], 'subject': row['subject_name'], 'work': _work_title(row),
+             'grade': credit_text(row['grade']) if row['kind'] == 'credit' else f"{row['grade']:g}".replace('.', ',')}
+            for row in rows]
+
+
+def _work_title(row):
+    if row['kind'] != 'lab':
+        return result_title(row['kind'], row['number'])
+    work = next((w for w in layout(row['subject_name'])['labs'] if w['number'] == row['number']), None)
+    if not work:
+        return f"Лабораторна {row['number']}"
+    return work['title'] + (f" · оцінка {row['part']}" if work['parts'] > 1 else '')
 
 
 def view(conn, uid, subjects, *, group=False, period=None):

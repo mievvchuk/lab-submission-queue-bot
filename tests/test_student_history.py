@@ -2,7 +2,7 @@
 import pytest
 
 from queue_bot import config
-from queue_bot.services import queues
+from queue_bot.services import journal, queues
 from tests.test_mini_app import client, headers  # noqa: F401
 from tests.test_navigation_bans import app, click, last, send  # noqa: F401
 
@@ -54,3 +54,17 @@ async def test_app_command_opens_mini_app_or_explains(app, conn, monkeypatch):  
     monkeypatch.setattr(config, 'MINI_APP_URL', 'https://example.org/app/')
     await send(app, '/app', 1)
     assert last(app).reply_markup.inline_keyboard[0][0].web_app.url == 'https://example.org/app/'
+
+
+@pytest.mark.asyncio
+async def test_home_shows_recent_own_grades_only(client, conn):  # noqa: F811
+    subjects = [{'id': 1, 'name': 'Програмування', 'teachers': []}]
+    subject = journal.catalog(subjects, conn=conn)[0]
+    period = journal.current_period()
+    for uid, grade in ((1, 4.5), (2, 2)):
+        journal.submit(conn, uid, subjects, {'period': period, 'subject_key': subject['key'], 'kind': 'lab',
+                                             'number': subject['labs'][0]['number'], 'grade': grade})
+    journal.submit(conn, 1, subjects, {'period': period, 'subject_key': subject['key'], 'kind': 'credit',
+                                       'number': 1, 'grade': 1})
+    grades = (await (await client.get('/api/miniapp/bootstrap', headers=headers(1))).json())['recent_grades']
+    assert {(row['work'], row['grade']) for row in grades} == {(subject['labs'][0]['title'], '4,5'), ('Залік', 'Зараховано')}

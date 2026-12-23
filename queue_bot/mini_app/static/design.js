@@ -124,6 +124,12 @@ window.createPI231Design = function (H) {
           teachers.length?el('p',{class:'home-lesson-teacher'},teachers.join(' / ')):null,
           button('Відкрити розклад',()=>openSchedule(lesson?.date || S.data.today),'secondary','calendar3'))),
       own.length>1?el('section',{class:'other-records'},el('div',{class:'section-heading'},el('h2',{},'Інші записи'),small(own.length-1)),el('div',{class:'queue-list'},own.slice(1).map(queueRow))):null,
+      S.data.recent_grades?.length?el('section',{class:'home-grades'},
+        el('div',{class:'section-heading'},el('h2',{},'Останні оцінки'),button('Усі оцінки',()=>go('journal'),'ghost')),
+        card('home-grade-list',S.data.recent_grades.map(item=>btn([
+          el('span',{class:'home-grade-copy'},el('strong',{},item.subject),small(item.work)),
+          el('strong',{class:'home-grade-value'},item.grade),
+        ],()=>openFeature('journal',false,'?subject='+encodeURIComponent(item.subject_key)),'home-grade')))):null,
       Array.isArray(todaySlots)?el('section',{class:'home-today'},
         el('div',{class:'section-heading'},el('h2',{},'Сьогодні'),button('Увесь день',()=>openSchedule(S.data.today),'ghost')),
         todaySlots.length?todaySlots.map(slot=>{

@@ -14,7 +14,7 @@ from queue_bot import config
 from queue_bot.mini_app.auth import authenticate, AuthenticationError
 from queue_bot.mini_app.browser_auth import browser_identity
 from queue_bot.mini_app.payloads import names, queue_cards, queue_view, swap_views
-from queue_bot.services import admins, lab_catalog, maintenance, preferences, queues, restrictions, schedule, swap_requests, users, working_days
+from queue_bot.services import admins, journal, lab_catalog, maintenance, preferences, queues, restrictions, schedule, swap_requests, users, working_days
 from queue_bot.services.errors import BotError, Conflict, NotFound, PermissionDenied
 
 RATE_WINDOW = 60
@@ -214,7 +214,7 @@ async def bootstrap(request):
                'settings': preferences.read(ctx['conn'], uid)},
         'queues': queue_cards(ctx['conn'], ctx['subjects'], sessions, uid, pair_plans),
         'swaps': swap_views(ctx['conn'], uid), 'outgoing_swaps': swap_views(ctx['conn'], uid, outgoing=True), 'today': today.isoformat(),
-        'next_lesson': next_lesson, 'today_slots': today_slots})
+        'next_lesson': next_lesson, 'today_slots': today_slots, 'recent_grades': journal.recent(ctx['conn'], uid)})
 
 
 async def save_settings(request):

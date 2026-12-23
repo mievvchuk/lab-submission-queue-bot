@@ -104,7 +104,7 @@ small {
   transform: scale(0.985);}
 .badge {
   background: var(--accent-soft);
-  color: var(--accent);}
+  color: var(--accent-strong);}
 .status {
   color: var(--muted);
   white-space: nowrap;
@@ -188,7 +188,7 @@ small {
   color: var(--muted);
   font-variant-numeric: tabular-nums;}
 .self .position {
-  color: var(--accent);
+  color: var(--accent-strong);
   font-weight: 700;}
 .entry-info {
   min-width: 0;
@@ -210,7 +210,7 @@ small {
   background: var(--surface);
   padding: 2px 5px;
   border-radius: 4px;
-  color: var(--accent);}
+  color: var(--accent-strong);}
 .entry-info small.id-label {
   font-family: ui-monospace, monospace;
   font-size: 13px;
@@ -727,8 +727,9 @@ p {
   border-color: transparent;}
 .text-button {
   min-height: 44px;
-  color: var(--accent);
+  color: var(--accent-strong);
   font-size: 13px;}
+.text-button.danger { color: var(--danger);}
 .button-row > .button {
   min-width: min(140px, 100%);}
 .entry {
@@ -1196,7 +1197,7 @@ meter::-moz-meter-bar {
 .field textarea { min-height: 180px; resize: vertical; padding: 14px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface-2); color: var(--text); line-height: 1.6;}
 .switch-row { min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 20px;}
 .switch-row > span { display: flex; flex-direction: column;}.switch-row small { color: var(--muted); font-size: 13px; margin-top: 4px;}
-.switch-row input { appearance: none; width: 43px; height: 24px; padding: 3px; border-radius: 99px; background: var(--border-strong); transition: background .2s;}
+.switch-row input { appearance: none; flex: none; width: 43px; height: 24px; padding: 3px; border-radius: 99px; background: var(--border-strong); transition: background .2s;}
 .switch-row input::after { content: ''; display: block; width: 18px; height: 18px; background: white; border-radius: 50%; transition: transform .2s; box-shadow: 0 2px 6px rgba(0,0,0,.2);}
 .switch-row input:checked { background: var(--accent);}.switch-row input:checked::after { transform: translateX(19px);}
 .modal-body { padding: 24px;}
@@ -2056,3 +2057,15 @@ html, :root[data-theme] {
 .make-detail .queue-actions h2{ font-size: 16px;}
 .text-button svg{ width: 18px; height: 18px; flex: none;}
 .text-button{ display: inline-flex; align-items: center; justify-content: center; gap: 6px;}
+
+/* Останні оцінки на головній */
+.home-grade-list { padding:0; overflow:hidden;}
+.home-grade { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:56px; padding:8px 16px; border:0; background:transparent; color:var(--text); text-align:left; cursor:pointer;}
+.home-grade + .home-grade { border-top:1px solid var(--border);}
+.home-grade:hover { background:var(--surface-2);}
+.home-grade-copy { display:grid; min-width:0;}
+.home-grade-copy strong { overflow-wrap:anywhere;}
+.home-grade-value { font-size:18px; text-align:right;}
+
+.preferences .switch-row { padding:10px 0;}
+.preferences .switch-row + .switch-row { border-top:1px solid var(--border);}

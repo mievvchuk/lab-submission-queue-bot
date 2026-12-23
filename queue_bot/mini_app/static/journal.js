@@ -53,7 +53,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
   }
   function journalTabs(choices, active, selectTab, label) {
     return el('div',{class:'journal-tabs',role:'group','aria-label':label},...choices.map(([value,text])=>
-      el('button',{type:'button','aria-pressed':value===active,onclick:()=>{if(!S.busy)selectTab(value);}},text)));
+      el('button',{type:'button','aria-pressed':String(value===active),onclick:()=>{if(!S.busy)selectTab(value);}},text)));
   }
   function personalJournalPage(data) {
     const allSubjects=rows(data.subjects), viewer=data.viewer_id;
