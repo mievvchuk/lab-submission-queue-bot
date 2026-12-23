@@ -31,4 +31,26 @@ Students can record grades directly in the Mini App journal, filter out graded w
 
 ## Administration
 
-Administrators can create queues, manage participants, schedule consultations, edit the timetable, review the group gradebook, and look up past sessions. The owner manages administrator access and group settings.
+Administrators can create queues, manage participants, schedule consultations, edit the timetable, review grades that students chose to share, and look up past sessions. The owner manages administrator access and group settings.
+
+## Privacy
+
+Grades are visible only to the student who entered them. Each student decides whether the group gradebook may show them; private notes are never shared.
+
+## Development
+
+Python 3.11, aiogram 3, aiohttp, PostgreSQL 16, and a Mini App in plain JavaScript without a build step. The bot and the Mini App share one service layer.
+
+```sh
+python -m pip install -r requirements.txt
+cp .env.example .env   # use a separate test bot and database
+python -m queue_bot.check_config
+python bot.py
+```
+
+| Topic | Document |
+| --- | --- |
+| User guides (Ukrainian) | [Student](docs/STUDENT_GUIDE.md), [group coordinator](docs/GROUP_COORDINATOR_GUIDE.md), [owner](docs/OWNER_GUIDE.md) |
+| Design | [Architecture](docs/ARCHITECTURE.md), [database](docs/DATABASE.md), [API](docs/API.md), [security](docs/SECURITY.md) |
+| Operations | [Configuration](docs/CONFIGURATION.md), [deployment](docs/DEPLOYMENT.md), [migration](docs/MIGRATION_PLAN.md), [testing](docs/TESTING.md) |
+| Rebuild | [Status](docs/REBUILD_STATUS.md), [feature matrix](docs/FEATURE_MATRIX.md), [changelog](CHANGELOG.md) |
