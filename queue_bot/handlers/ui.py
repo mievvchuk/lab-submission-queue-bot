@@ -26,6 +26,7 @@ PAGE_BUTTONS = (PREV_PAGE, NEXT_PAGE)
 
 # Профіль
 SUBGROUP = '🏷 Змінити підгрупу'
+SETTINGS = '🔔 Сповіщення й приватність'
 HELP = '❓ Допомога'
 BUG = '🐞 Повідомити про баг'
 

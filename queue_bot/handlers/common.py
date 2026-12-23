@@ -17,7 +17,7 @@ from aiogram.types import (
     WebAppInfo,
 )
 
-from queue_bot.services import admins, queues, schedule, swap_requests
+from queue_bot.services import admins, queues, schedule, swap_requests, users
 from queue_bot.services import lab_catalog
 from queue_bot.services.errors import BotError
 from queue_bot.services.lab_estimates import format_lab_details
@@ -579,6 +579,8 @@ async def notify_swap_wishes(
     now = time.time()
 
     def can_notify(target_user_id: int) -> bool:
+        if not users.get_user_by_id(conn, target_user_id)["notify_swaps"]:
+            return False
         key = (session_id, my_entry["user_id"], target_user_id)
         last_t = _swap_wish_cooldowns.get(key, 0)
         if now - last_t < 300:  # 5 хвилин захист від спаму

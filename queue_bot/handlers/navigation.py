@@ -15,7 +15,7 @@ from queue_bot.handlers import journal as journal_handlers
 from queue_bot.handlers import schedule as schedule_handlers
 from queue_bot.handlers import ui
 from queue_bot.handlers.common import get_reply_menu, make_keyboard, show
-from queue_bot.services import admins, queues, users
+from queue_bot.services import admins, preferences, queues, users
 from queue_bot.services.errors import BotError
 
 router = Router()
@@ -165,9 +165,20 @@ def profile_content(conn, telegram_id):
             '<i>Щоб змінити ім\'я, напишіть старості.</i>')
     markup = make_keyboard([
         [(ui.SUBGROUP, 'profile:subgroup')],
+        [(ui.SETTINGS, 'profile:settings')],
         [(ui.HELP, 'help:index'), (ui.BUG, 'profile:bug')],
     ])
     return text, markup
+
+
+def settings_content(conn, telegram_id):
+    rows = [[(f"{'✅' if enabled else '⬜️'} {preferences.PREFERENCES[key]}", f'profile:set:{key}:{int(not enabled)}')]
+            for key, enabled in preferences.read(conn, telegram_id).items()]
+    text = ('🔔 <b>Сповіщення й приватність</b>\n\n'
+            'Виклик до здачі, запити на обмін і заміни в розкладі приходять завжди.\n\n'
+            'Оцінки бачите лише ви. Якщо дозволите показ групі, їх побачать староста й адміністратори '
+            'в журналі групи та зможуть виправляти. Примітки лишаються приватними.')
+    return text, make_keyboard([*rows, [(ui.BACK, 'profile:open')]])
 
 
 @router.message(F.text == ui.PROFILE, StateFilter('*'))
@@ -261,6 +272,13 @@ async def profile_callback(callback: CallbackQuery, state, conn):
         markup = subgroup_keyboard()
         markup.inline_keyboard.append(make_keyboard([[(ui.BACK, 'profile:open')]]).inline_keyboard[0])
         await show(callback, PROMPT, markup)
+    elif action == 'settings':
+        await show(callback, *settings_content(conn, callback.from_user.id))
+    elif action.startswith('set:'):
+        # Нове значення записане в кнопці, тож подвійне натискання нічого не перемкне назад.
+        key, _, value = action.removeprefix('set:').partition(':')
+        preferences.update(conn, callback.from_user.id, {key: value == '1'})
+        await show(callback, *settings_content(conn, callback.from_user.id))
     elif action == 'bug':
         from queue_bot.handlers.start import NameForm
         await state.clear()

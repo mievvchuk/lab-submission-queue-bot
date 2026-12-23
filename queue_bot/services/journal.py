@@ -139,6 +139,9 @@ def _editable_student(conn, uid, data, admin_mode):
         if not admin_mode:
             raise PermissionDenied('Можна змінювати лише власні оцінки.')
         admins.require_admin(conn, uid)
+        target = users.get_user_by_id(conn, target_id)
+        if not target or not target['share_journal']:
+            raise PermissionDenied('Студент не відкрив свої оцінки для журналу групи.')
     return target_id
 
 
@@ -170,6 +173,9 @@ def submit(conn, uid, subjects, data, *, admin_mode=False):
         _require_roster_user(conn, target_id)
         record_id = data.get('record_id')
         previous = _record(conn, record_id) if record_id is not None else None
+        if target_id != users.get_user(conn, uid)['id']:
+            # Приватну примітку адміністратор не бачить і не змінює.
+            note = previous['note'] if previous else ''
         if kind == 'lab':
             allowed_parts = next((work['parts'] for work in subject['labs'] if work['number'] == number), 0)
         else:
@@ -281,20 +287,20 @@ def view(conn, uid, subjects, *, group=False, period=None):
     if group:
         admins.require_admin(conn, uid)
     period = period_value(period or current_period())
-    visibility = "" if group else " AND r.user_id = ?"
-    parameters = (period,) if group else (period, actor["id"])
+    # У журналі групи — лише ті, хто дав згоду, і власні записи.
+    visibility = " AND (u.share_journal OR r.user_id = ?)" if group else " AND r.user_id = ?"
     records = [dict(row) for row in conn.execute(
         """SELECT r.*, u.full_name AS student_name
         FROM journal_cells r JOIN users u ON u.id = r.user_id
         WHERE r.period = ? AND r.deleted_at IS NULL AND u.deleted_at IS NULL"""
-        + visibility + " ORDER BY r.subject_name, r.kind, r.number, r.part, r.id", parameters,
+        + visibility + " ORDER BY r.subject_name, r.kind, r.number, r.part, r.id", (period, actor["id"]),
     ).fetchall()]
     records.sort(key=lambda r: (users.ukrainian_name_key(r['student_name']), r['subject_key'], r['kind'], r['number'], r['part']))
     for record in records:
         for field in ('reviewed_by', 'status', 'review_note', 'deleted_at'):
             record.pop(field, None)
         record['can_edit'] = group or record['user_id'] == actor['id']
-        if not record['can_edit']:
+        if record['user_id'] != actor['id']:
             record.pop('note', None)
     periods = {current_period(), period}
     period_filter = "" if group else " WHERE user_id = ?"
@@ -307,7 +313,8 @@ def view(conn, uid, subjects, *, group=False, period=None):
         if record['subject_key'] not in known:
             subject_rows.append({'key': record['subject_key'], 'name': record['subject_name'], **layout(record['subject_name'])})
             known.add(record['subject_key'])
-    students = users.list_users(conn) if group else [actor]
+    roster = users.list_users(conn) if group else [actor]
+    students = [row for row in roster if row['share_journal'] or row['id'] == actor['id']]
     by_student_subject = defaultdict(list)
     for record in records:
         by_student_subject[record['user_id'], record['subject_key']].append(record)
@@ -324,6 +331,7 @@ def view(conn, uid, subjects, *, group=False, period=None):
         averages[str(student_id)] = subject_averages
     return {'period': period, 'periods': sorted(periods, reverse=True), 'subjects': subject_rows, 'averages': averages,
             'records': records, 'group': group, 'viewer_id': actor['id'],
+            'hidden_students': len(roster) - len(students),
             'can_set_dates': group and admins.is_owner(conn, uid),
             'students': [{'id': row['id'], 'name': row['full_name']} for row in students],
             'controls': {row['subject_key']: row['control'] for row in conn.execute(

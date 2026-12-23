@@ -48,7 +48,7 @@ async def notify_remaining_pairs(bot, conn, *, now=None) -> None:
     if not due:
         return
 
-    recipients = updates.get_active_user_ids(conn)
+    recipients = updates.get_schedule_subscriber_ids(conn)
     if not recipients:
         return
 
@@ -97,7 +97,7 @@ async def start_schedule_notifier(bot: Bot, conn, interval_sec: int = 60) -> Non
                         f"🌆 <b>Розклад занять на завтра:</b>\n\n"
                         f"{schedule.format_schedule_for_date(conn, sch_data, tomorrow_dt, config.STUDENT_GROUP)}"
                     )
-                    uids = updates.get_active_user_ids(conn)
+                    uids = updates.get_schedule_subscriber_ids(conn)
                     log.info(f"Надсилаю вечірній розклад на завтра для {len(uids)} користувачів...")
                     delivered, _ = await updates.broadcast_message_to_users(bot, uids, text)
 

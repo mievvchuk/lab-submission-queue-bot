@@ -72,7 +72,7 @@ def register_user(conn: Database, telegram_id: int, full_name: str):
     if retired:
         if conn.execute('SELECT 1 FROM users WHERE LOWER(full_name) = LOWER(?) AND deleted_at IS NULL', (name,)).fetchone():
             raise BotError('Користувач з таким ПІБ уже є у списку. Зверніться до адміністратора.')
-        conn.execute('UPDATE users SET deleted_at = NULL, full_name = ? WHERE id = ?', (name, retired['id']))
+        conn.execute('UPDATE users SET deleted_at = NULL, full_name = ?, share_journal = FALSE WHERE id = ?', (name, retired['id']))
         return get_user(conn, telegram_id)
 
     # Якщо староста вже додав цього студента вручну — прив'язуємо його реальний telegram_id

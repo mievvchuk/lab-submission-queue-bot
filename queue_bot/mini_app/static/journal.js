@@ -12,7 +12,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
   const isResult = item => ['semester','exam','credit'].includes(item.kind)||(item.kind==='attestation'&&item.number<=2);
   const gradeText = (kind,value) => kind==='credit'&&value!=null?(value?'Зараховано':'Не зараховано'):gradeSummary(value);
   const journalDueDate = value => value ? value.split('-').reverse().join('.') : '';
-  function gradeEditor(description, record, save, remove) {
+  function gradeEditor(description, record, save, remove, ownRecord) {
     if(S.busy)return;
     const grade=input({type:'text',inputmode:'decimal',autocomplete:'off',value:record?.grade??'', 'aria-label':'Оцінка від 0 до 5'});
     const note=input({required:false,maxlength:500,value:record?.note||'',placeholder:'За бажанням'});
@@ -28,7 +28,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
     syncShortcuts();
     const editor=form([field('Оцінка від 0 до 5',grade),
       el('div',{class:'grade-shortcuts',role:'group','aria-label':'Швидкий вибір оцінки'},shortcuts),
-      field('Примітка',note)],'Зберегти',ctx=>{
+      ownRecord?field('Примітка',note):null].filter(Boolean),'Зберегти',ctx=>{
       const raw=rawGrade(), value=Number(raw);
       if(!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)||!Number.isFinite(value)||value>5)throw new Error('Введіть оцінку від 0 до 5.');
       return save(value,note.value.trim(),ctx);
@@ -425,7 +425,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
         const openEdit=()=>gradeEditor(student.name+' · '+title,record,async (grade,note,ctx)=>{
             await api('/journal',gradePayload(student,subject,column,record,grade,note));
             await reload(ctx,'Оцінку збережено');
-          },()=>confirmGradeDeletion(record,reload));
+          },()=>confirmGradeDeletion(record,reload),student.id===data.viewer_id);
         return el('article',{class:'mobile-grade-row'},
           el('div',{},el('strong',{},title),column.optional_last&&column.part===column.parts?small('За потреби'):null),
           btn(gradeValue(record?.grade),openEdit,'button secondary mobile-grade-button'));
@@ -495,6 +495,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
     return [el('section',{class:'card group-journal-controls'},
       field('Предмет',subjectSelect),field('Пошук студента',search),
       rows(data.periods).length>1?field('Навчальний період',period):small(data.period.replace(':',' · семестр ')),
+      data.hidden_students?small('Не показано студентів: '+data.hidden_students+'. Вони не дозволили показ оцінок групі.'):null,
       viewSwitch),tables,dates];
   }
   return {journalPage};

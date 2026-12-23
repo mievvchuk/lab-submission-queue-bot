@@ -12,7 +12,7 @@ from queue_bot import config
 from queue_bot.mini_app.auth import authenticate, AuthenticationError
 from queue_bot.mini_app.browser_auth import browser_identity
 from queue_bot.mini_app.payloads import names, queue_cards, queue_view, swap_views
-from queue_bot.services import admins, lab_catalog, maintenance, queues, restrictions, schedule, swap_requests, users, working_days
+from queue_bot.services import admins, lab_catalog, maintenance, preferences, queues, restrictions, schedule, swap_requests, users, working_days
 from queue_bot.services.errors import BotError, PermissionDenied
 
 CONTEXT = web.AppKey('mini_app_context', dict)
@@ -189,10 +189,16 @@ async def bootstrap(request):
         next_lesson = None
         today_slots = None
     pair_plans = schedule.read_queue_pair_plans(ctx['conn']) if sessions else {}
-    return web.json_response({'me': {'name': request[REQ_USER]['full_name'], 'is_registered': True, 'is_admin': admins.is_admin(ctx['conn'], uid), 'is_owner': admins.is_owner(ctx['conn'], uid)},
+    return web.json_response({'me': {'name': request[REQ_USER]['full_name'], 'is_registered': True, 'is_admin': admins.is_admin(ctx['conn'], uid), 'is_owner': admins.is_owner(ctx['conn'], uid),
+               'settings': preferences.read(ctx['conn'], uid)},
         'queues': queue_cards(ctx['conn'], ctx['subjects'], sessions, uid, pair_plans),
         'swaps': swap_views(ctx['conn'], uid), 'outgoing_swaps': swap_views(ctx['conn'], uid, outgoing=True), 'today': today.isoformat(),
         'next_lesson': next_lesson, 'today_slots': today_slots})
+
+
+async def save_settings(request):
+    settings = preferences.update(request[REQ_CONTEXT]['conn'], request[REQ_UID], await body(request))
+    return web.json_response({'message': 'Налаштування збережено.', 'settings': settings})
 
 
 async def detail(request):
@@ -442,6 +448,7 @@ def setup(app):
     avatars.setup(app)
     app.router.add_get(prefix+'/bootstrap', bootstrap)
     app.router.add_get(prefix+'/schedule', timetable)
+    app.router.add_post(prefix+'/settings', save_settings)
     app.router.add_get(prefix+'/queues/{sid}', detail)
     app.router.add_post(prefix+'/queues/{sid}/{action}', student_action)
     app.router.add_post(prefix+'/swaps/{token}', respond_swap)

@@ -383,6 +383,10 @@ UPGRADES = [
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE;',
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS source_note TEXT;',
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS exam_time TEXT;',
+    # Налаштування студента. Оцінки групі показуємо лише за явною згодою.
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_schedule BOOLEAN NOT NULL DEFAULT TRUE;',
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_swaps BOOLEAN NOT NULL DEFAULT TRUE;',
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS share_journal BOOLEAN NOT NULL DEFAULT FALSE;',
     # Фактичні результати (семестр, екзамен, залік) зберігаються поруч з оцінками за роботи.
     """DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'journal_cells'::regclass

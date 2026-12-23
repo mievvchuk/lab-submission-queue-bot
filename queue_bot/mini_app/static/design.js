@@ -335,6 +335,25 @@ window.createPI231Design = function (H) {
       el('label',{class:'switch-row'},el('span',{},el('strong',{},'Зменшений рух'),el('small',{},'Мінімум анімацій і переходів')),el('input',{type:'checkbox',checked:prefs.reduced,onchange:event=>H.setAppearance({reduced:event.target.checked})})));
     panel.append(body,el('div',{class:'modal-actions'},el('span',{class:'saved-hint'},glyph('cloud-check'),' Зберігається автоматично'),button('Готово',closeSheet)));refresh();
   }
+  function preferences(){
+    const panel=sheet('Сповіщення й приватність','Виклик до здачі, запити на обмін і заміни в розкладі приходять завжди.');
+    const toggle=(key,title,description)=>{
+      const control=el('input',{type:'checkbox',checked:S.data.me.settings[key],onchange:async()=>{
+        control.disabled=true;
+        try{
+          const saved=await api('/settings',{[key]:control.checked});
+          S.data.me.settings=saved.settings;toast(saved.message);
+        }catch(error){toast(error.message,true);}
+        control.checked=S.data.me.settings[key];control.disabled=false;
+      }});
+      return el('label',{class:'switch-row'},el('span',{},el('strong',{},title),el('small',{},description)),control);
+    };
+    panel.append(el('div',{class:'preferences'},
+      toggle('notify_schedule','Розклад на завтра','Щовечора о 17:00 і нагадування про останні пари'),
+      toggle('notify_swaps','Підказки про обмін','Коли хтось поруч хоче помінятися місцями'),
+      toggle('share_journal','Показувати мої оцінки групі','Староста й адміністратори побачать їх у журналі групи та зможуть виправляти. Примітки залишаються приватними.')),
+      el('div',{class:'modal-actions'},button('Готово',closeSheet)));
+  }
   function profilePage(){
     const name=S.data.me.name;
     const settings=(name,title,description,action)=>btn([el('span',{class:'subject-icon'},glyph(name)),el('div',{},el('strong',{},title),description?el('small',{},description):null),glyph('chevron-right')],action,'');
@@ -356,6 +375,7 @@ window.createPI231Design = function (H) {
       isAdmin()?group('Керування групою',...management.map(([key,label,icon])=>settings(icon,label,null,()=>go(key)))):null,
       group('Налаштування',
         settings('palette','Оформлення','Тема, колір і анімації',appearance),
+        settings('bell','Сповіщення й приватність','Що надсилати й хто бачить оцінки',preferences),
         S.data.me.is_admin?settings('shield-check',isAdmin()?'Режим студента':'Режим адміністратора',
           isAdmin()?'Повернутися до студентського вигляду':'Керування чергами й групою',switchMode):null),
       group('Підтримка',settings('question-circle','Допомога','Як користуватися застосунком',()=>go('help')),
