@@ -731,6 +731,28 @@ test('mobile personal journal limits the visible works to the selected attestati
   assert.match(page.textContent,/Лабораторна 3/);
 });
 
+test('personal results tab records an actual credit without counting it as a work',async()=>{
+  const data=journalData(),calls=[];
+  data.controls={тех:'credit'};
+  data.averages={1:{тех:{1:{average:4.5,attestation_grade:5,actual:4},2:{average:null},all:{average:4.5}}}};
+  const {features}=setup(async(path,body)=>{
+    calls.push([path,body]);
+    if(body)data.records.push({...body,id:9,revision:0,can_edit:true});
+    return body?{}:data;
+  });
+  await features.open('journal',false,'?subject=тех');
+  const page=features.page('journal');
+  assert.match(page.textContent,/Атестація 1 4 Виставлено · за роботами 5/);
+  assert.equal(descendants(page).filter(n=>n.attrs.class==='personal-work').length,3);
+  journalButton(page,'Підсумки').events.click();
+  assert.doesNotMatch(page.textContent,/Екзамен/);
+  gradeTrigger(journalWork(page,3)).events.click();
+  assert.ok(!descendants(page).some(n=>n.tag==='button'&&n.textContent==='Дробова'));
+  await journalButton(journalWork(page,3),'Зараховано').events.click();
+  assert.deepEqual([calls[1][1].kind,calls[1][1].number,calls[1][1].grade],['credit',1,1]);
+  assert.equal(gradeTrigger(journalWork(page,3)).textContent,'Зараховано');
+});
+
 for(const mobile of [false,true]) test('group coursework has only one grade and no attestation controls, mobile='+mobile,async()=>{
   const data=journalData(true);
   data.subjects.push({key:'course',name:'Курсова робота з ТЕХ',coursework_for:'тех',
