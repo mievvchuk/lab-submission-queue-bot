@@ -71,9 +71,9 @@ async def test_out_of_order_completion_in_mini_app_and_bot_preserves_other_stude
     detail = await (await client.get(url, headers=headers(2))).json()
     entry = next(e for e in detail['entries'] if e['is_me'])
     reference = {'entry_id':entry['id'],'revision':entry['entry_revision'],'labs':[1]}
-    assert (await client.post(url+'/complete', headers=headers(1), json=reference)).status == 400
+    assert (await client.post(url+'/complete', headers=headers(1), json=reference)).status == 409
     assert (await client.post(url+'/complete', headers=headers(2), json=reference)).status == 200
-    assert (await client.post(url+'/complete', headers=headers(2), json=reference)).status == 400
+    assert (await client.post(url+'/complete', headers=headers(2), json=reference)).status == 409
     assert a.view(conn, sid, 1)['own'] == before
     message = AsyncMock()
     message.from_user.id = 2

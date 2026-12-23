@@ -4,7 +4,7 @@ import psycopg
 
 from queue_bot.storage.database import Database, Row, transaction
 from queue_bot.services.admins import log_action, require_admin
-from queue_bot.services.errors import BotError
+from queue_bot.services.errors import BotError, Conflict, NotFound
 from queue_bot.services.restrictions import require_available
 from queue_bot.services.lab_estimates import validate_lab_count, validate_planned_minutes
 from queue_bot.services import coursework_priority, lab_catalog
@@ -124,7 +124,7 @@ def list_user_sessions(conn: Database, telegram_id: int) -> list[Row]:
 def _require_session(conn, session_id: int, statuses=UNFINISHED):
     session = conn.execute('SELECT * FROM queue_sessions WHERE id = ? FOR UPDATE', (session_id,)).fetchone()
     if session is None:
-        raise BotError("Чергу не знайдено.")
+        raise NotFound("Чергу не знайдено.")
     if session["status"] not in statuses:
         raise BotError("Ця черга вже недоступна для цієї дії.")
     return session
@@ -133,11 +133,11 @@ def _require_session(conn, session_id: int, statuses=UNFINISHED):
 def _require_active_entry(conn, entry_id: int):
     entry = get_entry(conn, entry_id)
     if entry is None or entry["status"] != "active":
-        raise BotError("Запис не знайдено або він уже неактивний.")
+        raise NotFound("Запис не знайдено або він уже неактивний.")
     _require_session(conn, entry["session_id"])
     entry = get_entry(conn, entry_id)
     if entry is None or entry['status'] != 'active':
-        raise BotError('Запис уже змінився. Оновіть чергу.')
+        raise Conflict('Запис уже змінився. Оновіть чергу.')
     return entry
 
 
@@ -369,7 +369,7 @@ def set_own_planned_minutes(conn, telegram_id: int, session_id: int, minutes: in
 def _check_revision(entry, expected_entry_id, expected_revision):
     if ((expected_entry_id is not None and entry['id'] != expected_entry_id) or
             (expected_revision is not None and entry['entry_revision'] != expected_revision)):
-        raise BotError('Запис уже змінився. Відкрийте дію ще раз.')
+        raise Conflict('Запис уже змінився. Відкрийте дію ще раз.')
 
 
 def set_own_lab_selection(conn, telegram_id, session_id, numbers, *, planned_minutes=None,
@@ -700,7 +700,7 @@ def move_down(conn, actor_id: int, entry_id: int) -> None:
 def _current_entry(conn, entry_id: int):
     entry = get_entry(conn, entry_id)
     if entry is None or entry["status"] != "active":
-        raise BotError("Запис не знайдено або він уже неактивний.")
+        raise NotFound("Запис не знайдено або він уже неактивний.")
     return entry
 
 

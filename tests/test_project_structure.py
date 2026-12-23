@@ -34,6 +34,7 @@ EXPECTED_ROUTER_ORDER = [
             "admin_panel",
             "home",
             "home",
+            "open_app",
             "retired_button",
             "profile",
             "profile",
@@ -224,6 +225,7 @@ EXPECTED_ROUTER_ORDER = [
         ],
         "callback_query": [
             "queue_search_page",
+            "queue_history",
             "queue_search_select",
             "queue_action",
             "swap_accept",

@@ -2,6 +2,8 @@
 import html
 import logging
 import json
+import time
+from collections import deque
 from contextlib import suppress
 from datetime import date, datetime, timedelta
 
@@ -13,7 +15,10 @@ from queue_bot.mini_app.auth import authenticate, AuthenticationError
 from queue_bot.mini_app.browser_auth import browser_identity
 from queue_bot.mini_app.payloads import names, queue_cards, queue_view, swap_views
 from queue_bot.services import admins, lab_catalog, maintenance, preferences, queues, restrictions, schedule, swap_requests, users, working_days
-from queue_bot.services.errors import BotError, PermissionDenied
+from queue_bot.services.errors import BotError, Conflict, NotFound, PermissionDenied
+
+RATE_WINDOW = 60
+RATE_LIMITS = {'GET': 240, 'POST': 120}
 
 CONTEXT = web.AppKey('mini_app_context', dict)
 _RequestKey = getattr(web, 'RequestKey', web.AppKey)
@@ -41,7 +46,7 @@ def path_id(request, name='sid'):
 def session_for(request):
     session = queues.get_session(request[REQ_CONTEXT]['conn'], path_id(request))
     if not session or session['status'] == 'archived':
-        raise BotError('Ця черга вже завершена або недоступна.')
+        raise NotFound('Ця черга вже завершена або недоступна.')
     if not request[REQ_ADMIN]:
         from queue_bot.services.subgroups import require_queue_access
         require_queue_access(request[REQ_CONTEXT]['conn'], request[REQ_UID], session)
@@ -111,6 +116,18 @@ def request_identity(request, context):
     return browser_identity(request)
 
 
+def too_many_requests(context, uid, method):
+    """Ковзне вікно на користувача: звичайній роботі не заважає, скрипт або зациклений клієнт зупиняє."""
+    now = time.monotonic()
+    recent = context.setdefault('requests', {}).setdefault((uid, method), deque())
+    while recent and now - recent[0] >= RATE_WINDOW:
+        recent.popleft()
+    if len(recent) >= RATE_LIMITS.get(method, 240):
+        return True
+    recent.append(now)
+    return False
+
+
 @web.middleware
 async def guard(request, handler):
     if not request.path.startswith('/api/miniapp/'):
@@ -129,6 +146,9 @@ async def guard(request, handler):
             if not context.get('ready'):
                 return web.json_response({'error': 'Бот перезапускається. Спробуйте ще раз.'}, status=503)
         request[REQ_UID] = uid
+        if too_many_requests(context, uid, request.method):
+            return web.json_response({'error': 'Забагато запитів. Зачекайте хвилину.'}, status=429,
+                                     headers={'Retry-After': str(RATE_WINDOW), 'Cache-Control': 'no-store'})
         conn = context['conn']
         restrictions.require_available(conn, uid)
         user = users.get_user(conn, uid)
@@ -150,7 +170,8 @@ async def guard(request, handler):
     except PermissionDenied as error:
         response = web.json_response({'error': str(error)}, status=403)
     except BotError as error:
-        status = 403 if 'заблоковано' in str(error).lower() or 'забанено' in str(error).lower() else 400
+        blocked = any(word in str(error).lower() for word in ('заблоковано', 'забанено'))
+        status = 403 if blocked else 404 if isinstance(error, NotFound) else 409 if isinstance(error, Conflict) else 400
         response = web.json_response({'error': str(error)}, status=status)
     except web.HTTPException:
         raise
@@ -243,7 +264,7 @@ async def student_action(request):
             raise BotError('Оновіть чергу.')
         row = conn.execute('SELECT r.session_id FROM lesson_attendance a JOIN lesson_runs r ON r.id = a.run_id WHERE a.token = ?', (token,)).fetchone()
         if not row or row['session_id'] != sid:
-            raise BotError('Ця кнопка застаріла.')
+            raise Conflict('Ця кнопка застаріла.')
         attendance.respond(conn, uid, token, data.get('response'), minutes=data.get('minutes'))
         return web.json_response({'message': 'Відповідь збережено.'})
     if action == 'join':
@@ -313,11 +334,11 @@ async def student_action(request):
         target_id = integer(data.get('target_entry_id'))
         target_entry = queues.get_entry(conn, target_id)
         if target_entry is None:
-            raise BotError('Запис адресата вже змінився. Оновіть чергу.')
+            raise Conflict('Запис адресата вже змінився. Оновіть чергу.')
         queues._check_revision(target_entry, target_id, integer(data.get('target_revision'), minimum=0))
         if (integer(data.get('target_position')) != target_entry['position']
                 or integer(data.get('sender_position')) != entry['position']):
-            raise BotError('Позиції змінилися. Оновіть чергу.')
+            raise Conflict('Позиції змінилися. Оновіть чергу.')
         invitation = swap_requests.create(conn, uid, entry['id'], target_id,
                                           expected=swap_requests.snapshot(entry, target_entry))
         target = users.get_user_by_id(conn, invitation['target_user_id'])
@@ -411,7 +432,7 @@ async def admin_entry(request):
     eid = path_id(request, 'eid')
     entry = queues.get_entry(conn, eid)
     if not entry:
-        raise BotError('Запис не знайдено.')
+        raise NotFound('Запис не знайдено.')
     queues._check_revision(entry, eid, integer(data.get('revision'), minimum=0))
     action = data.get('action')
     if action == 'attendance':

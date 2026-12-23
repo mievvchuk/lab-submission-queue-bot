@@ -171,9 +171,9 @@ async def admin_view_bug_reports(message: Message, state: FSMContext, conn):
             ]
         )
         if rep["photo_file_id"]:
-            await message.answer_photo(rep["photo_file_id"], caption=card_text, reply_markup=kb)
-        else:
-            await message.answer(card_text, reply_markup=kb)
+            # Повний опис може перевищити ліміт підпису Telegram (1024 символи), тому він окремо.
+            await message.answer_photo(rep["photo_file_id"], caption=f"🐞 Скріншот до звернення #{rep['id']}")
+        await message.answer(card_text, reply_markup=kb)
 
 
 @router.callback_query(F.data.startswith("bug_resolve:"))
@@ -196,7 +196,7 @@ async def admin_resolve_bug_callback(callback: CallbackQuery, conn):
     updated_card = bugs.format_bug_report_card(bugs.get_bug_report(conn, report_id))
     with suppress(Exception):
         if callback.message.photo:
-            await callback.message.edit_caption(caption=updated_card, reply_markup=None)
+            await callback.message.edit_reply_markup(reply_markup=None)
         else:
             await callback.message.edit_text(text=updated_card, reply_markup=None)
 

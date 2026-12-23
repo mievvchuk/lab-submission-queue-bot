@@ -8,7 +8,7 @@ from datetime import date
 
 from queue_bot.services.catalog_settings import settings
 from queue_bot.services import admins, users, schedule
-from queue_bot.services.errors import BotError, PermissionDenied
+from queue_bot.services.errors import BotError, Conflict, NotFound, PermissionDenied
 from queue_bot.services.lesson_scheduler import subject_name
 from queue_bot.services.journal_layout import RESULT_NUMBERS, is_result, layout, summary
 from queue_bot.storage.database import transaction
@@ -113,13 +113,13 @@ def _record(conn, record_id):
         raise BotError('Оберіть запис журналу.')
     row = conn.execute('SELECT * FROM journal_cells WHERE id = ? AND deleted_at IS NULL FOR UPDATE', (record_id,)).fetchone()
     if not row:
-        raise BotError('Запис журналу не знайдено.')
+        raise NotFound('Запис журналу не знайдено.')
     return row
 
 
 def _revision(row, revision):
     if type(revision) is not int or revision != row['revision']:
-        raise BotError('Запис уже змінився. Оновіть журнал перед збереженням.')
+        raise Conflict('Запис уже змінився. Оновіть журнал перед збереженням.')
 
 
 def _audit(conn, record_id, uid, action):
