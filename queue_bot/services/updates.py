@@ -91,7 +91,7 @@ def get_active_user_ids(conn) -> list[int]:
     from queue_bot.services.restrictions import expire_due_restrictions
     expire_due_restrictions(conn)
     rows = conn.execute(
-        "SELECT telegram_id FROM users WHERE telegram_id > 0 AND is_blocked IS NOT TRUE"
+        "SELECT telegram_id FROM users WHERE telegram_id > 0 AND is_blocked IS NOT TRUE AND deleted_at IS NULL"
     ).fetchall()
     return [r["telegram_id"] for r in rows if r["telegram_id"] and r["telegram_id"] > 0]
 
