@@ -42,6 +42,11 @@ jobs:
           python-version: '3.11'
           cache: pip
       - run: python -m pip install -r requirements.txt
+      # Інструменти перевірки потрібні лише в CI, тому їх немає в requirements.txt.
+      - run: python -m pip install ruff==0.17.8 pip-audit==2.10.1
+      - run: ruff check .
+      # CVE-2026-137940 стосується лише PIL.ImageMath, якого бот не використовує; виправленої версії ще немає.
+      - run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
       - run: python -m pytest -q --tb=short
-      - run: node --test tests/mini_app_frontend.test.cjs tests/mini_app_features.test.cjs
+      - run: node --test tests/mini_app_frontend.test.cjs tests/mini_app_features.test.cjs tests/pwa_install.test.cjs
       - run: python -m compileall -q bot.py queue_bot

@@ -568,7 +568,7 @@ def add_student_by_admin(conn, actor_id: int, session_id: int, user_id: int, pos
     """Додає студента в чергу від імені старости."""
     with transaction(conn):
         require_admin(conn, actor_id)
-        session = _require_session(conn, session_id)
+        _require_session(conn, session_id)
         user = conn.execute("SELECT telegram_id FROM users WHERE id = ?", (user_id,)).fetchone()
         if user:
             require_available(conn, user['telegram_id'])
