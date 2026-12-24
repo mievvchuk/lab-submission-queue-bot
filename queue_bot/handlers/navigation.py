@@ -12,7 +12,6 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BotCommand, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 from queue_bot import config
-from queue_bot.handlers import journal as journal_handlers
 from queue_bot.handlers import schedule as schedule_handlers
 from queue_bot.handlers import sections, ui
 from queue_bot.handlers.common import get_reply_menu, make_keyboard, show
@@ -39,7 +38,6 @@ COMMANDS = [
     ('today', 'Розклад на сьогодні'),
     ('tomorrow', 'Розклад на завтра'),
     ('week', 'Розклад на тиждень'),
-    ('grades', 'Мої оцінки'),
     ('labs', 'Мої лабораторні'),
     ('group', 'Моя група'),
     ('app', 'Відкрити Mini App'),
@@ -123,8 +121,6 @@ async def schedule_section(message, state, conn):
     await schedule_handlers.open_schedule_menu(message, state, conn)
 
 
-router.message(F.text == ui.JOURNAL, StateFilter('*'))(journal_handlers.open_journal)
-router.message(Command('journal', 'grades'), StateFilter('*'))(journal_handlers.open_journal)
 
 
 router.message(F.text == ui.LABS, StateFilter('*'))(sections.open_labs)
@@ -152,8 +148,17 @@ async def open_app(message, conn):
     if not config.MINI_APP_URL:
         await message.answer('Mini App зараз недоступний. Усі розділи є в меню внизу.')
         return
-    await message.answer('📱 Черги, розклад і оцінки в одному застосунку.', reply_markup=InlineKeyboardMarkup(
+    await message.answer('📱 Черги, лабораторні й розклад в одному застосунку.', reply_markup=InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text=ui.APP, web_app=WebAppInfo(url=config.MINI_APP_URL))]]))
+
+
+@router.message(F.text.in_(ui.RETIRED_JOURNAL), StateFilter('*'))
+@router.message(Command('journal', 'grades'), StateFilter('*'))
+async def retired_journal(message, state, conn):
+    await _require_registered(conn, message.from_user.id)
+    await state.clear()
+    await message.answer('Оцінок у чаті бота більше немає. Раніше записані збережено в Mini App.',
+                         reply_markup=get_reply_menu(conn, message.from_user.id))
 
 
 @router.message(F.text.in_(ui.RETIRED), StateFilter('*'))
@@ -201,7 +206,7 @@ def settings_content(conn, telegram_id):
             for key, enabled in preferences.read(conn, telegram_id).items()]
     text = ('🔔 <b>Сповіщення й приватність</b>\n\n'
             'Виклик до здачі, запити на обмін і заміни в розкладі приходять завжди.\n\n'
-            'Ваші оцінки бачать староста й адміністратори в журналі групи та можуть їх виправляти. '
+            'Оцінки з Mini App бачать староста й адміністратори та можуть їх виправляти. '
             'Щоб бачили лише ви, вимкніть показ. Примітки завжди приватні.')
     return text, make_keyboard([*rows, [(ui.BACK, 'profile:open')]])
 
@@ -221,7 +226,7 @@ HELP_SECTIONS = {
         '🚀 <b>Як почати</b>\n\n'
         '1. Надішліть /start і введіть прізвище та ім\'я.\n'
         '2. Оберіть підгрупу — від неї залежить, які черги ви бачите.\n'
-        '3. Унизу з\'явиться головне меню: черги, оцінки, лабораторні, група, розклад і профіль.\n\n'
+        '3. Унизу з\'явиться головне меню: черги, лабораторні, розклад, група і профіль.\n\n'
         'Усі дії виконуються кнопками під повідомленнями. Нижнє меню завжди на місці — '
         'з нього можна перейти в будь-який розділ.')),
     'join': ('📋 Запис у чергу', (
@@ -251,15 +256,9 @@ HELP_SECTIONS = {
         '«📅 Розклад» показує пари на сьогодні або завтра з урахуванням підгрупи й тижня. '
         'Під розкладом є перемикачі «Сьогодні», «Завтра», «Тиждень», «🔀 Заміни» і «⏳ Залишок пар».\n\n'
         'Щодня о 17:00 бот надсилає розклад на завтра. Нові заміни приходять одразу після підтвердження старостою.')),
-    'journal': ('📓 Оцінки', (
-        '📓 <b>Мої оцінки</b>\n\n'
-        'Тут ваші оцінки, атестації, семестрова оцінка, екзамен чи залік. Записати кілька оцінок підряд можна '
-        'повідомленням: <code>БД 545</code> — назва чи скорочення предмета й цифри одним рядком.\n\n'
-        'Оцінки також бачать староста й адміністратори. Вимкнути показ можна у «👤 Мій профіль» → '
-        '«🔔 Сповіщення й приватність».')),
     'labs': ('🧪 Лабораторні', (
         '🧪 <b>Мої лабораторні</b>\n\n'
-        '✅ оцінено · 🔸 є частина оцінок · ☑️ здано в черзі, оцінки ще немає · ▫️ не здано\n\n'
+        '✅ здано · 🔸 здано частково · ▫️ не здано\n\n'
         'Щотижневе нагадування про незакриті роботи вмикається в налаштуваннях профілю.')),
     'commands': ('⌨️ Команди', (
         '⌨️ <b>Команди</b>\n\n' + '\n'.join(f'/{name} — {text}' for name, text in COMMANDS) +
@@ -421,7 +420,6 @@ def _back_targets():
         'LateTime': _queue_card,
         'TurnTime': _queue_card,
         'NameForm': _profile_screen,
-        'JournalFlow': journal_handlers.open_journal,
     }
     targets = {state.state: target for state, target in exact.items()}
     targets.update({f'{group}:': target for group, target in groups.items()})
@@ -458,10 +456,3 @@ async def go_back(message, state, conn, subjects):
     elif current.startswith(('Admin', 'Edit')) and not admins.is_admin(conn, message.from_user.id):
         target = student_home
     await _call(target, message, state, conn, subjects)
-
-
-# Журнал: текстове введення оцінок.
-router.message(journal_handlers.grade_series_input)(journal_handlers.journal_grade_series)
-router.message(journal_handlers.JournalFlow.grade, F.text.regexp(r'^\s*[+-]?\d[\d.,]*\s*$'))(journal_handlers.journal_grade)
-router.message(journal_handlers.JournalFlow.due_date, F.text.regexp(r'^\s*(?:-|[\d.]+)\s*$'))(journal_handlers.journal_due_date)
-router.callback_query(F.message.chat.type == 'private', F.data.startswith('jr:'))(journal_handlers.journal_action)

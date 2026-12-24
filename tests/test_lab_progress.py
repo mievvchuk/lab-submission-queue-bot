@@ -98,3 +98,24 @@ async def test_old_menu_label_opens_section_and_replaces_keyboard(app, conn):  #
     texts = [call.args[0].text for call in app[1].call_args_list if getattr(call.args[0], 'text', None)]
     assert any('черги' in text.lower() for text in texts[:-1]) and 'Меню оновлено' in texts[-1]
     assert last(app).reply_markup.keyboard[0][0].text == '📋 Електронна черга'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('text', ['📓 Мої оцінки', '📖 Електронний журнал', '/grades', '/journal'])
+async def test_removed_journal_entry_replaces_the_old_keyboard(app, conn, text):  # noqa: F811
+    await send(app, text, 1)
+    assert 'збережено в Mini App' in last(app).text
+    buttons = [button.text for row in last(app).reply_markup.keyboard for button in row]
+    assert '🧪 Мої лабораторні' in buttons and not any('оцінки' in button for button in buttons)
+
+
+@pytest.mark.asyncio
+async def test_bot_ignores_grade_series_and_shows_no_grades(app, conn):  # noqa: F811
+    subjects = app[0]['subjects']
+    await send(app, f"{subjects[0]['name']} 545", 1)
+    assert conn.execute('SELECT COUNT(*) FROM journal_cells').fetchone()[0] == 0
+    key = lab_progress.view(conn, 1, subjects)['subjects'][0]['key']
+    journal.submit(conn, 1, subjects, {'subject_key': key, 'kind': 'lab', 'number': 1, 'grade': 4.5})
+    await send(app, '/labs', 1)
+    await click(app, next(iter(inline(app).values())), 1)
+    assert '— здано' in last(app).text and '4,5' not in last(app).text

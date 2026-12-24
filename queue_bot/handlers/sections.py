@@ -6,7 +6,8 @@ from queue_bot.handlers import ui
 from queue_bot.handlers.common import make_keyboard, show
 from queue_bot.services import admins, group, lab_progress
 
-ICONS = {'graded': '✅', 'partial': '🔸', 'passed': '☑️', 'missing': '▫️'}
+# Самі оцінки в чаті не показуємо, лише стан роботи.
+STATUSES = {'graded': ('✅', 'здано'), 'passed': ('✅', 'здано'), 'partial': ('🔸', 'здано частково'), 'missing': ('▫️', 'не здано')}
 
 
 def _token(key):
@@ -20,8 +21,8 @@ def labs_content(conn, telegram_id, subjects, token=None):
     if subject:
         lines = [f"🧪 <b>{html.escape(subject['name'])}</b>", f"Здано {subject['done']} з {subject['total']}", '']
         for work in subject['works']:
-            grades = ' / '.join(f'{grade:g}'.replace('.', ',') for grade in work['grades'])
-            lines.append(f"{ICONS[work['status']]} {html.escape(work['title'])} — {grades or work['status_label'].lower()}")
+            icon, label = STATUSES[work['status']]
+            lines.append(f"{icon} {html.escape(work['title'])} — {label}")
         return '\n'.join(lines), make_keyboard([[(ui.BACK, 'labs:list')]])
     if not data['subjects']:
         return ('🧪 <b>Мої лабораторні</b>\n\nПерелік робіт ще не налаштовано. Його додає староста.', None)

@@ -40,7 +40,7 @@ async def test_history_in_bot_ignores_other_students(app, conn):  # noqa: F811
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('command,expected', [('/queue', 'черги'), ('/grades', 'Електронний журнал'), ('/menu', 'Головне меню')])
+@pytest.mark.parametrize('command,expected', [('/queue', 'черги'), ('/menu', 'Головне меню')])
 async def test_short_commands_open_sections(app, conn, command, expected):  # noqa: F811
     await send(app, command, 1)
     assert expected in last(app).text
