@@ -1,0 +1,151 @@
+package catalog
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/db"
+)
+
+const cacheLifetime = time.Minute
+
+// Store читає каталог із бази й тримає спільний знімок: він потрібен майже кожному запиту.
+type Store struct {
+	base   *database.DB
+	mu     sync.Mutex
+	cached *Catalog
+	loaded time.Time
+}
+
+func NewStore(base *database.DB) *Store { return &Store{base: base} }
+
+func (s *Store) Get(ctx context.Context) (*Catalog, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cached != nil && time.Since(s.loaded) < cacheLifetime {
+		return s.cached, nil
+	}
+	loaded, err := load(ctx, s.base.Queries)
+	if err != nil {
+		return nil, err
+	}
+	s.cached, s.loaded = loaded, time.Now()
+	return loaded, nil
+}
+
+// Invalidate викликають після зміни каталогу, щоб наступне читання побачило її одразу.
+func (s *Store) Invalidate() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cached = nil
+}
+
+func load(ctx context.Context, q *db.Queries) (*Catalog, error) {
+	c := &Catalog{
+		labs: map[int32][]Lab{}, aliases: map[string]string{}, short: map[string]string{},
+		shortcuts: map[string]string{}, subgroups: map[[2]int32]int{}, layouts: map[string]layout{},
+		fullSubjects: map[string]string{}, fullTeachers: map[string]string{},
+	}
+	for _, step := range []func(context.Context, *db.Queries) error{
+		c.loadMappings, c.loadSubjects, c.loadLabs, c.loadRules, c.loadLayouts,
+	} {
+		if err := step(ctx, q); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+// loadMappings іде першим: Key залежить від скорочень.
+func (c *Catalog) loadMappings(ctx context.Context, q *db.Queries) error {
+	rows, err := q.ListMappings(ctx)
+	for _, row := range rows {
+		switch row.Kind {
+		case "aliases":
+			c.aliases[row.Source] = row.Target
+		case "short":
+			c.short[row.Source] = row.Target
+		case "shortcuts":
+			c.shortcuts[row.Source] = row.Target
+		case "subjects":
+			c.fullSubjects[row.Source] = row.Target
+		case "teachers":
+			c.fullTeachers[row.Source] = row.Target
+		case "extra":
+			c.extra = append(c.extra, row.Target)
+		}
+	}
+	return err
+}
+
+func (c *Catalog) loadSubjects(ctx context.Context, q *db.Queries) error {
+	rows, err := q.ListSubjectTeachers(ctx)
+	for _, row := range rows {
+		if last := len(c.Subjects) - 1; last < 0 || c.Subjects[last].ID != row.SubjectID {
+			c.Subjects = append(c.Subjects, Subject{ID: row.SubjectID, Name: row.Subject, Archived: row.IsArchived})
+		}
+		current := &c.Subjects[len(c.Subjects)-1]
+		current.Teachers = append(current.Teachers, Teacher{ID: row.TeacherID, Name: row.Teacher})
+	}
+	return err
+}
+
+func (c *Catalog) loadLabs(ctx context.Context, q *db.Queries) error {
+	rows, err := q.ListLabs(ctx)
+	for _, row := range rows {
+		lab := Lab{Number: int(row.Number), MaxMinutes: int(row.MaxMinutes)}
+		if row.Title != nil {
+			lab.Title = *row.Title
+		}
+		if row.MinMinutes != nil {
+			lab.MinMinutes = int(*row.MinMinutes)
+		}
+		c.labs[row.SubjectID] = append(c.labs[row.SubjectID], lab)
+	}
+	return err
+}
+
+func (c *Catalog) loadRules(ctx context.Context, q *db.Queries) error {
+	rules, err := q.ListSubgroupRules(ctx)
+	if err != nil {
+		return err
+	}
+	for _, rule := range rules {
+		c.subgroups[[2]int32{rule.SubjectID, rule.TeacherID}] = int(rule.Subgroup)
+	}
+	return nil
+}
+
+func (c *Catalog) loadLayouts(ctx context.Context, q *db.Queries) error {
+	rows, err := q.ListLayouts(ctx)
+	if err != nil {
+		return err
+	}
+	parts, err := q.ListLayoutParts(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		plan := layout{first: int(row.FirstCount), tests: value(row.Tests), firstTests: value(row.FirstTests)}
+		plan.optional = value(row.OptionalPart) != 0
+		if row.Title != nil {
+			plan.title = *row.Title
+		}
+		for _, part := range parts {
+			if part.Label == row.Label {
+				plan.parts = append(plan.parts, int(part.Parts))
+			}
+		}
+		c.layouts[c.Key(row.Label)] = plan
+	}
+	return nil
+}
+
+func value(number *int32) int {
+	if number == nil {
+		return 0
+	}
+	return int(*number)
+}

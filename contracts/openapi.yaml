@@ -1,0 +1,1807 @@
+openapi: 3.0.3
+info:
+  title: Lab queue API
+  version: 1.0.0
+  description: >
+    Спільний контракт Go-сервера та Mini App. Типи TypeScript генеруються з цього файлу,
+    а Go-тести звіряють із ним маршрути й справжні відповіді.
+servers:
+  - url: /
+security:
+  - session: []
+  - telegram: []
+paths:
+  /api/health/live:
+    get:
+      operationId: live
+      summary: Процес працює
+      security: []
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Health' } }
+  /api/health/ready:
+    get:
+      operationId: ready
+      summary: Сервер і база готові
+      security: []
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Health' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/auth:
+    get:
+      operationId: getSession
+      summary: Чи є сесія в cookie та чи доступний вхід із браузера
+      security: []
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Session' } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: login
+      summary: Обміняти initData на сесію
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Login' } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: logout
+      summary: Завершити сесію
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/me:
+    get:
+      operationId: getProfile
+      summary: Власний профіль
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Profile' } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: register
+      summary: Зареєструватися
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/NameRequest' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Profile' } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateProfile
+      summary: Змінити ім’я або підгрупу
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ProfileChange' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Profile' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/settings:
+    patch:
+      operationId: updateSettings
+      summary: Змінити сповіщення
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SettingsChange' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Settings' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/groups/me:
+    get:
+      operationId: getGroup
+      summary: Склад групи
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Group' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/subjects:
+    get:
+      operationId: listSubjects
+      summary: Предмети, викладачі та лабораторні
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Subject' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/schedule:
+    get:
+      operationId: getSchedule
+      summary: Розклад на тиждень
+      parameters:
+        - { name: week, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Day' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/schedule/remaining:
+    get:
+      operationId: listRemaining
+      summary: Скільки пар лишилося з кожного предмета
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Remaining' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/labs:
+    get:
+      operationId: getProgress
+      summary: Прогрес лабораторних
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Progress' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/grades:
+    get:
+      operationId: getJournal
+      summary: Власний журнал за семестр
+      parameters:
+        - { name: period, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Journal' } }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveGrade
+      summary: Додати, змінити або вилучити власну оцінку
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/GradeChange' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Journal' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/semesters/control:
+    put:
+      operationId: setControl
+      summary: Тип контролю предмета (власник)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ControlChange' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queues:
+    get:
+      operationId: listQueues
+      summary: Усі незавершені черги
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Queue' } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createQueue
+      summary: Відкрити чергу
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/QueueCreate' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queues/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      operationId: getQueue
+      summary: Одна черга
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateQueue
+      summary: Опис і ліміт (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/QueueSettings' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queues/{id}/state:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: setQueueState
+      summary: Пауза, відновлення, закриття, архів (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/StateChange' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queues/{id}/restart:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: restartQueue
+      summary: Архівувати й відкрити нову з рештою студентів (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queues/{id}/next:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: callNext
+      summary: Викликати наступного (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queues/{id}/lesson:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: startLesson
+      summary: Почати здачу або призначити початок консультації (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/LessonStart' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: stopLesson
+      summary: Завершити здачу (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queues/{id}/entries:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: joinQueue
+      summary: Записатися
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Join' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queues/{id}/students:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: addToQueue
+      summary: Записати студента (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/AddStudent' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queue-entries:
+    get:
+      operationId: getHistory
+      summary: Історія власних записів
+      parameters:
+        - { name: page, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/History' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queue-entries/{id}/plan:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: changePlan
+      summary: Змінити роботи та час
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/PlanChange' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queue-entries/{id}/leave:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: leaveQueue
+      summary: Вийти з черги
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/EntryRequest' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queue-entries/{id}/complete:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: completeEntry
+      summary: Зарахувати здані роботи
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/EntryComplete' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queue-entries/{id}/finish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: finishAttempt
+      summary: Завершити підхід і перейти в кінець
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/EntryRequest' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queue-entries/{id}/wish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: setWish
+      summary: Бажання обміну
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/WishChange' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queue-entries/{id}/swap:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: offerSwap
+      summary: Запропонувати обмін
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SwapOffer' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/queue-entries/{id}/command:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: commandEntry
+      summary: Дія координатора над записом
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/EntryCommand' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/turns:
+    post:
+      operationId: respondTurn
+      summary: Відповісти на виклик
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/TurnResponse' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/swaps:
+    get:
+      operationId: listSwaps
+      summary: Активні пропозиції обміну
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Swap' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/swaps/{token}:
+    parameters:
+      - { name: token, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: answerSwap
+      summary: Прийняти або відхилити обмін
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SwapAnswer' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Queue' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/reports:
+    post:
+      operationId: sendReport
+      summary: Повідомити про помилку
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ReportRequest' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/events:
+    get:
+      operationId: streamEvents
+      summary: Потік змін черг (Server-Sent Events)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            text/event-stream: { schema: { type: string } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/students:
+    get:
+      operationId: listPeople
+      summary: Студенти групи (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Person' } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: addPerson
+      summary: Додати студента без Telegram (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/NameRequest' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/students/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    patch:
+      operationId: renamePerson
+      summary: Перейменувати студента (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/NameRequest' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deletePerson
+      summary: Вилучити зі списку (координатор)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/students/{id}/ban:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: banPerson
+      summary: Обмежити доступ (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Ban' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: unbanPerson
+      summary: Зняти обмеження (координатор)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/coordinators/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      operationId: setCoordinator
+      summary: Надати або забрати права (власник)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/CoordinatorChange' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/polls:
+    get:
+      operationId: listPolls
+      summary: Активні та останні закриті опитування
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Poll' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/polls/{id}/vote:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: vote
+      summary: Обрати варіант або скасувати вибір
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Vote' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Poll' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/polls:
+    post:
+      operationId: createPoll
+      summary: Створити опитування (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/PollDraft' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/polls/{id}/close:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: closePoll
+      summary: Закрити опитування достроково (координатор)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/proposals:
+    post:
+      operationId: propose
+      summary: Запропонувати предмет або викладача
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ProposalCreate' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/proposals:
+    get:
+      operationId: listProposals
+      summary: Пропозиції студентів (власник)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Proposal' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/proposals/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: decideProposal
+      summary: Прийняти або відхилити пропозицію (власник)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ProposalDecision' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/remaining:
+    put:
+      operationId: saveRemaining
+      summary: Ввести кількість пар до кінця предмета (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/RemainingChange' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/subjects:
+    post:
+      operationId: addSubject
+      summary: Додати предмет (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SubjectCreate' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/subjects/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    patch:
+      operationId: updateSubject
+      summary: Перейменувати предмет (власник), перенести в архів або повернути (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SubjectChange' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteSubject
+      summary: Видалити архівний предмет (власник)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/subjects/{id}/teachers:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: addTeacher
+      summary: Додати викладача до предмета (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/NameRequest' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/subjects/{id}/teachers/{teacher}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+      - { name: teacher, in: path, required: true, schema: { type: integer } }
+    delete:
+      operationId: removeTeacher
+      summary: Відкріпити викладача від предмета (власник)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/labs:
+    put:
+      operationId: saveLab
+      summary: Додати або змінити лабораторну (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/LabChange' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/labs/{subject}/{number}:
+    parameters:
+      - { name: subject, in: path, required: true, schema: { type: integer } }
+      - { name: number, in: path, required: true, schema: { type: integer } }
+    delete:
+      operationId: deleteLab
+      summary: Вилучити лабораторну (координатор)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/timetable:
+    get:
+      operationId: getTimetable
+      summary: Постійний розклад (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Timetable' } }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveTimetableSlot
+      summary: Змінити пари на одному місці розкладу (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SlotChange' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Timetable' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/replacements:
+    get:
+      operationId: listChangedDays
+      summary: Дні із замінами (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ChangedDay' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/replacements/{date}:
+    parameters:
+      - { name: date, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getChanges
+      summary: Заміни дня та пари за розкладом (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ScheduleChanges' } }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveChanges
+      summary: Зберегти всі заміни дня (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ChangesSave' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ScheduleChanges' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/imports:
+    get:
+      operationId: listImports
+      summary: Чернетки замін із каналу та фото (координатор; чернетки каналу бачить лише власник)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ImportOverview' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/imports/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: saveImport
+      summary: Виправити чернетку
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ImportSave' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Import' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/imports/{id}/publish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: publishImport
+      summary: Замінити заміни дня чернеткою й повідомити групу
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ImportDecision' } }
+      responses:
+        '204': { description: Виконано }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/imports/{id}/reject:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: rejectImport
+      summary: Відхилити чернетку
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ImportDecision' } }
+      responses:
+        '204': { description: Виконано }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/saturdays:
+    get:
+      operationId: listSaturdays
+      summary: Найближчі суботи (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Saturday' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/saturdays/{date}:
+    parameters:
+      - { name: date, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: saveSaturday
+      summary: Зробити суботу робочою або вихідною (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SaturdayChange' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/schedule/{date}/announce:
+    parameters:
+      - { name: date, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: announceSchedule
+      summary: Повідомити групу про змінений день (координатор)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/announcements:
+    post:
+      operationId: announce
+      summary: Надіслати повідомлення всій групі (власник)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Announcement' } }
+      responses:
+        '204': { description: Виконано }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/timetable/file:
+    put:
+      operationId: saveTimetable
+      summary: Замінити весь постійний розклад вмістом файлу (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/TimetableFile' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Timetable' } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: sendTimetable
+      summary: Надіслати постійний розклад файлом JSON у чат координатора
+      responses:
+        '204': { description: Виконано }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/imports/photos:
+    post:
+      operationId: uploadPhoto
+      summary: Розпізнати фото таблиці замін (координатор)
+      parameters:
+        - { name: album, in: query, description: Спільна мітка двох фото однієї таблиці., schema: { type: string, maxLength: 64 } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        '204': { description: Виконано }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/maintenance:
+    put:
+      operationId: setMaintenance
+      summary: Технічні роботи (власник)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Maintenance' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/log:
+    get:
+      operationId: getLog
+      summary: Журнал дій (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/LogEvent' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/reports:
+    get:
+      operationId: listReports
+      summary: Відкриті звернення (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Report' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/reports/{id}/close:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: closeReport
+      summary: Закрити звернення (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ReportClose' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-lab-queue
+      description: HttpOnly cookie. Для змін потрібен ще заголовок X-CSRF-Token.
+    telegram:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: "tma <initData> — для вбудованих вікон, які не зберігають cookie."
+  responses:
+    Error:
+      description: Помилка з текстом для користувача
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string }
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [initData]
+      properties:
+        initData: { type: string }
+    Session:
+      type: object
+      additionalProperties: false
+      required: [csrf, browserLogin]
+      properties:
+        csrf: { type: string, description: 'Порожній, якщо користувач не увійшов.' }
+        browserLogin: { type: boolean }
+    Login:
+      type: object
+      additionalProperties: false
+      required: [csrf]
+      properties:
+        csrf: { type: string }
+    NameRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string }
+    ProfileChange:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        subgroup: { type: integer }
+    Settings:
+      type: object
+      additionalProperties: false
+      required: [schedule, swaps, labs]
+      properties:
+        schedule: { type: boolean }
+        swaps: { type: boolean }
+        labs: { type: boolean }
+    SettingsChange:
+      type: object
+      additionalProperties: false
+      properties:
+        schedule: { type: boolean }
+        swaps: { type: boolean }
+        labs: { type: boolean }
+    Profile:
+      type: object
+      additionalProperties: false
+      required: [name, subgroup, group, admin, owner, title, settings]
+      properties:
+        name: { type: string }
+        subgroup: { type: integer }
+        group: { type: string }
+        admin: { type: boolean }
+        owner: { type: boolean }
+        title: { type: string }
+        settings: { $ref: '#/components/schemas/Settings' }
+    Member:
+      type: object
+      additionalProperties: false
+      required: [name, subgroup, role, me]
+      properties:
+        name: { type: string }
+        subgroup: { type: integer }
+        role: { type: string }
+        me: { type: boolean }
+    Group:
+      type: object
+      additionalProperties: false
+      required: [name, members]
+      properties:
+        name: { type: string }
+        members: { type: array, items: { $ref: '#/components/schemas/Member' } }
+    SubjectTeacher:
+      type: object
+      additionalProperties: false
+      required: [id, name, subgroup]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        subgroup: { type: integer }
+    SubjectLab:
+      type: object
+      additionalProperties: false
+      required: [number, title, minMinutes, maxMinutes]
+      properties:
+        number: { type: integer }
+        title: { type: string }
+        minMinutes: { type: integer }
+        maxMinutes: { type: integer }
+    Subject:
+      type: object
+      additionalProperties: false
+      required: [id, name, archived, teachers, labs]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        archived: { type: boolean, description: Нових черг для предмета не створюють. }
+        teachers: { type: array, items: { $ref: '#/components/schemas/SubjectTeacher' } }
+        labs: { type: array, items: { $ref: '#/components/schemas/SubjectLab' } }
+    Remaining:
+      type: object
+      additionalProperties: false
+      required: [subject, subjectId, count, lastDate]
+      properties:
+        subject: { type: string }
+        subjectId: { type: integer }
+        count: { type: integer, nullable: true, description: null — число ще не введено. }
+        lastDate: { type: string, description: Дата останньої пари або порожній рядок. }
+    RemainingChange:
+      type: object
+      additionalProperties: false
+      required: [subject, count]
+      properties:
+        subject: { type: string }
+        count: { type: integer, nullable: true }
+    Proposal:
+      type: object
+      additionalProperties: false
+      required: [id, name, subjectId, subject, teacher]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        subjectId: { type: integer }
+        subject: { type: string }
+        teacher: { type: string }
+    ProposalCreate:
+      type: object
+      additionalProperties: false
+      required: [subjectId, subject, teacher]
+      properties:
+        subjectId: { type: integer, description: 0 — новий предмет. }
+        subject: { type: string }
+        teacher: { type: string }
+    ProposalDecision:
+      type: object
+      additionalProperties: false
+      required: [approve]
+      properties:
+        approve: { type: boolean }
+    SubjectCreate:
+      type: object
+      additionalProperties: false
+      required: [name, teacher]
+      properties:
+        name: { type: string }
+        teacher: { type: string }
+    SubjectChange:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        archived: { type: boolean }
+    PollOption:
+      type: object
+      additionalProperties: false
+      required: [text, votes, mine, voters]
+      properties:
+        text: { type: string }
+        votes: { type: integer }
+        mine: { type: boolean }
+        voters: { type: array, items: { type: string } }
+    Poll:
+      type: object
+      additionalProperties: false
+      required: [id, question, options, anonymous, multiple, group, active, closesAt, results, total]
+      properties:
+        id: { type: integer }
+        question: { type: string }
+        options: { type: array, items: { $ref: '#/components/schemas/PollOption' } }
+        anonymous: { type: boolean }
+        multiple: { type: boolean }
+        group: { type: boolean, description: Опитування надіслано в чат групи. }
+        active: { type: boolean }
+        closesAt: { type: string, format: date-time, nullable: true }
+        results: { type: boolean, description: Підсумки видно після голосування або закриття. }
+        total: { type: integer, description: Скільки людей проголосувало. }
+    PollDraft:
+      type: object
+      additionalProperties: false
+      required: [question, options, anonymous, multiple, group, minutes]
+      properties:
+        question: { type: string }
+        options: { type: array, items: { type: string } }
+        anonymous: { type: boolean }
+        multiple: { type: boolean }
+        group: { type: boolean }
+        minutes: { type: integer, description: 0 — без терміну. }
+    Vote:
+      type: object
+      additionalProperties: false
+      required: [option]
+      properties:
+        option: { type: integer }
+    Lesson:
+      type: object
+      additionalProperties: false
+      required: [pair, subject, teacher, room, start, end, replacement, cancelled, note]
+      properties:
+        pair: { type: integer }
+        subject: { type: string }
+        teacher: { type: string }
+        room: { type: string }
+        start: { type: string }
+        end: { type: string }
+        replacement: { type: boolean }
+        cancelled: { type: boolean }
+        note: { type: string }
+    Day:
+      type: object
+      additionalProperties: false
+      required: [date, name, week, today, instead, lessons]
+      properties:
+        date: { type: string }
+        name: { type: string }
+        week: { type: string }
+        today: { type: boolean }
+        instead: { type: string }
+        lessons: { type: array, items: { $ref: '#/components/schemas/Lesson' } }
+    LabProgress:
+      type: object
+      additionalProperties: false
+      required: [number, title, done]
+      properties:
+        number: { type: integer }
+        title: { type: string }
+        done: { type: boolean }
+    SubjectProgress:
+      type: object
+      additionalProperties: false
+      required: [subjectId, name, done, total, labs]
+      properties:
+        subjectId: { type: integer }
+        name: { type: string }
+        done: { type: integer }
+        total: { type: integer }
+        labs: { type: array, items: { $ref: '#/components/schemas/LabProgress' } }
+    Progress:
+      type: object
+      additionalProperties: false
+      required: [done, total, subjects]
+      properties:
+        done: { type: integer }
+        total: { type: integer }
+        subjects: { type: array, items: { $ref: '#/components/schemas/SubjectProgress' } }
+    Period:
+      type: object
+      additionalProperties: false
+      required: [id, label, current]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        current: { type: boolean }
+    GradeCell:
+      type: object
+      additionalProperties: false
+      required: [part, grade, revision, note, optional]
+      properties:
+        part: { type: integer }
+        grade: { type: integer, nullable: true }
+        revision: { type: integer, nullable: true }
+        note: { type: string }
+        optional: { type: boolean }
+    GradeWork:
+      type: object
+      additionalProperties: false
+      required: [number, title, attestation, cells]
+      properties:
+        number: { type: integer }
+        title: { type: string }
+        attestation: { type: integer }
+        cells: { type: array, items: { $ref: '#/components/schemas/GradeCell' } }
+    Attestation:
+      type: object
+      additionalProperties: false
+      required: [number, average, automatic, actual, filled, total]
+      properties:
+        number: { type: integer }
+        average: { type: number, nullable: true }
+        automatic: { type: integer, nullable: true }
+        actual: { type: integer, nullable: true }
+        filled: { type: integer }
+        total: { type: integer }
+    GradeResult:
+      type: object
+      additionalProperties: false
+      required: [kind, number, title, grade, revision]
+      properties:
+        kind: { type: string }
+        number: { type: integer }
+        title: { type: string }
+        grade: { type: integer, nullable: true }
+        revision: { type: integer, nullable: true }
+    GradeSubject:
+      type: object
+      additionalProperties: false
+      required: [key, name, control, works, attestations, results]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        control: { $ref: '#/components/schemas/Control' }
+        works: { type: array, items: { $ref: '#/components/schemas/GradeWork' } }
+        attestations: { type: array, items: { $ref: '#/components/schemas/Attestation' } }
+        results: { type: array, items: { $ref: '#/components/schemas/GradeResult' } }
+    Control: { type: string, enum: ['', exam, credit] }
+    Journal:
+      type: object
+      additionalProperties: false
+      required: [period, periods, subjects]
+      properties:
+        period: { $ref: '#/components/schemas/Period' }
+        periods: { type: array, items: { $ref: '#/components/schemas/Period' } }
+        subjects: { type: array, items: { $ref: '#/components/schemas/GradeSubject' } }
+    GradeKind: { type: string, enum: [lab, attestation, semester, exam, credit] }
+    GradeChange:
+      type: object
+      additionalProperties: false
+      required: [subject, kind, number, part, grade, revision]
+      properties:
+        period: { type: string }
+        subject: { type: string }
+        kind: { $ref: '#/components/schemas/GradeKind' }
+        number: { type: integer }
+        part: { type: integer }
+        grade: { type: integer, nullable: true }
+        revision: { type: integer, nullable: true }
+        note: { type: string }
+    ControlChange:
+      type: object
+      additionalProperties: false
+      required: [subject, control]
+      properties:
+        period: { type: string }
+        subject: { type: string }
+        control: { $ref: '#/components/schemas/Control' }
+    QueueType: { type: string, enum: [lesson, consultation] }
+    QueueState: { type: string, enum: [open, paused, closed, archived] }
+    EntryStatus: { type: string, enum: ['', waiting, called, in_progress, completed, skipped, cancelled] }
+    Turn: { type: string, enum: ['', pending, present, late, absent, not_ready, skipped, called, serving] }
+    Wish: { type: string, enum: ['', higher, lower] }
+    QueueLab:
+      type: object
+      additionalProperties: false
+      required: [number, title, maxMinutes, done]
+      properties:
+        number: { type: integer }
+        title: { type: string }
+        maxMinutes: { type: integer }
+        done: { type: boolean }
+    Intent:
+      type: object
+      additionalProperties: false
+      required: [labs, minutes]
+      properties:
+        labs: { type: array, items: { type: integer } }
+        minutes: { type: integer }
+    QueueEntry:
+      type: object
+      additionalProperties: false
+      required: [id, revision, position, name, mine, status, statusLabel, labs, minutes, wish]
+      properties:
+        id: { type: integer }
+        revision: { type: integer }
+        position: { type: integer }
+        name: { type: string }
+        mine: { type: boolean }
+        status: { $ref: '#/components/schemas/EntryStatus' }
+        statusLabel: { type: string }
+        labs: { type: array, items: { type: integer } }
+        minutes: { type: integer }
+        wish: { $ref: '#/components/schemas/Wish' }
+    QueueLesson:
+      type: object
+      additionalProperties: false
+      required: [endsAt, collecting, current, token, turn, turnLabel, deadline, turnEnds]
+      properties:
+        endsAt: { type: string, format: date-time }
+        collecting: { type: boolean }
+        current: { type: string }
+        token: { type: string }
+        turn: { $ref: '#/components/schemas/Turn' }
+        turnLabel: { type: string }
+        deadline: { type: string, format: date-time, nullable: true }
+        turnEnds: { type: string, format: date-time, nullable: true }
+    Queue:
+      type: object
+      additionalProperties: false
+      required: [id, subjectId, subject, shortSubject, teacher, type, state, stateLabel, description, capacity, subgroup, available, count, mine, ahead, labs, suggested, lesson, planned, entries, freePlaces]
+      properties:
+        id: { type: integer }
+        subjectId: { type: integer }
+        subject: { type: string }
+        shortSubject: { type: string }
+        teacher: { type: string }
+        type: { $ref: '#/components/schemas/QueueType' }
+        state: { $ref: '#/components/schemas/QueueState' }
+        stateLabel: { type: string }
+        description: { type: string }
+        capacity: { type: integer, nullable: true }
+        subgroup: { type: integer }
+        available: { type: boolean }
+        count: { type: integer }
+        mine: { nullable: true, allOf: [{ $ref: '#/components/schemas/QueueEntry' }] }
+        ahead: { type: integer }
+        labs: { type: array, items: { $ref: '#/components/schemas/QueueLab' } }
+        suggested: { nullable: true, allOf: [{ $ref: '#/components/schemas/Intent' }] }
+        lesson: { nullable: true, allOf: [{ $ref: '#/components/schemas/QueueLesson' }] }
+        planned: { nullable: true, allOf: [{ $ref: '#/components/schemas/PlannedStart' }] }
+        entries: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } }
+        freePlaces: { type: array, items: { type: integer } }
+    PlannedStart:
+      type: object
+      additionalProperties: false
+      required: [startsAt, minutes]
+      properties:
+        startsAt: { type: string, format: date-time }
+        minutes: { type: integer }
+    QueueCreate:
+      type: object
+      additionalProperties: false
+      required: [subjectId, teacherId, type]
+      properties:
+        subjectId: { type: integer }
+        teacherId: { type: integer }
+        type: { $ref: '#/components/schemas/QueueType' }
+    QueueSettings:
+      type: object
+      additionalProperties: false
+      required: [description, capacity]
+      properties:
+        description: { type: string }
+        capacity: { type: integer, nullable: true }
+    StateChange:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: { type: string, enum: [pause, resume, close, archive] }
+    LessonStart:
+      type: object
+      additionalProperties: false
+      required: [minutes]
+      properties:
+        minutes: { type: integer }
+        startsAt: { type: string, format: date-time, description: Лише для консультації. Без поля здача починається одразу. }
+    Join:
+      type: object
+      additionalProperties: false
+      required: [labs, minutes]
+      properties:
+        labs: { type: array, items: { type: integer } }
+        minutes: { type: integer }
+        position: { type: integer }
+    AddStudent:
+      type: object
+      additionalProperties: false
+      required: [studentId]
+      properties:
+        studentId: { type: integer }
+        position: { type: integer }
+    EntryRequest:
+      type: object
+      additionalProperties: false
+      required: [queueId, revision]
+      properties:
+        queueId: { type: integer }
+        revision: { type: integer }
+    PlanChange:
+      type: object
+      additionalProperties: false
+      required: [queueId, revision, labs, minutes]
+      properties:
+        queueId: { type: integer }
+        revision: { type: integer }
+        labs: { type: array, items: { type: integer } }
+        minutes: { type: integer }
+    EntryComplete:
+      type: object
+      additionalProperties: false
+      required: [queueId, revision, labs]
+      properties:
+        queueId: { type: integer }
+        revision: { type: integer }
+        labs: { type: array, items: { type: integer } }
+    WishChange:
+      type: object
+      additionalProperties: false
+      required: [queueId, revision, wish]
+      properties:
+        queueId: { type: integer }
+        revision: { type: integer }
+        wish: { $ref: '#/components/schemas/Wish' }
+    SwapOffer:
+      type: object
+      additionalProperties: false
+      required: [queueId, revision, targetId, targetRevision]
+      properties:
+        queueId: { type: integer }
+        revision: { type: integer }
+        targetId: { type: integer }
+        targetRevision: { type: integer }
+    EntryCommand:
+      type: object
+      additionalProperties: false
+      required: [queueId, revision, command]
+      properties:
+        queueId: { type: integer }
+        revision: { type: integer }
+        command: { type: string, enum: [call, skip, return, end, complete, remove, move] }
+        position: { type: integer }
+    TurnResponse:
+      type: object
+      additionalProperties: false
+      required: [token, action]
+      properties:
+        token: { type: string }
+        action: { type: string, enum: [present, late, absent, skip, ready, extend] }
+        minutes: { type: integer }
+    Swap:
+      type: object
+      additionalProperties: false
+      required: [token, queueId, name, myPosition, theirPosition, outgoing, expiresAt]
+      properties:
+        token: { type: string }
+        queueId: { type: integer }
+        name: { type: string }
+        myPosition: { type: integer }
+        theirPosition: { type: integer }
+        outgoing: { type: boolean }
+        expiresAt: { type: string, format: date-time }
+    SwapAnswer:
+      type: object
+      additionalProperties: false
+      required: [accept]
+      properties:
+        accept: { type: boolean }
+    Past:
+      type: object
+      additionalProperties: false
+      required: [id, subject, teacher, type, status, statusLabel, labs, joinedAt, finishedAt]
+      properties:
+        id: { type: integer }
+        subject: { type: string }
+        teacher: { type: string }
+        type: { $ref: '#/components/schemas/QueueType' }
+        status: { $ref: '#/components/schemas/EntryStatus' }
+        statusLabel: { type: string }
+        labs: { type: array, items: { type: integer } }
+        joinedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+    History:
+      type: object
+      additionalProperties: false
+      required: [items, more]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Past' } }
+        more: { type: boolean }
+    ReportRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string }
+    Person:
+      type: object
+      additionalProperties: false
+      required: [id, name, subgroup, registered, blocked, coordinator, role, owner]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        subgroup: { type: integer }
+        registered: { type: boolean }
+        blocked: { type: boolean }
+        coordinator: { type: boolean }
+        role: { $ref: '#/components/schemas/Role' }
+        owner: { type: boolean }
+    Role: { type: string, enum: ['', headman, deputy, organizer] }
+    Ban:
+      type: object
+      additionalProperties: false
+      required: [days]
+      properties:
+        days: { type: integer }
+    CoordinatorChange:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        role: { $ref: '#/components/schemas/Role' }
+    LabChange:
+      type: object
+      additionalProperties: false
+      required: [subjectId, number, title, minMinutes, maxMinutes]
+      properties:
+        subjectId: { type: integer }
+        number: { type: integer }
+        title: { type: string }
+        minMinutes: { type: integer }
+        maxMinutes: { type: integer }
+    Maintenance:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        until: { type: string, description: Орієнтовний час завершення «20:15» або порожньо. }
+        notify: { type: boolean, description: Повідомити групу. }
+    Announcement:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string }
+    TimetableFile:
+      type: object
+      additionalProperties: false
+      required: [revision, days]
+      properties:
+        revision: { type: string }
+        days: { type: object, additionalProperties: true, description: 'Дні monday–sunday з переліками пар.' }
+    LogEvent:
+      type: object
+      additionalProperties: false
+      required: [id, actor, action, details, at]
+      properties:
+        id: { type: integer }
+        actor: { type: string }
+        action: { type: string }
+        details: { type: string }
+        at: { type: string, format: date-time }
+    Report:
+      type: object
+      additionalProperties: false
+      required: [id, name, text, at, photo]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        text: { type: string }
+        at: { type: string, format: date-time }
+        photo: { type: boolean, description: Фото надійшло координаторам у бот. }
+    ReportClose:
+      type: object
+      additionalProperties: false
+      required: [reply]
+      properties:
+        reply: { type: string }
+    LessonTeacher:
+      type: object
+      additionalProperties: false
+      required: [name, room]
+      properties:
+        name: { type: string }
+        room: { type: string }
+    SlotLesson:
+      type: object
+      additionalProperties: false
+      required: [subject, note, teachers]
+      properties:
+        subject: { type: string }
+        note: { type: string }
+        teachers: { type: array, items: { $ref: '#/components/schemas/LessonTeacher' } }
+    BaseLesson:
+      type: object
+      additionalProperties: false
+      required: [day, week, pair, subject, note, teachers]
+      properties:
+        day: { type: string, enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday] }
+        week: { type: string, enum: [numerator, denominator] }
+        pair: { type: integer }
+        subject: { type: string }
+        note: { type: string }
+        teachers: { type: array, items: { $ref: '#/components/schemas/LessonTeacher' } }
+    Timetable:
+      type: object
+      additionalProperties: false
+      required: [revision, lessons]
+      properties:
+        revision: { type: string }
+        lessons: { type: array, items: { $ref: '#/components/schemas/BaseLesson' } }
+    SlotChange:
+      type: object
+      additionalProperties: false
+      required: [revision, day, weeks, pair, lessons]
+      properties:
+        revision: { type: string }
+        day: { type: string, enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday] }
+        weeks: { type: array, items: { type: string, enum: [numerator, denominator] } }
+        pair: { type: integer }
+        lessons: { type: array, items: { $ref: '#/components/schemas/SlotLesson' } }
+    ChangedDay:
+      type: object
+      additionalProperties: false
+      required: [date, count]
+      properties:
+        date: { type: string }
+        count: { type: integer }
+    Replacement:
+      type: object
+      additionalProperties: false
+      required: [pair, time, subject, teacher, room, note]
+      properties:
+        pair: { type: integer }
+        time: { type: string }
+        subject: { type: string }
+        teacher: { type: string }
+        room: { type: string }
+        note: { type: string }
+    ScheduleChanges:
+      type: object
+      additionalProperties: false
+      required: [date, revision, planned, replacements]
+      properties:
+        date: { type: string }
+        revision: { type: string }
+        planned: { type: array, items: { $ref: '#/components/schemas/Lesson' } }
+        replacements: { type: array, items: { $ref: '#/components/schemas/Replacement' } }
+    ChangesSave:
+      type: object
+      additionalProperties: false
+      required: [revision, replacements]
+      properties:
+        revision: { type: string }
+        replacements: { type: array, items: { $ref: '#/components/schemas/Replacement' } }
+    Saturday:
+      type: object
+      additionalProperties: false
+      required: [date, day, week, pairs]
+      properties:
+        date: { type: string }
+        day: { type: string, enum: ['', monday, tuesday, wednesday, thursday, friday] }
+        week: { type: string, enum: ['', numerator, denominator] }
+        pairs: { type: integer }
+    SaturdayChange:
+      type: object
+      additionalProperties: false
+      required: [day, week, pairs]
+      properties:
+        day: { type: string, enum: ['', monday, tuesday, wednesday, thursday, friday] }
+        week: { type: string, enum: ['', numerator, denominator] }
+        pairs: { type: integer }
+    Import:
+      type: object
+      additionalProperties: false
+      required: [id, revision, source, date, problem, existing, replacements]
+      properties:
+        id: { type: string }
+        revision: { type: string }
+        source: { type: string }
+        date: { type: string }
+        problem: { type: string }
+        existing: { type: integer }
+        replacements: { type: array, items: { $ref: '#/components/schemas/Replacement' } }
+    ImportOverview:
+      type: object
+      additionalProperties: false
+      required: [enabled, channel, checked, problem, drafts]
+      properties:
+        enabled: { type: boolean }
+        channel: { type: string }
+        checked: { type: string }
+        problem: { type: string }
+        drafts: { type: array, items: { $ref: '#/components/schemas/Import' } }
+    ImportSave:
+      type: object
+      additionalProperties: false
+      required: [revision, date, replacements]
+      properties:
+        revision: { type: string }
+        date: { type: string }
+        replacements: { type: array, items: { $ref: '#/components/schemas/Replacement' } }
+    ImportDecision:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: { type: string }
