@@ -1,11 +1,16 @@
 package api
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/apperr"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
 )
+
+const maxPhoto = 5 << 20
 
 func (s *server) timetable(r *http.Request, student students.Student) (any, error) {
 	return s.Schedule.Timetable(r.Context(), student)
@@ -34,6 +39,51 @@ func (s *server) saveSlot(r *http.Request, student students.Student) (any, error
 		return nil, err
 	}
 	return s.Schedule.Timetable(r.Context(), student)
+}
+
+func (s *server) sendTimetable(r *http.Request, student students.Student) (any, error) {
+	file, err := s.Schedule.ExportFile(r.Context(), student)
+	if err != nil {
+		return nil, err
+	}
+	return nil, s.Files.SendFile(r.Context(), student.TelegramID, "schedule.json", file)
+}
+
+func (s *server) saveTimetable(r *http.Request, student students.Student) (any, error) {
+	var body struct {
+		Revision string                     `json:"revision"`
+		Days     map[string]json.RawMessage `json:"days"`
+	}
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	if err := s.Schedule.SaveFile(r.Context(), student, body.Revision, body.Days); err != nil {
+		return nil, err
+	}
+	return s.Schedule.Timetable(r.Context(), student)
+}
+
+// uploadPhoto приймає одне фото таблиці замін. Дві частини таблиці мають спільний album.
+func (s *server) uploadPhoto(r *http.Request, student students.Student) (any, error) {
+	if err := student.RequireAdmin(); err != nil {
+		return nil, err
+	}
+	photo, err := io.ReadAll(io.LimitReader(r.Body, maxPhoto+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(photo) > maxPhoto {
+		return nil, apperr.New(apperr.Invalid, "Фото завелике: до 5 МБ.")
+	}
+	if kind := http.DetectContentType(photo); kind != "image/jpeg" && kind != "image/png" && kind != "image/webp" {
+		return nil, apperr.New(apperr.Invalid, "Підтримуються фото JPEG, PNG і WebP.")
+	}
+	message, fileID, err := s.Files.UploadPhoto(r.Context(), student.TelegramID, photo)
+	if err != nil {
+		return nil, err
+	}
+	_, err = s.Imports.AddPhoto(r.Context(), student, r.URL.Query().Get("album"), message, fileID)
+	return nil, err
 }
 
 func (s *server) changedDays(r *http.Request, student students.Student) (any, error) {

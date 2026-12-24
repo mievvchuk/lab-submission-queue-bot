@@ -533,3 +533,53 @@ func TestGroupPoll(t *testing.T) {
 		t.Errorf("the poll is not listed: %+v", screen)
 	}
 }
+
+// Знімок до звернення бачить координатор, а текстове оголошення про заміну стає чернеткою.
+func TestReportPhotoAndNotice(t *testing.T) {
+	w := newWorld(t)
+	w.register(ownerID, "Власник Бота")
+	w.register(7, "Коваль Ольга")
+	for _, id := range []int{7, ownerID} {
+		w.say(int64(id), "/bug")
+		log := w.play(fmt.Sprintf(`"message":{"message_id":9,"date":1,"from":{"id":%d,"first_name":"T"},"chat":{"id":%[1]d,"type":"private"},
+			"caption":"Кнопка не працює","photo":[{"file_id":"screen","width":1,"height":1}]}`, id))
+		if len(log) != 1 || !strings.Contains(log[0].Text, "Звернення передано") {
+			t.Fatalf("unexpected answer: %+v", log)
+		}
+	}
+	log := w.play(`"callback_query":{"id":"1","from":{"id":100,"first_name":"T"},"data":"rp:1","message":{"message_id":5,"date":1,"chat":{"id":100,"type":"private"}}}`)
+	if len(log) != 2 || log[0].Method != "sendPhoto" || log[0].Chat != "100" {
+		t.Errorf("the photo was not shown: %+v", log)
+	}
+	if _, toast := w.press(7, "rp:1"); !strings.Contains(toast, "⚠️") {
+		t.Errorf("a student saw the report: %q", toast)
+	}
+
+	// Допис переслано наступного дня: «завтра» рахуємо від дня, коли його написали.
+	_, err := w.bot.Base.Pool.Exec(t.Context(), `INSERT INTO schedule_lessons (day_key, week_type, pair, position, subject, teacher, room, lessons, start_time, end_time, note)
+		SELECT 'tuesday', week, 1, 0, 'Тестовий модуль Бета', 'Макетний В.С.', '201', '1-2', '08:30', '09:50', '' FROM unnest(ARRAY['numerator', 'denominator']) AS week`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := time.Now().AddDate(0, 0, 3)
+	notice := fmt.Sprintf(`"message":{"message_id":10,"date":%d,"from":{"id":%%d,"first_name":"T"},"chat":{"id":%%[1]d,"type":"private"},
+		"forward_origin":{"type":"hidden_user","date":%d,"sender_user_name":"T"},"text":"Завтра 4 пара за розкладом 1 пари вівторка"}`, written.AddDate(0, 0, 1).Unix(), written.Unix())
+	if log := w.play(fmt.Sprintf(notice, 7)); len(log) != 1 || !strings.Contains(log[0].Text, "Не впізнав") {
+		t.Errorf("a student sent a notice: %+v", log)
+	}
+	if log := w.play(fmt.Sprintf(notice, ownerID)); len(log) != 0 {
+		t.Errorf("unexpected answer: %+v", log)
+	}
+	owner, err := w.bot.Students.Viewer(t.Context(), ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overview, err := w.bot.Imports.List(t.Context(), owner)
+	if err != nil || len(overview.Drafts) != 1 {
+		t.Fatalf("unexpected drafts: %+v, %v", overview, err)
+	}
+	draft := overview.Drafts[0]
+	if draft.Date != written.UTC().AddDate(0, 0, 1).Format(time.DateOnly) || draft.Replacements[0].Pair != 4 || draft.Replacements[0].Subject != "Тестовий модуль Бета" {
+		t.Errorf("unexpected draft: %+v", draft)
+	}
+}

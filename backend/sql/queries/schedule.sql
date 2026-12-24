@@ -25,6 +25,9 @@ ON CONFLICT (key) DO UPDATE SET value = bot_state.value;
 -- name: DeleteLessons :exec
 DELETE FROM schedule_lessons WHERE day_key = $1 AND week_type = $2 AND pair = $3;
 
+-- name: DeleteTimetable :exec
+DELETE FROM schedule_lessons;
+
 -- name: InsertLesson :one
 INSERT INTO schedule_lessons (day_key, week_type, pair, position, subject, teacher, room, lessons, start_time, end_time, note)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id;

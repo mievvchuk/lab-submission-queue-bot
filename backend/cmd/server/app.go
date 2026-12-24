@@ -63,7 +63,7 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	}
 	deps := api.Dependencies{
 		Ready: base.Ready, Auth: auth.NewService(base, cfg.BotToken), Students: roster, Queues: queues, Grades: journal,
-		Schedule: timetable, Catalog: store, Admin: office, Imports: drafts, Polls: surveys, Events: events, Origin: cfg.PublicOrigin(), Group: cfg.StudentGroup,
+		Schedule: timetable, Catalog: store, Admin: office, Imports: drafts, Polls: surveys, Files: telegram, Events: events, Origin: cfg.PublicOrigin(), Group: cfg.StudentGroup,
 		Web: webFiles(cfg.WebDir),
 	}
 	if cfg.BotMode == config.BotWebhook {

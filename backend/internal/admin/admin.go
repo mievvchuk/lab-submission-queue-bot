@@ -193,20 +193,6 @@ func (s *Service) DeletePerson(ctx context.Context, actor students.Student, user
 	})
 }
 
-// Maintenance закриває доступ студентам на час технічних робіт. Місця в чергах зберігаються.
-func (s *Service) Maintenance(ctx context.Context, actor students.Student, enabled bool) error {
-	if err := actor.RequireOwner(); err != nil {
-		return err
-	}
-	value := "0"
-	if enabled {
-		value = "1"
-	}
-	return s.change(ctx, actor, "maintenance", value, func(q *db.Queries) error {
-		return q.SetState(ctx, db.SetStateParams{Key: "maintenance_mode", Value: value})
-	})
-}
-
 // Event — запис журналу дій.
 type Event struct {
 	ID      int32     `json:"id"`
@@ -238,14 +224,15 @@ func (s *Service) Log(ctx context.Context, actor students.Student) ([]Event, err
 
 // Report — звернення студента про помилку.
 type Report struct {
-	ID   int32     `json:"id"`
-	Name string    `json:"name"`
-	Text string    `json:"text"`
-	At   time.Time `json:"at"`
+	ID    int32     `json:"id"`
+	Name  string    `json:"name"`
+	Text  string    `json:"text"`
+	At    time.Time `json:"at"`
+	Photo bool      `json:"photo"` // Фото надійшло координаторам у бот.
 }
 
-// SendReport зберігає звернення та повідомляє координаторів.
-func (s *Service) SendReport(ctx context.Context, student students.Student, text string) error {
+// SendReport зберігає звернення та повідомляє координаторів. photo — номер файлу Telegram, якщо студент додав знімок.
+func (s *Service) SendReport(ctx context.Context, student students.Student, text, photo string) error {
 	text = strings.TrimSpace(text)
 	if length := utf8.RuneCountInString(text); length < 5 || length > maxReport {
 		return apperr.New(apperr.Invalid, "Опишіть проблему: від 5 до %d символів.", maxReport)
@@ -258,9 +245,17 @@ func (s *Service) SendReport(ctx context.Context, student students.Student, text
 		if recent >= reportsPerHour {
 			return apperr.New(apperr.Conflict, "Ви вже надіслали кілька звернень. Спробуйте пізніше.")
 		}
-		report, err := q.InsertBug(ctx, db.InsertBugParams{UserTelegramID: student.TelegramID, UserName: student.Name, Text: text})
+		row := db.InsertBugParams{UserTelegramID: student.TelegramID, UserName: student.Name, Text: text}
+		if photo != "" {
+			row.PhotoFileID = &photo
+		}
+		report, err := q.InsertBug(ctx, row)
 		if err != nil {
 			return err
+		}
+		var buttons [][]notifications.Button
+		if photo != "" {
+			buttons = [][]notifications.Button{{{Text: "🖼 Показати фото", Data: fmt.Sprintf("rp:%d", report.ID)}}}
 		}
 		admins, err := q.ListAdmins(ctx)
 		if err != nil {
@@ -269,7 +264,8 @@ func (s *Service) SendReport(ctx context.Context, student students.Student, text
 		for _, admin := range admins {
 			err := notifications.Queue(ctx, q, notifications.Message{
 				TelegramID: admin.TelegramID, Key: fmt.Sprintf("report:%d:%d", report.ID, admin.TelegramID),
-				Body: fmt.Sprintf("🐞 <b>Звернення №%d</b> · %s\n\n%s", report.ID, html.EscapeString(student.Name), html.EscapeString(text)),
+				Body:    fmt.Sprintf("🐞 <b>Звернення №%d</b> · %s\n\n%s", report.ID, html.EscapeString(student.Name), html.EscapeString(text)),
+				Buttons: buttons,
 			})
 			if err != nil {
 				return err
@@ -279,6 +275,21 @@ func (s *Service) SendReport(ctx context.Context, student students.Student, text
 	})
 }
 
+// ReportPhoto повертає номер файлу Telegram із фото звернення.
+func (s *Service) ReportPhoto(ctx context.Context, actor students.Student, id int32) (string, error) {
+	if err := actor.RequireAdmin(); err != nil {
+		return "", err
+	}
+	photo, err := s.base.GetBugPhoto(ctx, id)
+	if database.Missing(err) || err == nil && photo == nil {
+		return "", apperr.New(apperr.NotFound, "До звернення не додано фото.")
+	}
+	if err != nil {
+		return "", err
+	}
+	return *photo, nil
+}
+
 func (s *Service) Reports(ctx context.Context, actor students.Student) ([]Report, error) {
 	if err := actor.RequireAdmin(); err != nil {
 		return nil, err
@@ -286,7 +297,7 @@ func (s *Service) Reports(ctx context.Context, actor students.Student) ([]Report
 	rows, err := s.base.ListBugs(ctx)
 	reports := make([]Report, len(rows))
 	for i, row := range rows {
-		reports[i] = Report{ID: row.ID, Name: row.UserName, Text: row.Text, At: row.CreatedAt}
+		reports[i] = Report{ID: row.ID, Name: row.UserName, Text: row.Text, At: row.CreatedAt, Photo: row.PhotoFileID != nil}
 	}
 	return reports, err
 }

@@ -304,6 +304,31 @@ test('a poll is created, answered and closed', async () => {
   await expect(boss.getByText('1 голос, анонімне, закрито')).toBeVisible();
 });
 
+test('the timetable is replaced with a file', async () => {
+  await boss.goto('/app/schedule/edit');
+  await boss.getByText('Постійний', { exact: true }).click();
+  const upload = (content: string) => boss.getByLabel('Замінити розклад файлом').setInputFiles({ name: 'schedule.json', mimeType: 'application/json', buffer: Buffer.from(content) });
+  await upload('[]');
+  await toast(boss, 'Це не файл розкладу');
+  await upload('{"monday":[{"pair":1,"subject":"Предмет із файлу","teacher":"Макетний В.С.","room":"301"}]}');
+  await boss.getByRole('button', { name: 'Замінити', exact: true }).click();
+  await toast(boss, 'Розклад замінено');
+  await expect(boss.getByText('Предмет із файлу')).toBeVisible();
+  await expect(boss.getByText('Немає пари').first()).toBeVisible();
+  await boss.getByRole('heading', { name: 'Файл розкладу' }).scrollIntoViewIfNeeded();
+  await capture(boss, 'timetable-file');
+});
+
+test('the owner writes to the group', async () => {
+  await boss.goto('/app/admin');
+  await boss.getByLabel('Текст').fill('Збори о 15:00');
+  await boss.getByRole('button', { name: 'Надіслати', exact: true }).click();
+  await boss.getByRole('button', { name: 'Надіслати всім' }).click();
+  await toast(boss, 'Повідомлення надіслано');
+  await boss.getByRole('heading', { name: 'Технічні роботи' }).scrollIntoViewIfNeeded();
+  await capture(boss, 'owner');
+});
+
 test('errors and lost connection can be retried', async ({ browser }) => {
   const stranger = await open(browser, 9, '', { data: '' });
   await expect(stranger.getByRole('alert')).toContainText('меню бота');

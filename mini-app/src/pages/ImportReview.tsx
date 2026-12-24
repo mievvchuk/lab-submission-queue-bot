@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { api, read, type Schema } from '../api/client';
-import { Button, Confirm, Dialog, Empty, Field, LinkButton, Row, Section, Sheet } from '../components/ui';
+import { api, ApiError, read, type Schema } from '../api/client';
+import { Button, Confirm, Dialog, Empty, Field, FileButton, LinkButton, Row, Section, Sheet } from '../components/ui';
 import { useAction } from '../hooks/useAction';
 import type { Resource } from '../hooks/useResource';
 import { formatDate, formatTime, plural } from '../utils/format';
@@ -26,14 +26,35 @@ export function ImportList({ resource: { data }, onOpen }: { resource: Resource<
         </Sheet>
       )}
       {data.enabled && (
+        <PhotoUpload />
+      )}
+      {data.enabled && (
         <p className="mt-2 text-sm text-muted">
-          Надішліть боту фото таблиці, і чернетка з’явиться тут.
+          Або надішліть фото боту. Чернетка з’явиться тут за кілька хвилин.
           {data.checked && ` Канал перевірено ${formatDate(data.checked)} о ${formatTime(data.checked)}.`}
         </p>
       )}
       {data.enabled && data.problem && <p className="mt-2 text-sm text-alert">Канал: {data.problem}</p>}
     </Section>
   );
+}
+
+function PhotoUpload() {
+  const { busy, run } = useAction();
+  const upload = async (photos: File[]) => {
+    if (photos.length === 0) return;
+    const album = crypto.randomUUID();
+    const send = async () => {
+      if (photos.length > 2) throw new ApiError('Оберіть не більше двох фото однієї таблиці.', 'invalid');
+      for (const photo of photos) {
+        // Тип схеми для файлу — рядок, а насправді openapi-fetch передає його без змін.
+        const options = { params: { query: { album } }, body: photo as unknown as string, bodySerializer: (body: unknown) => body as BodyInit, headers: { 'Content-Type': 'application/octet-stream' } };
+        await read(api.POST('/api/admin/imports/photos', options));
+      }
+    };
+    await run(send, 'Фото надіслано. Читаємо таблицю…');
+  };
+  return <FileButton label="Завантажити фото таблиці" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} onSelect={(files) => void upload(files)} />;
 }
 
 /** Чернетка розпізнаної таблиці. Група бачить заміни лише після публікації. */

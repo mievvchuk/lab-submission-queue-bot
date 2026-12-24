@@ -382,8 +382,7 @@ func (s *Service) AddPhoto(ctx context.Context, actor students.Student, album st
 	if !s.reader.Enabled() {
 		return false, apperr.New(apperr.Unavailable, "Розпізнавання фото вимкнено. Внесіть заміни вручну в Mini App.")
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%d:%s", actor.TelegramID, cmp.Or(album, strconv.Itoa(message))))
-	key := photoPrefix + hex.EncodeToString(sum[:8])
+	key := photoPrefix + photoID(actor, cmp.Or(album, strconv.Itoa(message)))
 	err = s.base.Tx(ctx, func(q *db.Queries) error {
 		if err := q.LockTimetable(ctx); err != nil {
 			return err
@@ -404,6 +403,39 @@ func (s *Service) AddPhoto(ctx context.Context, actor students.Student, album st
 		return write(ctx, q, key, saved)
 	})
 	return first, err
+}
+
+// AddNotice робить чернетку з оголошення текстом. sent — коли його написали: пересланий допис міг бути вчорашнім.
+func (s *Service) AddNotice(ctx context.Context, actor students.Student, message int, text string, sent time.Time) error {
+	if err := actor.RequireAdmin(); err != nil {
+		return err
+	}
+	table, err := recognition.ReadNotice(text, s.group, sent.In(s.location))
+	if err != nil {
+		return err
+	}
+	changes, err := s.resolve(ctx, table, table.Date)
+	if err != nil {
+		return err
+	}
+	id := photoID(actor, strconv.Itoa(message))
+	saved := draft{Status: pending, Chat: actor.TelegramID, Received: s.now().Unix()}
+	saved.set(table.Date, s.group, changes)
+	return s.base.Tx(ctx, func(q *db.Queries) error {
+		if err := q.LockTimetable(ctx); err != nil {
+			return err
+		}
+		if err := write(ctx, q, photoPrefix+id, saved); err != nil {
+			return err
+		}
+		return s.ask(ctx, q, actor.TelegramID, "p"+id, saved)
+	})
+}
+
+// photoID — номер чернетки. Він не містить Telegram ID, бо потрапляє в адреси.
+func photoID(actor students.Student, message string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d:%s", actor.TelegramID, message))
+	return hex.EncodeToString(sum[:8])
 }
 
 // Files завантажує фото з Telegram.
@@ -523,15 +555,21 @@ func (s *Service) recognize(ctx context.Context, photos [][]byte) (reading, erro
 		}
 		result.date = next.Format(time.DateOnly)
 	}
-	reference := recognition.Reference{Group: s.group}
-	if reference.Catalog, err = s.catalog.Get(ctx); err != nil {
-		return reading{}, err
-	}
-	if reference.Planned, reference.Timetable, reference.Week, err = s.schedule.Reference(ctx, result.date); err != nil {
-		return reading{}, err
-	}
-	result.changes, err = table.Replacements(reference)
+	result.changes, err = s.resolve(ctx, table, result.date)
 	return result, err
+}
+
+// resolve розшифровує таблицю за каталогом і розкладом групи.
+func (s *Service) resolve(ctx context.Context, table recognition.Table, date string) ([]schedule.Replacement, error) {
+	reference := recognition.Reference{Group: s.group}
+	var err error
+	if reference.Catalog, err = s.catalog.Get(ctx); err != nil {
+		return nil, err
+	}
+	if reference.Planned, reference.Timetable, reference.Week, err = s.schedule.Reference(ctx, date); err != nil {
+		return nil, err
+	}
+	return table.Replacements(reference)
 }
 
 // Clean вилучає давні фото-чернетки. Дописи каналу лишаються: за ними видно, що вже оброблено.

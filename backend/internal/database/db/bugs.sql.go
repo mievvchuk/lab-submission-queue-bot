@@ -20,18 +20,35 @@ func (q *Queries) CountRecentBugs(ctx context.Context, userTelegramID int64) (in
 	return count, err
 }
 
+const getBugPhoto = `-- name: GetBugPhoto :one
+SELECT photo_file_id FROM bug_reports WHERE id = $1
+`
+
+func (q *Queries) GetBugPhoto(ctx context.Context, id int32) (*string, error) {
+	row := q.db.QueryRow(ctx, getBugPhoto, id)
+	var photo_file_id *string
+	err := row.Scan(&photo_file_id)
+	return photo_file_id, err
+}
+
 const insertBug = `-- name: InsertBug :one
-INSERT INTO bug_reports (user_telegram_id, user_name, text) VALUES ($1, $2, $3) RETURNING id, user_telegram_id, user_name, username, text, photo_file_id, status, admin_reply, created_at
+INSERT INTO bug_reports (user_telegram_id, user_name, text, photo_file_id) VALUES ($1, $2, $3, $4) RETURNING id, user_telegram_id, user_name, username, text, photo_file_id, status, admin_reply, created_at
 `
 
 type InsertBugParams struct {
 	UserTelegramID int64
 	UserName       string
 	Text           string
+	PhotoFileID    *string
 }
 
 func (q *Queries) InsertBug(ctx context.Context, arg InsertBugParams) (BugReport, error) {
-	row := q.db.QueryRow(ctx, insertBug, arg.UserTelegramID, arg.UserName, arg.Text)
+	row := q.db.QueryRow(ctx, insertBug,
+		arg.UserTelegramID,
+		arg.UserName,
+		arg.Text,
+		arg.PhotoFileID,
+	)
 	var i BugReport
 	err := row.Scan(
 		&i.ID,

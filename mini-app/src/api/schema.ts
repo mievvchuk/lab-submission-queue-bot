@@ -1118,6 +1118,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Надіслати повідомлення всій групі (власник) */
+        post: operations["announce"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/timetable/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Замінити весь постійний розклад вмістом файлу (координатор) */
+        put: operations["saveTimetable"];
+        /** Надіслати постійний розклад файлом JSON у чат координатора */
+        post: operations["sendTimetable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/imports/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Розпізнати фото таблиці замін (координатор) */
+        post: operations["uploadPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/maintenance": {
         parameters: {
             query?: never;
@@ -1637,6 +1689,20 @@ export interface components {
         };
         Maintenance: {
             enabled: boolean;
+            /** @description Орієнтовний час завершення «20:15» або порожньо. */
+            until?: string;
+            /** @description Повідомити групу. */
+            notify?: boolean;
+        };
+        Announcement: {
+            text: string;
+        };
+        TimetableFile: {
+            revision: string;
+            /** @description Дні monday–sunday з переліками пар. */
+            days: {
+                [key: string]: unknown;
+            };
         };
         LogEvent: {
             id: number;
@@ -1652,6 +1718,8 @@ export interface components {
             text: string;
             /** Format: date-time */
             at: string;
+            /** @description Фото надійшло координаторам у бот. */
+            photo: boolean;
         };
         ReportClose: {
             reply: string;
@@ -3503,6 +3571,99 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Збережено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    announce: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Announcement"];
+            };
+        };
+        responses: {
+            /** @description Виконано */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveTimetable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimetableFile"];
+            };
+        };
+        responses: {
+            /** @description Успішно */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Timetable"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    sendTimetable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Виконано */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadPhoto: {
+        parameters: {
+            query?: {
+                /** @description Спільна мітка двох фото однієї таблиці. */
+                album?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Виконано */
             204: {
                 headers: {
                     [name: string]: unknown;

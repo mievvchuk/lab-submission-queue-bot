@@ -233,7 +233,7 @@ func (b *Bot) askReport(ctx context.Context, r *request) error {
 	if err := b.ask(ctx, r.chatID, stepReport); err != nil {
 		return err
 	}
-	return b.show(ctx, r, "🐞 Опишіть, що натискали і що сталося.\nСкасувати: /cancel", nil)
+	return b.show(ctx, r, "🐞 Опишіть, що натискали і що сталося. Можна додати один знімок екрана з підписом.\nСкасувати: /cancel", nil)
 }
 
 func (b *Bot) askSubgroup(ctx context.Context, r *request) error {

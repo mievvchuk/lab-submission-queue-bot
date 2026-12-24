@@ -166,7 +166,8 @@ type request struct {
 	args      []string
 	photo     string // Найбільший розмір надісланого фото.
 	album     string
-	sentID    int // Номер повідомлення студента.
+	sentID    int       // Номер повідомлення студента.
+	written   time.Time // Коли написано текст; для пересланого — час першого допису.
 	student   students.Student
 	answered  bool
 }
@@ -207,7 +208,7 @@ func newRequest(update *models.Update) *request {
 		if text == "" {
 			text = message.Caption
 		}
-		r := &request{chatID: message.From.ID, text: strings.TrimSpace(text), album: message.MediaGroupID, sentID: message.ID}
+		r := &request{chatID: message.From.ID, text: strings.TrimSpace(text), album: message.MediaGroupID, sentID: message.ID, written: writtenAt(message)}
 		if count := len(message.Photo); count > 0 {
 			r.photo = message.Photo[count-1].FileID
 		}
@@ -227,6 +228,23 @@ func newRequest(update *models.Update) *request {
 		return r
 	}
 	return nil
+}
+
+func writtenAt(message *models.Message) time.Time {
+	date := message.Date
+	if origin := message.ForwardOrigin; origin != nil {
+		switch {
+		case origin.MessageOriginUser != nil:
+			date = origin.MessageOriginUser.Date
+		case origin.MessageOriginHiddenUser != nil:
+			date = origin.MessageOriginHiddenUser.Date
+		case origin.MessageOriginChat != nil:
+			date = origin.MessageOriginChat.Date
+		case origin.MessageOriginChannel != nil:
+			date = origin.MessageOriginChannel.Date
+		}
+	}
+	return time.Unix(int64(date), 0)
 }
 
 // fail пояснює помилку студенту. Внутрішні подробиці лишаються в журналі.

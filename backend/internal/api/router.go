@@ -28,11 +28,18 @@ type Dependencies struct {
 	Admin    *admin.Service
 	Imports  *imports.Service
 	Polls    *polls.Service
+	Files    Files
 	Events   *Hub
 	Origin   string       // Адреса Mini App: зміни з інших сайтів відхиляються.
 	Group    string       // Назва групи для показу.
 	Web      fs.FS        // Зібраний Mini App; nil — сервер віддає лише API.
 	Webhook  http.Handler // Оновлення Telegram; nil, якщо бот працює інакше.
+}
+
+// Files передає файли через чат Telegram.
+type Files interface {
+	SendFile(ctx context.Context, telegramID int64, name string, content []byte) error
+	UploadPhoto(ctx context.Context, telegramID int64, content []byte) (message int, fileID string, err error)
 }
 
 type server struct {
@@ -147,6 +154,10 @@ func (s *server) routes() []route {
 		{"GET /api/admin/saturdays", s.student(s.saturdays)},
 		{"PUT /api/admin/saturdays/{date}", s.student(s.saveSaturday)},
 		{"POST /api/admin/schedule/{date}/announce", s.student(s.announceSchedule)},
+		{"POST /api/admin/announcements", s.student(s.announce)},
+		{"PUT /api/admin/timetable/file", s.student(s.saveTimetable)},
+		{"POST /api/admin/timetable/file", s.student(s.sendTimetable)},
+		{"POST /api/admin/imports/photos", s.student(s.uploadPhoto)},
 		{"PUT /api/admin/maintenance", s.student(s.maintenance)},
 		{"GET /api/admin/log", s.student(s.log)},
 		{"GET /api/admin/reports", s.student(s.reports)},

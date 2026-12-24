@@ -40,6 +40,8 @@ const labels: Record<string, string> = {
   create_poll: 'Створено опитування',
   close_poll: 'Закрито опитування',
   link_group: 'Прив’язано чат групи',
+  import_timetable: 'Замінено розклад файлом',
+  manual_broadcast: 'Надіслано повідомлення групі',
   resolve_bug: 'Закрито звернення',
   save_timetable: 'Змінено розклад',
   save_replacements: 'Змінено заміни',
