@@ -10,7 +10,7 @@ import (
 const catalogSQL = `
 INSERT INTO catalog_subjects (id, name, ordinal) VALUES
 	(1, 'Тестовий модуль Альфа', 0), (2, 'Тестовий модуль Бета', 1),
-	(3, 'Тестовий модуль Гама', 2), (7, 'Курсова робота з ТЕХ', 3);
+	(3, 'Тестовий модуль Гама', 2), (7, 'Тестовий модуль Дзета', 3);
 INSERT INTO catalog_teachers (id, name) VALUES
 	(1, 'Макетний В.С.'), (2, 'Умовний Є.С.'), (3, 'Тестовий С.В.'), (4, 'Зразковий Д.С.');
 INSERT INTO catalog_assignments (subject_id, teacher_id, ordinal) VALUES
@@ -27,7 +27,6 @@ INSERT INTO catalog_parts (label, number, parts) VALUES
 	('Тестовий модуль Альфа', 1, 1), ('Тестовий модуль Альфа', 2, 1), ('Тестовий модуль Альфа', 3, 1),
 	('Тестовий модуль Бета', 1, 3), ('Тестовий модуль Бета', 2, 3),
 	('Тестовий модуль Тета', 1, 1), ('Тестовий модуль Тета', 2, 1), ('Тестовий модуль Тета', 3, 1);
-INSERT INTO catalog_coursework (label, parent_label) VALUES ('Курсова робота з ТЕХ', 'Тестовий модуль Альфа');
 INSERT INTO catalog_mappings (kind, source, target, ordinal) VALUES
 	('aliases', 'тма', 'тестовиймодульальфа', 0), ('short', 'тестовиймодульальфа', 'ТМА', 1),
 	('extra', '0', 'Тестовий модуль Тета', 2), ('shortcuts', 'фв', 'Тестовий модуль Тета', 3),

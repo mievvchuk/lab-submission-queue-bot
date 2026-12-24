@@ -37,11 +37,8 @@ type cell struct {
 	grade        float64
 }
 
-// summarize рахує обидві атестації предмета окремо. Оцінка за курсову входить до другої.
-func summarize(subject catalog.GradeSubject, cells []cell, hasCoursework bool, coursework *float64) []Attestation {
-	if subject.CourseworkFor != "" {
-		return []Attestation{}
-	}
+// summarize рахує обидві атестації предмета окремо.
+func summarize(subject catalog.GradeSubject, cells []cell) []Attestation {
 	result := []Attestation{{Number: 1}, {Number: 2}}
 	sums := [2]float64{}
 	add := func(index int, grade float64) {
@@ -58,12 +55,6 @@ func summarize(subject catalog.GradeSubject, cells []cell, hasCoursework bool, c
 			if cell.kind == KindWork && cell.number == work.Number {
 				add(half, cell.grade)
 			}
-		}
-	}
-	if hasCoursework {
-		result[1].Total++
-		if coursework != nil {
-			add(1, *coursework)
 		}
 	}
 	for i := range result {

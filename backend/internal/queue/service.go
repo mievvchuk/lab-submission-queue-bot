@@ -91,8 +91,7 @@ func (c *change) slots() []Slot { return slotsOf(c.entries) }
 func slotsOf(entries []db.ListEntriesRow) []Slot {
 	slots := make([]Slot, len(entries))
 	for i, entry := range entries {
-		slots[i] = Slot{ID: entry.ID, UserID: value(entry.UserID), Position: int(value(entry.Position)),
-			Coursework: entry.CourseworkPriority, AtTeacher: entry.AtTeacher}
+		slots[i] = Slot{ID: entry.ID, UserID: value(entry.UserID), Position: int(value(entry.Position)), AtTeacher: entry.AtTeacher}
 	}
 	return slots
 }

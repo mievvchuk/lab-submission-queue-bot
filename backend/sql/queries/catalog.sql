@@ -18,19 +18,6 @@ SELECT * FROM catalog_layouts ORDER BY label;
 -- name: ListLayoutParts :many
 SELECT * FROM catalog_parts ORDER BY label, number;
 
--- name: ListCoursework :many
-SELECT * FROM catalog_coursework;
-
--- name: GetPriorityWindow :one
-SELECT starts, ends FROM catalog_priority_window WHERE id = 1;
-
--- name: ListPriorityExclusions :many
-SELECT subject_id FROM catalog_priority_exclusions ORDER BY ordinal;
-
--- name: ListSupervisees :many
-SELECT s.teacher_id, e.student FROM catalog_supervisors s JOIN catalog_supervisees e ON e.supervisor = s.ordinal
-ORDER BY s.ordinal, e.ordinal;
-
 -- name: LockCatalog :exec
 LOCK TABLE catalog_subjects IN SHARE ROW EXCLUSIVE MODE;
 

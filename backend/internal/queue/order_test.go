@@ -71,20 +71,6 @@ func TestPlaceAt(t *testing.T) {
 	}
 }
 
-func TestCourseworkIndex(t *testing.T) {
-	queue := slots(1, 2, 3, 4)
-	if got := CourseworkIndex(queue); got != 0 {
-		t.Errorf("without calls coursework goes first, got %d", got)
-	}
-	queue[0].AtTeacher, queue[1].Coursework = true, true
-	if got := CourseworkIndex(queue); got != 2 {
-		t.Errorf("coursework goes after the called student and earlier coursework, got %d", got)
-	}
-	if got := CourseworkIndex(nil); got != 0 {
-		t.Errorf("empty queue: %d", got)
-	}
-}
-
 func TestMoveKeepsRelativeOrder(t *testing.T) {
 	ids := []int32{10, 20, 30, 40}
 	cases := []struct {

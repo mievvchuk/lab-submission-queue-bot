@@ -49,7 +49,7 @@ func load(ctx context.Context, q *db.Queries) (*Catalog, error) {
 		fullSubjects: map[string]string{}, fullTeachers: map[string]string{},
 	}
 	for _, step := range []func(context.Context, *db.Queries) error{
-		c.loadMappings, c.loadSubjects, c.loadLabs, c.loadRules, c.loadLayouts, c.loadPriority,
+		c.loadMappings, c.loadSubjects, c.loadLabs, c.loadRules, c.loadLayouts,
 	} {
 		if err := step(ctx, q); err != nil {
 			return nil, err
@@ -115,11 +115,7 @@ func (c *Catalog) loadRules(ctx context.Context, q *db.Queries) error {
 	for _, rule := range rules {
 		c.subgroups[[2]int32{rule.SubjectID, rule.TeacherID}] = int(rule.Subgroup)
 	}
-	coursework, err := q.ListCoursework(ctx)
-	for _, row := range coursework {
-		c.coursework, c.parent = c.Key(row.Label), c.Key(row.ParentLabel)
-	}
-	return err
+	return nil
 }
 
 func (c *Catalog) loadLayouts(ctx context.Context, q *db.Queries) error {
@@ -145,26 +141,6 @@ func (c *Catalog) loadLayouts(ctx context.Context, q *db.Queries) error {
 		c.layouts[c.Key(row.Label)] = plan
 	}
 	return nil
-}
-
-func (c *Catalog) loadPriority(ctx context.Context, q *db.Queries) error {
-	window, err := q.GetPriorityWindow(ctx)
-	if database.Missing(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	rules := &priority{from: window.Starts, to: window.Ends, students: map[int32][]string{}}
-	if rules.skip, err = q.ListPriorityExclusions(ctx); err != nil {
-		return err
-	}
-	students, err := q.ListSupervisees(ctx)
-	for _, row := range students {
-		rules.students[row.TeacherID] = append(rules.students[row.TeacherID], row.Student)
-	}
-	c.priority = rules
-	return err
 }
 
 func value(number *int32) int {

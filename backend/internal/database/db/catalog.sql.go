@@ -108,22 +108,6 @@ func (q *Queries) FindTeacher(ctx context.Context, name string) (int32, error) {
 	return id, err
 }
 
-const getPriorityWindow = `-- name: GetPriorityWindow :one
-SELECT starts, ends FROM catalog_priority_window WHERE id = 1
-`
-
-type GetPriorityWindowRow struct {
-	Starts string
-	Ends   string
-}
-
-func (q *Queries) GetPriorityWindow(ctx context.Context) (GetPriorityWindowRow, error) {
-	row := q.db.QueryRow(ctx, getPriorityWindow)
-	var i GetPriorityWindowRow
-	err := row.Scan(&i.Starts, &i.Ends)
-	return i, err
-}
-
 const insertProposal = `-- name: InsertProposal :exec
 INSERT INTO catalog_requests (id, user_telegram_id, user_name, type, subject_id, subject_name, teacher_name, status)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
@@ -174,30 +158,6 @@ func (q *Queries) InsertTeacher(ctx context.Context, name string) (int32, error)
 	var id int32
 	err := row.Scan(&id)
 	return id, err
-}
-
-const listCoursework = `-- name: ListCoursework :many
-SELECT label, parent_label FROM catalog_coursework
-`
-
-func (q *Queries) ListCoursework(ctx context.Context) ([]CatalogCoursework, error) {
-	rows, err := q.db.Query(ctx, listCoursework)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []CatalogCoursework{}
-	for rows.Next() {
-		var i CatalogCoursework
-		if err := rows.Scan(&i.Label, &i.ParentLabel); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listLabs = `-- name: ListLabs :many
@@ -314,30 +274,6 @@ func (q *Queries) ListMappings(ctx context.Context) ([]CatalogMapping, error) {
 	return items, nil
 }
 
-const listPriorityExclusions = `-- name: ListPriorityExclusions :many
-SELECT subject_id FROM catalog_priority_exclusions ORDER BY ordinal
-`
-
-func (q *Queries) ListPriorityExclusions(ctx context.Context) ([]int32, error) {
-	rows, err := q.db.Query(ctx, listPriorityExclusions)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int32{}
-	for rows.Next() {
-		var subject_id int32
-		if err := rows.Scan(&subject_id); err != nil {
-			return nil, err
-		}
-		items = append(items, subject_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listProposals = `-- name: ListProposals :many
 SELECT id, user_telegram_id, user_name, type, subject_id, subject_name, teacher_name, status FROM catalog_requests WHERE status = 'pending' ORDER BY id
 `
@@ -425,36 +361,6 @@ func (q *Queries) ListSubjectTeachers(ctx context.Context) ([]ListSubjectTeacher
 			&i.TeacherID,
 			&i.Teacher,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listSupervisees = `-- name: ListSupervisees :many
-SELECT s.teacher_id, e.student FROM catalog_supervisors s JOIN catalog_supervisees e ON e.supervisor = s.ordinal
-ORDER BY s.ordinal, e.ordinal
-`
-
-type ListSuperviseesRow struct {
-	TeacherID int32
-	Student   string
-}
-
-func (q *Queries) ListSupervisees(ctx context.Context) ([]ListSuperviseesRow, error) {
-	rows, err := q.db.Query(ctx, listSupervisees)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListSuperviseesRow{}
-	for rows.Next() {
-		var i ListSuperviseesRow
-		if err := rows.Scan(&i.TeacherID, &i.Student); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -289,7 +289,7 @@ func (s *Service) Restart(ctx context.Context, actor students.Student, queueID i
 		for i, old := range remaining {
 			place := int32(i + 1)
 			entry, err := c.q.InsertEntry(ctx, db.InsertEntryParams{
-				SessionID: created.ID, UserID: old.UserID, Position: &place, CourseworkPriority: old.CourseworkPriority})
+				SessionID: created.ID, UserID: old.UserID, Position: &place})
 			if err != nil {
 				return err
 			}
