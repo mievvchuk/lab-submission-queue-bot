@@ -87,3 +87,6 @@ UPDATE lesson_messages SET retry_at = $2 WHERE id = $1;
 -- Час на відповідь відлічуємо від доставки, а не від постановки повідомлення в чергу.
 UPDATE lesson_attendance SET deadline = sqlc.arg(deadline)::bigint
 WHERE id = sqlc.arg(id) AND revision = sqlc.arg(revision) AND deadline IS NULL;
+
+-- name: SetRunEnd :exec
+UPDATE lesson_runs SET ends_at = $2 WHERE id = $1;
