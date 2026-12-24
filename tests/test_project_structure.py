@@ -158,6 +158,7 @@ EXPECTED_ROUTER_ORDER = [
             "unblock_student_click",
             "admins_menu",
             "list_admins_message",
+            "admin_roles_message",
             "ask_admin_id",
             "receive_admin_id",
             "choose_admin_to_remove",
@@ -185,7 +186,8 @@ EXPECTED_ROUTER_ORDER = [
             "admin_goto_working_saturday",
             "admin_back_working_saturday",
             "admin_broadcast_working_saturday_prompt",
-            "admin_broadcast_working_saturday_send"
+            "admin_broadcast_working_saturday_send",
+            "admin_role_callback"
         ]
     },
     {

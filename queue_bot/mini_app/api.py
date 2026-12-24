@@ -212,6 +212,7 @@ async def bootstrap(request):
         schedule_data = {}
     pair_plans = schedule.read_queue_pair_plans(ctx['conn']) if sessions else {}
     return web.json_response({'me': {'name': request[REQ_USER]['full_name'], 'is_registered': True, 'is_admin': admins.is_admin(ctx['conn'], uid), 'is_owner': admins.is_owner(ctx['conn'], uid),
+               'admin_title': admins.get_title(ctx['conn'], uid),
                'settings': preferences.read(ctx['conn'], uid)},
         'queues': queue_cards(ctx['conn'], ctx['subjects'], sessions, uid, pair_plans),
         'swaps': swap_views(ctx['conn'], uid), 'outgoing_swaps': swap_views(ctx['conn'], uid, outgoing=True), 'today': today.isoformat(),

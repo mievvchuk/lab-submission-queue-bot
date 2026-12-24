@@ -1036,10 +1036,15 @@ window.createPI231Features = function (H) {
         const telegramId =
           typeof admin === "object" ? admin.telegram_id : admin;
         const name = typeof admin === "object" && (admin.full_name || admin.name);
+        const role = select([...Object.entries(data.roles || {}), ["", "Без посади"]], admin.role || "");
+        role.required = false;
         return card(
           el("strong", {}, name || "Профіль ще не зареєстрований"),
+          admin.title ? el("p", {}, admin.title) : null,
           small("Telegram ID: " + telegramId),
-          btn(
+          form([field("Роль у групі", role)], "Зберегти роль", (ctx) =>
+            send(path, { action: "role", telegram_id: telegramId, role: role.value }, ctx)),
+          admin.is_owner ? null : btn(
             "Зняти права",
             () =>
               confirm("Зняти права адміністратора?", (name ? name + " · " : "") + telegramId, path, {

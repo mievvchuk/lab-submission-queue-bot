@@ -182,9 +182,11 @@ def profile_content(conn, telegram_id):
     user = users.get_user(conn, telegram_id)
     subgroup = f'{user["subgroup"]}' if user['subgroup'] else 'не обрано'
     from html import escape
+    title = admins.get_title(conn, telegram_id)
     text = (f'👤 <b>Профіль</b>\n'
             f'Ім\'я: {escape(user["full_name"])}\n'
-            f'🏷 Підгрупа: {subgroup}\n\n'
+            f'🏷 Підгрупа: {subgroup}\n'
+            + (f'🛡 Роль: {title}\n' if title else '') + '\n'
             '<i>Щоб змінити ім\'я, напишіть старості.</i>')
     markup = make_keyboard([
         [(ui.SUBGROUP, 'profile:subgroup')],

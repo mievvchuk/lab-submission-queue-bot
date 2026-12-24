@@ -349,6 +349,15 @@ test('administrator names accompany identifiers with a truthful unregistered fal
   assert.match(text,/Профіль ще не зареєстрований/);assert.match(text,/Telegram ID: 456/);
 });
 
+test('owner sees administrator roles and cannot revoke own rights', async()=>{
+  const {S,features}=setup(async()=>({roles:{headman:'Староста',deputy:'Заступник старости'},items:[
+    {telegram_id:1,full_name:'Власник',role:'deputy',title:'Заступник старости, головний адміністратор',is_owner:true},
+    {telegram_id:2,full_name:'Адмін',role:null,title:'Адміністратор',is_owner:false}]}));
+  S.mode='admin';await features.open('admin-admins');const text=features.page('admin-admins').textContent;
+  assert.match(text,/Заступник старости, головний адміністратор/);
+  assert.equal(text.split('Зберегти роль').length-1,2);assert.equal(text.split('Зняти права').length-1,1);
+});
+
 test("queue creation submits numeric catalog IDs and server errors stay in the form", async () => {
   const requests = [];
   const { features, S } = setup(async (path, body) => {

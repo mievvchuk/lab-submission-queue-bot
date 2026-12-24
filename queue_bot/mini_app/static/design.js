@@ -244,6 +244,7 @@ window.createPI231Design = function (H) {
     return el('main',{class:'page make-profile'},heading('Профіль'),
       card('profile-card',el('div',{class:'profile-avatar'},avatarFace('me',initials(name))),
         el('div',{},el('h2',{},name),el('p',{class:'muted'},'Група '+(S.data.group||'ПІ-231')),
+          S.data.me.admin_title?el('p',{},S.data.me.admin_title):null,
           isAdmin()?badge('Режим адміністратора','accent'):null)),
       group('Навчання',
         row('people','Моя група','Склад і підгрупи',()=>go('group')),

@@ -172,7 +172,7 @@ async def manage(request):
             return response({'maintenance': maintenance.is_maintenance_active(conn), 'end_time': maintenance.get_maintenance_end_time(conn),
                              'admins': admins.list_admins(conn)})
         if section == 'admins':
-            return response({'items': admins.list_admins(conn)})
+            return response({'items': admins.list_admins(conn), 'roles': admins.ROLES})
         if section == 'bugs':
             keys = ('id', 'user_telegram_id', 'user_name', 'username', 'text', 'status', 'admin_reply', 'created_at')
             return response({'items': [{**{k: row[k] for k in keys}, 'has_photo': bool(row['photo_file_id'])} for row in bugs.list_bug_reports(conn, status=None, limit=100)]})
@@ -288,6 +288,7 @@ async def manage(request):
         target = api.integer(data.get('telegram_id'), maximum=2**53-1)
         if action == 'add': admins.add_admin(conn, uid, target)
         elif action == 'remove': admins.remove_admin(conn, uid, target)
+        elif action == 'role': admins.set_role(conn, uid, target, text(data.get('role', ''), 20, 0) or None)
         else: raise BotError('Невідома дія.')
     elif section == 'bugs':
         rid = api.integer(data.get('report_id'))

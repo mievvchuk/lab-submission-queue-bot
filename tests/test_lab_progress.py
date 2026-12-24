@@ -44,11 +44,11 @@ def test_progress_combines_journal_and_queue_marks(conn, make_user, subjects):
     assert lab_progress.view(conn, 2, subjects)['done'] == 0
 
 
-def test_group_overview_has_names_and_subgroups_only(conn, make_user):
+def test_group_overview_has_no_identifiers(conn, make_user):
     make_user(1, 'Петренко Іван')
     make_user(2, 'Коваль Андрій')
     data = group.overview(conn, 1)
-    assert [set(member) for member in data['members']] == [{'name', 'subgroup', 'is_me'}] * len(data['members'])
+    assert [set(member) for member in data['members']] == [{'name', 'subgroup', 'role', 'is_me'}] * len(data['members'])
     assert [member['name'] for member in data['members'] if member['is_me']] == ['Петренко Іван']
     with pytest.raises(PermissionDenied):
         group.overview(conn, 999)

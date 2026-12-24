@@ -147,7 +147,7 @@ window.createPI231Home = function (H, {glyph, button, badge, card, heading, go, 
     else {
       const subgroups = unique(info.members.map(member => member.subgroup)).sort();
       const list = members => el('ul', {class: 'card member-list'}, members.map((member, index) =>
-        el('li', {}, el('span', {}, index + 1), el('span', {}, member.name, member.is_me ? el('span', {class: 'you'}, 'ви') : null))));
+        el('li', {}, el('span', {}, index + 1), el('span', {}, member.name, member.is_me ? el('span', {class: 'you'}, 'ви') : null, member.role ? el('small', {}, member.role) : null))));
       page.append(el('p', {class: 'muted'}, info.name + ', студентів: ' + info.members.length));
       subgroups.forEach(number => page.append(section('Підгрупа ' + number, null, list(info.members.filter(member => member.subgroup === number)))));
       const rest = info.members.filter(member => !member.subgroup);

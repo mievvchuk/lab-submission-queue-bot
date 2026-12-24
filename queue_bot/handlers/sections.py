@@ -38,7 +38,7 @@ def group_content(conn, telegram_id):
         members = [member for member in data['members'] if member['subgroup'] == subgroup]
         if members:
             lines.extend(['', f'<b>{title}</b>' + (' — ваша' if subgroup and subgroup == data['subgroup'] else '')])
-            lines.extend(f"{number}. {html.escape(member['name'])}" + (' — це ви' if member['is_me'] else '')
+            lines.extend(f"{number}. {html.escape(member['name'])}" + (f" — {member['role'].lower()}" if member['role'] else '') + (' — це ви' if member['is_me'] else '')
                          for number, member in enumerate(members, 1))
     markup = make_keyboard([[('🛡 Керувати чергами', 'aqlist:1')]]) if admins.is_admin(conn, telegram_id) else None
     return '\n'.join(lines), markup

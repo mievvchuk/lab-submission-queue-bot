@@ -11,7 +11,7 @@ from .subjects import admin_pick_pair_plan, admin_pair_plan_subject_selected, ad
 from .users import admin_category_users
 from .users import admin_list_users_start, admin_paginate_users, admin_open_user_card, admin_back_to_users, admin_start_add_user, admin_finish_add_user, admin_start_search_user, admin_finish_search_user, admin_ask_edit_name, admin_receive_new_name, admin_confirm_new_name, admin_toggle_user_block, admin_ask_delete_user, admin_confirm_delete_user, show_blocked_list, unblock_student_click
 from .settings import admin_category_settings
-from .settings import admins_menu, list_admins_message, ask_admin_id, receive_admin_id, choose_admin_to_remove, confirm_remove_admin_text, start_broadcast_flow, preview_broadcast_message, perform_broadcast, start_maintenance_prompt, process_maintenance_time_entry, disable_maintenance
+from .settings import admins_menu, list_admins_message, admin_roles_message, admin_role_callback, ask_admin_id, receive_admin_id, choose_admin_to_remove, confirm_remove_admin_text, start_broadcast_flow, preview_broadcast_message, perform_broadcast, start_maintenance_prompt, process_maintenance_time_entry, disable_maintenance
 from .schedule import admin_category_schedule, admin_add_replacement_photo_hint, admin_working_saturday_btn, render_working_saturday_panel, admin_set_working_saturday_day, admin_pick_working_saturday_day, admin_parity_working_saturday, admin_set_parity_working_saturday, admin_cancel_working_saturday, admin_pairs_working_saturday, admin_set_pairs_working_saturday, admin_view_working_saturday_schedule, admin_other_working_saturdays, admin_goto_working_saturday, admin_back_working_saturday, admin_broadcast_working_saturday_prompt, admin_broadcast_working_saturday_send
 from .queues import admin_pick_active_queues, admin_queue_list_callback, admin_queue_callback, admin_entry_callback, admin_click_add_students, receive_student_names, back_to_students_list, student_receive_number, student_receive_rename
 
@@ -84,6 +84,8 @@ router.message(F.text.in_({'⛔ Заблоковані', '⛔ Заблокова
 router.message(F.text.startswith('🟢 Розблокувати: '), StateFilter('*'))(unblock_student_click)
 router.message(F.text == '👥 Адміністратори', StateFilter('*'))(admins_menu)
 router.message(F.text == '👥 Список адміністраторів', StateFilter('*'))(list_admins_message)
+router.message(F.text == '🎖 Ролі адміністраторів', StateFilter('*'))(admin_roles_message)
+router.callback_query(F.data.startswith('adminrole:'))(admin_role_callback)
 router.message(F.text == '➕ Додати адміністратора', StateFilter('*'))(ask_admin_id)
 router.message(AdminManageState.add_admin_id, F.text)(receive_admin_id)
 router.message(F.text == '❌ Видалити адміністратора', StateFilter('*'))(choose_admin_to_remove)

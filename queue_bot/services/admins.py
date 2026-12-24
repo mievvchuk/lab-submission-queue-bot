@@ -2,6 +2,10 @@ from queue_bot.storage.database import Database, Row, transaction
 from queue_bot.services.errors import BotError, PermissionDenied
 
 
+# Посади в групі. Права в усіх адміністраторів однакові, головного визначає лише OWNER_ID.
+ROLES = {'headman': 'Староста', 'deputy': 'Заступник старости', 'organizer': 'Профорг'}
+
+
 def is_admin(conn: Database, telegram_id: int) -> bool:
     row = conn.execute("SELECT 1 FROM admins WHERE telegram_id = ?", (telegram_id,)).fetchone()
     return row is not None
@@ -41,10 +45,39 @@ def log_action(conn: Database, admin_id: int, action: str, details: str = "") ->
 
 
 def list_admins(conn: Database) -> list[Row]:
-    return conn.execute(
-        """SELECT a.telegram_id, u.full_name FROM admins a
+    rows = conn.execute(
+        """SELECT a.telegram_id, a.role, u.full_name FROM admins a
            LEFT JOIN users u ON u.telegram_id = a.telegram_id ORDER BY a.id"""
     ).fetchall()
+    owner_ids = get_owner_ids(conn)
+    for row in rows:
+        row['is_owner'] = row['telegram_id'] in owner_ids
+        row['title'] = role_title(row['role'], row['is_owner'])
+    return rows
+
+
+def role_title(role: str | None, owner: bool) -> str:
+    name = ROLES.get(role)
+    if owner:
+        return f'{name}, головний адміністратор' if name else 'Головний адміністратор'
+    return name or 'Адміністратор'
+
+
+def get_title(conn: Database, telegram_id: int) -> str | None:
+    """Посада для профілю; None — людина не адміністратор."""
+    row = conn.execute('SELECT role FROM admins WHERE telegram_id = ?', (telegram_id,)).fetchone()
+    return role_title(row['role'], is_owner(conn, telegram_id)) if row else None
+
+
+def set_role(conn: Database, actor_id: int, target_id: int, role: str | None) -> None:
+    with transaction(conn):
+        require_owner(conn, actor_id)
+        if role is not None and role not in ROLES:
+            raise BotError('Невідома роль. Оновіть список.')
+        if not is_admin(conn, target_id):
+            raise BotError('Цей користувач не є адміністратором.')
+        conn.execute('UPDATE admins SET role = ? WHERE telegram_id = ?', (role, target_id))
+        log_action(conn, actor_id, 'set_admin_role', f'{target_id}: {role or "-"}')
 
 
 def init_admins(conn: Database, initial_ids: list[int]) -> None:
