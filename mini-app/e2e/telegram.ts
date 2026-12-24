@@ -16,12 +16,14 @@ function sign(id: number) {
 
 interface Options {
   dark?: boolean;
+  tour?: boolean;
   data?: string;
 }
 
 /** Відкриває застосунок так, ніби його запустив Telegram із підписаними даними користувача. */
-export async function open(browser: Browser, id: number, path = '', { dark = false, data = sign(id) }: Options = {}): Promise<Page> {
+export async function open(browser: Browser, id: number, path = '', { dark = false, tour = false, data = sign(id) }: Options = {}): Promise<Page> {
   const context = await browser.newContext();
+  if (!tour) await context.addInitScript(() => localStorage.setItem('tour', 'seen')); // Інструкція закрила б сторінку в інших сценаріях.
   await context.route('https://telegram.org/js/telegram-web-app.js', (route) =>
     route.fulfill({
       contentType: 'text/javascript',

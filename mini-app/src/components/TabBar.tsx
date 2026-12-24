@@ -10,7 +10,7 @@ const tabs = [
 
 export function TabBar({ current }: { current: string }) {
   return (
-    <nav aria-label="Розділи" className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-sheet pb-[env(safe-area-inset-bottom)]">
+    <nav data-tour="tabs" aria-label="Розділи" className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-sheet pb-[env(safe-area-inset-bottom)]">
       <ul className="mx-auto grid max-w-xl grid-cols-4">
         {tabs.map((tab) => {
           const active = tab.path === current;

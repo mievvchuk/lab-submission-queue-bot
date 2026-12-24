@@ -21,7 +21,7 @@ export function Ticket({ queue, onOpen, children }: { queue: Schema['Queue']; on
     </>
   );
   return (
-    <article className="overflow-hidden rounded-2xl bg-sheet">
+    <article data-tour="ticket" className="overflow-hidden rounded-2xl bg-sheet">
       <div className="flex">
         <div data-active={active} className="ticket-stub grid w-28 shrink-0 content-center justify-items-center border-r-2 border-dashed border-line py-5">
           <span className="text-sm font-medium">Місце</span>

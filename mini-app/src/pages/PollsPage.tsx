@@ -14,7 +14,17 @@ export function PollsPage() {
   const polls = useResource('polls', loadPolls);
   const [creating, setCreating] = useState(false);
   return (
-    <Page title="Опитування" back="" action={profile.admin && <Button onClick={() => setCreating(true)}>Створити</Button>}>
+    <Page
+      title="Опитування"
+      back=""
+      action={
+        profile.admin && (
+          <span data-tour="create-poll">
+            <Button onClick={() => setCreating(true)}>Створити</Button>
+          </span>
+        )
+      }
+    >
       <Loaded resource={polls}>
         {(list) =>
           list.length ? (
