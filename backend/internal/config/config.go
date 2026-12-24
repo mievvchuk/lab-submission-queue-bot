@@ -1,0 +1,163 @@
+// Package config читає налаштування сервера зі змінних середовища.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	_ "time/tzdata" // Мінімальний образ не має системної бази часових поясів.
+)
+
+// Режими отримання оновлень Telegram.
+const (
+	BotDisabled = "disabled"
+	BotPolling  = "polling"
+	BotWebhook  = "webhook"
+)
+
+type Config struct {
+	Host            string
+	Port            int
+	DatabaseURL     string
+	BotToken        string
+	BotMode         string
+	WebhookSecret   string
+	OwnerID         int64
+	InitialAdminIDs []int64
+	MiniAppURL      string
+	StudentGroup    string
+	Location        *time.Location
+	SemesterEnd     time.Time
+	LogLevel        slog.Level
+}
+
+// Load перевіряє всі змінні одразу, щоб показати повний перелік помилок.
+func Load(getenv func(string) string) (Config, error) {
+	r := reader{getenv: getenv}
+	cfg := Config{
+		Host:          r.text("HTTP_HOST", "0.0.0.0"),
+		Port:          int(r.integer("PORT", 8080, 1, 65535)),
+		DatabaseURL:   r.text("DATABASE_URL", ""),
+		BotToken:      r.text("BOT_TOKEN", ""),
+		BotMode:       r.text("BOT_MODE", BotDisabled),
+		WebhookSecret: r.text("WEBHOOK_SECRET", ""),
+		OwnerID:       r.integer("OWNER_ID", 0, 0, 1<<52),
+		MiniAppURL:    r.text("MINI_APP_URL", ""),
+		StudentGroup:  r.text("STUDENT_GROUP", "ПІ-231"),
+	}
+	cfg.InitialAdminIDs = r.ids("INITIAL_ADMIN_IDS")
+	if len(cfg.InitialAdminIDs) == 0 && cfg.OwnerID > 0 {
+		cfg.InitialAdminIDs = []int64{cfg.OwnerID}
+	}
+	cfg.Location = r.location("TZ", "Europe/Kyiv")
+	cfg.SemesterEnd = r.date("SEMESTER_END_DATE", "2026-12-14")
+	if err := cfg.LogLevel.UnmarshalText([]byte(r.text("LOG_LEVEL", "INFO"))); err != nil {
+		r.fail("LOG_LEVEL must be DEBUG, INFO, WARN or ERROR")
+	}
+
+	if cfg.DatabaseURL == "" {
+		r.fail("DATABASE_URL is required")
+	}
+	if cfg.BotToken == "" {
+		r.fail("BOT_TOKEN is required")
+	}
+	if cfg.OwnerID == 0 {
+		r.fail("OWNER_ID is required")
+	}
+	if cfg.MiniAppURL != "" && !validMiniAppURL(cfg.MiniAppURL) {
+		r.fail("MINI_APP_URL must be an HTTPS URL ending in /app/ without credentials, query or fragment")
+	}
+	switch cfg.BotMode {
+	case BotDisabled, BotPolling:
+	case BotWebhook:
+		if cfg.MiniAppURL == "" || len(cfg.WebhookSecret) < 32 {
+			r.fail("BOT_MODE=webhook requires MINI_APP_URL and WEBHOOK_SECRET of at least 32 characters")
+		}
+	default:
+		r.fail("BOT_MODE must be disabled, polling or webhook")
+	}
+	return cfg, errors.Join(r.errs...)
+}
+
+// PublicOrigin повертає схему й хост Mini App без шляху.
+func (c Config) PublicOrigin() string {
+	target, err := url.Parse(c.MiniAppURL)
+	if c.MiniAppURL == "" || err != nil {
+		return ""
+	}
+	return target.Scheme + "://" + target.Host
+}
+
+func validMiniAppURL(raw string) bool {
+	target, err := url.Parse(raw)
+	return err == nil && target.Scheme == "https" && target.Host != "" && target.User == nil &&
+		target.RawQuery == "" && target.Fragment == "" && strings.TrimRight(target.Path, "/") == "/app"
+}
+
+type reader struct {
+	getenv func(string) string
+	errs   []error
+}
+
+// fail називає змінну, але ніколи не її значення: воно може бути секретом.
+func (r *reader) fail(format string, args ...any) {
+	r.errs = append(r.errs, fmt.Errorf(format, args...))
+}
+
+func (r *reader) text(name, fallback string) string {
+	if value := strings.TrimSpace(r.getenv(name)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func (r *reader) integer(name string, fallback, low, high int64) int64 {
+	raw := r.text(name, "")
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value < low || value > high {
+		r.fail("%s must be an integer between %d and %d", name, low, high)
+		return fallback
+	}
+	return value
+}
+
+func (r *reader) ids(name string) []int64 {
+	var ids []int64
+	for part := range strings.SplitSeq(r.text(name, ""), ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		id, err := strconv.ParseInt(part, 10, 64)
+		if err != nil || id <= 0 {
+			r.fail("%s must contain positive Telegram IDs separated by commas", name)
+			return nil
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func (r *reader) location(name, fallback string) *time.Location {
+	location, err := time.LoadLocation(r.text(name, fallback))
+	if err != nil {
+		r.fail("%s must be an IANA timezone, for example Europe/Kyiv", name)
+		return time.UTC
+	}
+	return location
+}
+
+func (r *reader) date(name, fallback string) time.Time {
+	value, err := time.Parse(time.DateOnly, r.text(name, fallback))
+	if err != nil {
+		r.fail("%s must use YYYY-MM-DD", name)
+	}
+	return value
+}
