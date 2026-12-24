@@ -55,4 +55,8 @@ docker compose up --build
 | `MINI_APP_URL` | `https://<новий сервіс>/app/` |
 | `WEBHOOK_SECRET` | Щонайменше 32 випадкові символи |
 
-**Повернення до Python:** задайте Go `BOT_MODE=disabled` і перезапустіть, потім запустіть Python: aiogram прибере webhook під час старту polling. Поверніть адресу Mini App у BotFather. Базу відновлювати не треба. Ніколи не запускайте обидві версії з ботом одночасно.
+**Повернення до Python:** задайте Go `BOT_MODE=disabled` і перезапустіть, вилучіть webhook командою нижче й запустіть Python. Без цього Telegram не віддаватиме оновлення через polling. Поверніть адресу Mini App у BotFather. Базу відновлювати не треба. Ніколи не запускайте обидві версії з ботом одночасно.
+
+```sh
+curl -fsS "https://api.telegram.org/bot$BOT_TOKEN/deleteWebhook"
+```
