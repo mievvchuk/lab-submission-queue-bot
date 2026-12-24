@@ -91,9 +91,16 @@ def get_active_user_ids(conn) -> list[int]:
     from queue_bot.services.restrictions import expire_due_restrictions
     expire_due_restrictions(conn)
     rows = conn.execute(
-        "SELECT telegram_id FROM users WHERE telegram_id > 0 AND is_blocked IS NOT TRUE"
+        "SELECT telegram_id FROM users WHERE telegram_id > 0 AND is_blocked IS NOT TRUE AND deleted_at IS NULL"
     ).fetchall()
     return [r["telegram_id"] for r in rows if r["telegram_id"] and r["telegram_id"] > 0]
+
+
+def get_schedule_subscriber_ids(conn) -> list[int]:
+    """Отримувачі необов'язкових нагадувань про розклад."""
+    muted = {row["telegram_id"] for row in conn.execute(
+        "SELECT telegram_id FROM users WHERE notify_schedule IS FALSE").fetchall()}
+    return [uid for uid in get_active_user_ids(conn) if uid not in muted]
 
 
 async def broadcast_message_to_users(bot: Bot, user_ids: list[int], text: str) -> tuple[int, int]:

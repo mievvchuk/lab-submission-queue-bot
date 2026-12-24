@@ -31,9 +31,15 @@ EXPECTED_ROUTER_ORDER = [
             "schedule_section",
             "open_journal",
             "open_journal",
+            "open_labs",
+            "open_labs",
+            "open_group",
+            "open_group",
             "admin_panel",
             "home",
             "home",
+            "open_app",
+            "open_app",
             "retired_button",
             "profile",
             "profile",
@@ -46,6 +52,7 @@ EXPECTED_ROUTER_ORDER = [
             "journal_due_date"
         ],
         "callback_query": [
+            "labs_callback",
             "help_callback",
             "profile_callback",
             "journal_action"
@@ -224,6 +231,7 @@ EXPECTED_ROUTER_ORDER = [
         ],
         "callback_query": [
             "queue_search_page",
+            "queue_history",
             "queue_search_select",
             "queue_action",
             "swap_accept",

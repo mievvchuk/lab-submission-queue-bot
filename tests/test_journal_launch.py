@@ -24,7 +24,7 @@ async def choose(app, label, uid=1):
 @pytest.mark.asyncio
 async def test_journal_edit_works_without_mini_app_url_and_uses_shared_records(app, conn, monkeypatch):
     monkeypatch.setattr(config, 'MINI_APP_URL', '')
-    await send(app, '📓 Журнал', uid=1)
+    await send(app, '📓 Мої оцінки', uid=1)
     assert 'Мої оцінки' in app[1].call_args.args[0].text
     assert 'Журнал групи' not in str(app[1].call_args.args[0].reply_markup)
 
@@ -43,7 +43,7 @@ async def test_journal_edit_works_without_mini_app_url_and_uses_shared_records(a
     assert 'Оцінка · 4.5' in str(app[1].call_args.args[0].reply_markup)
 
     monkeypatch.setattr(config, 'MINI_APP_URL', 'https://bot.example/app/')
-    await send(app, '📓 Журнал', uid=1)
+    await send(app, '📓 Мої оцінки', uid=1)
     buttons = [b for row in app[1].call_args.args[0].reply_markup.inline_keyboard for b in row]
     assert next(b for b in buttons if b.web_app).web_app.url == 'https://bot.example/app/?page=journal'
 
@@ -66,7 +66,7 @@ async def test_group_report_stays_protected_for_admin_who_does_not_own_the_bot(a
     from queue_bot.services import admins
 
     admins.add_admin(conn, 100, 1)
-    await send(app, "📓 Журнал", uid=1)
+    await send(app, "📓 Мої оцінки", uid=1)
     app[1].reset_mock()
     await choose_from_state(app, "group_overview", uid=1)
     photo = next(call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendPhoto))
@@ -79,7 +79,7 @@ async def test_long_personal_report_is_delivered_as_one_private_album(app, monke
     from queue_bot.services import journal_overview_image
 
     monkeypatch.setattr(journal_overview_image, "render_personal", lambda *_: [b"first", b"second", b"third"])
-    await send(app, "📓 Журнал", uid=1)
+    await send(app, "📓 Мої оцінки", uid=1)
     album, = [call.args[0] for call in app[1].call_args_list if isinstance(call.args[0], SendMediaGroup)]
     assert album.chat_id == 1 and album.protect_content is False
     assert [item.media.data for item in album.media] == [b"first", b"second", b"third"]
@@ -104,7 +104,7 @@ async def test_physical_education_shortcut_and_invalid_grade_series(app, conn):
 async def test_coursework_shows_one_grade_menu_after_its_photo(app, conn):
     title = "Курсова робота з ТЕХ"
     app[0]["subjects"].append({"id": 7, "name": title, "teachers": []})
-    await send(app, "📓 Журнал", uid=1)
+    await send(app, "📓 Мої оцінки", uid=1)
     await choose(app, "✏️ Змінити оцінки")
     await choose(app, title)
     photo, menu = [call.args[0] for call in app[1].call_args_list[-2:]]
@@ -129,7 +129,7 @@ async def test_journal_retries_photo_and_keeps_grade_menu_available(app, conn, m
     from queue_bot.handlers import journal as handler
 
     monkeypatch.setattr(handler, "_SEND_RETRY_DELAY", 0)
-    await send(app, "📓 Журнал", uid=1)
+    await send(app, "📓 Мої оцінки", uid=1)
     await choose(app, "✏️ Змінити оцінки")
     attempts = []
     delivered = []
@@ -167,7 +167,7 @@ async def test_journal_keeps_original_subject_buttons_when_menu_delivery_fails(a
     from tests.test_navigation_bans import data
 
     monkeypatch.setattr(handler, "_SEND_RETRY_DELAY", 0)
-    await send(app, "📓 Журнал", uid=1)
+    await send(app, "📓 Мої оцінки", uid=1)
     await choose(app, "✏️ Змінити оцінки")
     before = (await data(app, uid=1))["journal"]
     failures = []
@@ -190,7 +190,7 @@ async def test_journal_grade_deletion_requires_telegram_confirmation(app, conn):
     journal.submit(conn, 1, subjects, {
         'subject_key': subject_name('Предмет'), 'kind': 'lab', 'number': 1, 'grade': 4,
     })
-    await send(app, '📓 Журнал', uid=1)
+    await send(app, '📓 Мої оцінки', uid=1)
     await choose(app, '✏️ Змінити оцінки')
     await choose(app, 'Предмет')
     await choose(app, 'Оцінка · 4')

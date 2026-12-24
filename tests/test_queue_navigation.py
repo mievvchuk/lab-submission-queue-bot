@@ -43,7 +43,7 @@ async def test_my_queue_return_survives_settings_and_never_shows_another_student
     queues.join_queue(conn, 1, sid, lab_numbers=[1], planned_minutes=10)
     other = queues.create_session(conn, 100, 2, 1)
     queues.join_queue(conn, 2, other)
-    await send(app, '📋 Черги')
+    await send(app, '📋 Електронна черга')
     assert 'Мої черги' in last(app).text and queue_buttons(app) == [f'findq:{sid}']
     await click(app, f'findq:{sid}')
     await click(app, f'queue:{sid}:labs')
@@ -58,7 +58,7 @@ async def test_my_queue_page_is_restored_and_clamped_after_completing_last_entry
     sids = [app[2]] + [queues.create_session(conn, 100, n, 1) for n in range(2, 7)]
     for sid in sids:
         queues.join_queue(conn, 1, sid)
-    await send(app, '📋 Черги')
+    await send(app, '📋 Електронна черга')
     await click(app, 'findpage:2')
     assert (await state(app).get_data())['page'] == 2
     selected, = queue_buttons(app)
@@ -77,7 +77,7 @@ async def test_my_queue_page_is_restored_and_clamped_after_completing_last_entry
 @pytest.mark.asyncio
 async def test_finishing_the_only_queue_returns_to_empty_my_queues(conn, app):
     queues.join_queue(conn, 1, app[2])
-    await send(app, '📋 Черги')
+    await send(app, '📋 Електронна черга')
     await click(app, f'findq:{app[2]}')
     await click(app, f'queue:{app[2]}:complete')
     await click(app, f'queue:{app[2]}:back')

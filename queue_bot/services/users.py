@@ -139,9 +139,10 @@ def search_users(conn, query: str) -> list:
     clean = query.strip().lower()
     if not clean:
         return []
+    # strpos шукає текст буквально: «%» чи «_» у запиті не стають шаблоном LIKE.
     return sort_users(conn.execute(
-        "SELECT * FROM users WHERE deleted_at IS NULL AND LOWER(full_name) LIKE ?",
-        (f"%{clean}%",),
+        "SELECT * FROM users WHERE deleted_at IS NULL AND strpos(LOWER(full_name), ?) > 0",
+        (clean,),
     ).fetchall())
 
 
@@ -195,10 +196,10 @@ def admin_delete_user(conn, actor_id: int, user_id: int) -> None:
                             (user_id,)).fetchone()
         if not user:
             raise BotError('Користувача не знайдено.')
-        if admins.is_admin(conn, user['telegram_id']):
+        if admins.is_admin(conn, user['telegram_id']) or admins.is_owner(conn, user['telegram_id']):
             raise BotError('Неможливо видалити адміністратора. Спочатку зніміть з нього права адміністратора.')
         active = conn.execute("""SELECT 1 FROM queue_entries e JOIN queue_sessions s ON s.id = e.session_id
-            WHERE e.user_id = ? AND e.status = 'active' AND s.status IN ('open', 'closed') LIMIT 1""",
+            WHERE e.user_id = ? AND e.status = 'active' AND s.status <> 'archived' LIMIT 1""",
             (user_id,)).fetchone()
         if active:
             raise BotError('Користувач має активні записи в чергах. Спочатку приберіть його з цих черг.')

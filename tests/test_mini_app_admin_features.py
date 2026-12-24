@@ -180,4 +180,4 @@ async def test_admin_deletes_queue_and_all_completed_history(admin_client, conn)
     assert attendance.active_run(conn, sid) is None
     assert conn.execute('SELECT status FROM swap_requests WHERE session_id = ?', (sid,)).fetchone() is None
     assert queues.create_session(conn, 100, 1, 1) != sid
-    assert (await post(admin_client, 'history', payload, uid=101)).status == 400
+    assert (await post(admin_client, 'history', payload, uid=101)).status == 404

@@ -477,13 +477,13 @@ async def _request_vision(url, headers, payload, model_name):
                     else "модель повернула порожню відповідь")
             raise BotError(f"NVIDIA не повернув таблицю: {hint}.")
         if choice.get("finish_reason") == "length":
-            raise UnreadableTable(f"NVIDIA обірвав таблицю на ліміті відповіді. Збільште RECOGNITION_MAX_TOKENS.")
+            raise UnreadableTable("NVIDIA обірвав таблицю на ліміті відповіді. Збільште RECOGNITION_MAX_TOKENS.")
         # Without JSON mode some models wrap the answer in ```json fences.
         fenced = re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", content, re.DOTALL)
         try:
             return json.loads(fenced[1] if fenced else content)
         except json.JSONDecodeError as error:
-            raise UnreadableTable(f"NVIDIA повернув неповну або некоректну таблицю.") from error
+            raise UnreadableTable("NVIDIA повернув неповну або некоректну таблицю.") from error
     except BotError:
         raise
     except Exception as e:

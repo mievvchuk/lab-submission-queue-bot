@@ -1,6 +1,6 @@
 "use strict";
 /* Екран розкладу: день, завтра, тиждень і їх завантаження. */
-window.createPI231Schedule = function ({S, api, attachLiquidLens, badge, btn, design, el, empty, render, sectionTitle, small}) {
+window.createPI231Schedule = function ({S, api, attachLiquidLens, badge, btn, design, el, empty, goBack, render, sectionTitle, small}) {
   function fetchDay(date) {
     return api("/schedule?date=" + encodeURIComponent(date));
   }
@@ -164,7 +164,7 @@ window.createPI231Schedule = function ({S, api, attachLiquidLens, badge, btn, de
     return el(
       "main",
       {class:"page schedule-screen"},
-      el("header", { class: "page-header" }, el("div", {}, el("h1", {}, "Розклад"))),
+      design.heading("Розклад", null, goBack),
       segmentContainer,
       data?.source_day
         ? el(

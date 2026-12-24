@@ -8,7 +8,7 @@ from aiogram.types import MenuButtonWebApp, WebAppInfo
 from queue_bot import config
 from queue_bot.routing import create_dispatcher
 from queue_bot.storage.database import connect
-from queue_bot.services.admins import init_admins
+from queue_bot.services.admins import ensure_owner, init_admins
 from queue_bot.services.subjects import load_subjects
 from queue_bot.web import run_web_server, configure_mini_app, prepare_shutdown
 
@@ -23,6 +23,7 @@ async def main():
     try:
         conn = connect(config.DATABASE_URL)
         init_admins(conn, config.get_initial_admin_ids())
+        ensure_owner(conn)
         from queue_bot.services import catalog_settings
         catalog_settings.initialize(conn)
         subjects = load_subjects(conn)
@@ -43,6 +44,7 @@ async def main():
                 await diagnostics.report(error, bot=bot, conn=conn, context={'source':'startup', 'operation':'mini_app_menu'})
         from queue_bot.services.updates import check_and_broadcast_updates
         from queue_bot.services.schedule_notifier import start_schedule_notifier
+        from queue_bot.services import lab_reminders
         from queue_bot.services.polls import start_polls_watcher
         from queue_bot.services.lesson_notifier import watch_lessons
         from queue_bot.services.channel_import import watch_channel
@@ -56,6 +58,7 @@ async def main():
             asyncio.create_task(start_schedule_notifier(bot, conn, interval_sec=config.SCHEDULE_CHECK_INTERVAL)),
             asyncio.create_task(start_polls_watcher(bot, conn, interval_sec=config.POLLS_WATCH_INTERVAL)),
             asyncio.create_task(coursework_priority.watch(conn)),
+            asyncio.create_task(lab_reminders.watch(bot, conn, subjects)),
         ]
         while True:
             try:

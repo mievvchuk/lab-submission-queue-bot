@@ -4,7 +4,7 @@ from secrets import token_hex
 from hashlib import blake2s
 
 from queue_bot.services import queues
-from queue_bot.services.errors import BotError
+from queue_bot.services.errors import BotError, Conflict
 from queue_bot.services.restrictions import require_available
 from queue_bot.storage.database import transaction
 
@@ -51,7 +51,7 @@ def create(conn, actor_id, sender_id, target_id, *, now=None, expected=None):
         if sender['session_id'] != target['session_id'] or sender_id == target_id:
             raise BotError('Оберіть іншого студента в цій самій черзі.')
         if expected is not None and expected != snapshot(sender, target):
-            raise BotError('Склад або порядок черги змінився. Оберіть студента повторно.')
+            raise Conflict('Склад або порядок черги змінився. Оберіть студента повторно.')
         _expire(conn, now)
         left, right = sorted((sender['user_id'], target['user_id']))
         existing = conn.execute("SELECT id FROM swap_requests WHERE session_id = ? AND pair_left = ? AND pair_right = ? AND status = 'pending'", (sender['session_id'], left, right)).fetchone()

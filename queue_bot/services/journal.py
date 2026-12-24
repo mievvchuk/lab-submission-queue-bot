@@ -8,9 +8,9 @@ from datetime import date
 
 from queue_bot.services.catalog_settings import settings
 from queue_bot.services import admins, users, schedule
-from queue_bot.services.errors import BotError, PermissionDenied
+from queue_bot.services.errors import BotError, Conflict, NotFound, PermissionDenied
 from queue_bot.services.lesson_scheduler import subject_name
-from queue_bot.services.journal_layout import layout, summary
+from queue_bot.services.journal_layout import RESULT_NUMBERS, credit_text, is_result, layout, result_title, summary
 from queue_bot.storage.database import transaction
 
 
@@ -113,13 +113,13 @@ def _record(conn, record_id):
         raise BotError('Оберіть запис журналу.')
     row = conn.execute('SELECT * FROM journal_cells WHERE id = ? AND deleted_at IS NULL FOR UPDATE', (record_id,)).fetchone()
     if not row:
-        raise BotError('Запис журналу не знайдено.')
+        raise NotFound('Запис журналу не знайдено.')
     return row
 
 
 def _revision(row, revision):
     if type(revision) is not int or revision != row['revision']:
-        raise BotError('Запис уже змінився. Оновіть журнал перед збереженням.')
+        raise Conflict('Запис уже змінився. Оновіть журнал перед збереженням.')
 
 
 def _audit(conn, record_id, uid, action):
@@ -139,6 +139,9 @@ def _editable_student(conn, uid, data, admin_mode):
         if not admin_mode:
             raise PermissionDenied('Можна змінювати лише власні оцінки.')
         admins.require_admin(conn, uid)
+        target = users.get_user_by_id(conn, target_id)
+        if not target or not target['share_journal']:
+            raise PermissionDenied('Студент не відкрив свої оцінки для журналу групи.')
     return target_id
 
 
@@ -149,8 +152,8 @@ def submit(conn, uid, subjects, data, *, admin_mode=False):
     if not subject:
         raise BotError('Оберіть предмет зі списку журналу.')
     kind = data.get('kind')
-    if kind not in ('lab', 'attestation'):
-        raise BotError('Оберіть лабораторну або атестацію.')
+    if kind != 'lab' and kind not in RESULT_NUMBERS:
+        raise BotError('Оберіть роботу або підсумковий результат.')
     number = _number(data.get('number'))
     part = data.get('part', 1)
     if type(part) is not int or not 1 <= part <= 5:
@@ -160,16 +163,31 @@ def submit(conn, uid, subjects, data, *, admin_mode=False):
     grade = data.get('grade')
     if type(grade) not in (int, float) or not math.isfinite(grade) or not 0 <= grade <= 5:
         raise BotError('Оцінка має бути від 0 до 5.')
+    if kind == 'credit' and grade not in (0, 1):
+        raise BotError('Для заліку оберіть «Зараховано» або «Не зараховано».')
+    if is_result(kind, number) and grade != int(grade):
+        raise BotError('Підсумкова оцінка має бути цілим числом від 0 до 5.')
     note = _text(data.get('note', ''))
     with transaction(conn):
         from queue_bot.services.queues import _require_roster_user
         _require_roster_user(conn, target_id)
         record_id = data.get('record_id')
         previous = _record(conn, record_id) if record_id is not None else None
-        allowed_parts = next((work['parts'] for work in subject['labs'] if work['number'] == number), 0) if kind == 'lab' else 1
+        if target_id != users.get_user(conn, uid)['id']:
+            # Приватну примітку адміністратор не бачить і не змінює.
+            note = previous['note'] if previous else ''
+        if kind == 'lab':
+            allowed_parts = next((work['parts'] for work in subject['labs'] if work['number'] == number), 0)
+        else:
+            allowed_parts = int(is_result(kind, number))
         same_cell = previous is not None and (previous['period'], previous['subject_key'], previous['kind'], previous['number'], previous['part']) == (period, subject['key'], kind, number, part)
         if not same_cell and not 1 <= part <= allowed_parts:
             raise BotError('Цієї клітинки немає у структурі предмета. Оберіть лабораторну й номер оцінки з таблиці.')
+        if not same_cell and kind in ('exam', 'credit'):
+            control = conn.execute('SELECT control FROM journal_controls WHERE period = ? AND subject_key = ?',
+                                   (period, subject['key'])).fetchone()
+            if control and control['control'] != kind:
+                raise BotError('Для цього предмета вказано інший тип контролю.')
         if record_id is not None:
             row = previous
             record_id = row['id']
@@ -242,6 +260,47 @@ def set_date(conn, uid, subjects, data):
         admins.log_action(conn, uid, 'journal_date', f'{period} {key} {number} {due}')
 
 
+def set_control(conn, uid, subjects, data):
+    """Власник указує, чим завершується предмет у семестрі: екзаменом чи заліком."""
+    admins.require_owner(conn, uid)
+    period = period_value(data.get('period', current_period()))
+    subject = next((s for s in catalog(subjects, conn=conn) if s['key'] == data.get('subject_key')), None)
+    if not subject or subject.get('coursework_for'):
+        raise BotError('Оберіть предмет зі списку журналу.')
+    control = data.get('control')
+    if control not in ('exam', 'credit', None):
+        raise BotError('Оберіть екзамен або залік.')
+    with transaction(conn):
+        if control is None:
+            conn.execute('DELETE FROM journal_controls WHERE period = ? AND subject_key = ?', (period, subject['key']))
+        else:
+            conn.execute('''INSERT INTO journal_controls(period, subject_key, control, updated_by) VALUES (?, ?, ?, ?)
+                ON CONFLICT(period, subject_key) DO UPDATE
+                SET control = excluded.control, updated_by = excluded.updated_by''', (period, subject['key'], control, uid))
+        admins.log_action(conn, uid, 'journal_control', f"{period} {subject['key']} {control}")
+
+
+def recent(conn, uid, limit=3):
+    """Останні власні оцінки поточного семестру для головної сторінки."""
+    rows = conn.execute(
+        """SELECT r.subject_key, r.subject_name, r.kind, r.number, r.part, r.grade
+           FROM journal_cells r JOIN users u ON u.id = r.user_id
+           WHERE u.telegram_id = ? AND u.deleted_at IS NULL AND r.deleted_at IS NULL AND r.period = ?
+           ORDER BY r.updated_at DESC, r.id LIMIT ?""", (uid, current_period(), limit)).fetchall()
+    return [{'subject_key': row['subject_key'], 'subject': row['subject_name'], 'work': _work_title(row),
+             'grade': credit_text(row['grade']) if row['kind'] == 'credit' else f"{row['grade']:g}".replace('.', ',')}
+            for row in rows]
+
+
+def _work_title(row):
+    if row['kind'] != 'lab':
+        return result_title(row['kind'], row['number'])
+    work = next((w for w in layout(row['subject_name'])['labs'] if w['number'] == row['number']), None)
+    if not work:
+        return f"Лабораторна {row['number']}"
+    return work['title'] + (f" · оцінка {row['part']}" if work['parts'] > 1 else '')
+
+
 def view(conn, uid, subjects, *, group=False, period=None):
     actor = users.get_user(conn, uid)
     if not actor:
@@ -249,20 +308,20 @@ def view(conn, uid, subjects, *, group=False, period=None):
     if group:
         admins.require_admin(conn, uid)
     period = period_value(period or current_period())
-    visibility = "" if group else " AND r.user_id = ?"
-    parameters = (period,) if group else (period, actor["id"])
+    # У журналі групи — усі, хто не вимкнув показ, і власні записи.
+    visibility = " AND (u.share_journal OR r.user_id = ?)" if group else " AND r.user_id = ?"
     records = [dict(row) for row in conn.execute(
         """SELECT r.*, u.full_name AS student_name
         FROM journal_cells r JOIN users u ON u.id = r.user_id
         WHERE r.period = ? AND r.deleted_at IS NULL AND u.deleted_at IS NULL"""
-        + visibility + " ORDER BY r.subject_name, r.kind, r.number, r.part, r.id", parameters,
+        + visibility + " ORDER BY r.subject_name, r.kind, r.number, r.part, r.id", (period, actor["id"]),
     ).fetchall()]
     records.sort(key=lambda r: (users.ukrainian_name_key(r['student_name']), r['subject_key'], r['kind'], r['number'], r['part']))
     for record in records:
         for field in ('reviewed_by', 'status', 'review_note', 'deleted_at'):
             record.pop(field, None)
         record['can_edit'] = group or record['user_id'] == actor['id']
-        if not record['can_edit']:
+        if record['user_id'] != actor['id']:
             record.pop('note', None)
     periods = {current_period(), period}
     period_filter = "" if group else " WHERE user_id = ?"
@@ -275,7 +334,8 @@ def view(conn, uid, subjects, *, group=False, period=None):
         if record['subject_key'] not in known:
             subject_rows.append({'key': record['subject_key'], 'name': record['subject_name'], **layout(record['subject_name'])})
             known.add(record['subject_key'])
-    students = users.list_users(conn) if group else [actor]
+    roster = users.list_users(conn) if group else [actor]
+    students = [row for row in roster if row['share_journal'] or row['id'] == actor['id']]
     by_student_subject = defaultdict(list)
     for record in records:
         by_student_subject[record['user_id'], record['subject_key']].append(record)
@@ -292,6 +352,9 @@ def view(conn, uid, subjects, *, group=False, period=None):
         averages[str(student_id)] = subject_averages
     return {'period': period, 'periods': sorted(periods, reverse=True), 'subjects': subject_rows, 'averages': averages,
             'records': records, 'group': group, 'viewer_id': actor['id'],
+            'hidden_students': len(roster) - len(students),
             'can_set_dates': group and admins.is_owner(conn, uid),
             'students': [{'id': row['id'], 'name': row['full_name']} for row in students],
+            'controls': {row['subject_key']: row['control'] for row in conn.execute(
+                'SELECT subject_key, control FROM journal_controls WHERE period = ?', (period,)).fetchall()},
             'dates': [dict(row) for row in conn.execute('SELECT subject_key, number, due_date FROM journal_dates WHERE period = ?', (period,)).fetchall()]}

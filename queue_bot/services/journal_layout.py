@@ -6,6 +6,9 @@ from queue_bot.services.lesson_scheduler import subject_name
 
 # Tests are stored as lab numbers TEST_BASE + n, so no schema change is needed.
 TEST_BASE = 50
+# Фактичні результати, які студент вносить сам. Вони не входять до середніх балів.
+RESULT_NUMBERS = {'attestation': (1, 2), 'semester': (1,), 'exam': (1,), 'credit': (1,)}
+_RESULT_TITLES = {'semester': 'Семестрова оцінка', 'exam': 'Екзамен', 'credit': 'Залік'}
 DEFAULT = {'parts': [1], 'first': 1, 'title': 'Оцінка'}
 def layout(name):
     key = subject_name(name)
@@ -26,6 +29,20 @@ def layout(name):
     return {'labs': labs}
 
 
+def is_result(kind, number):
+    return number in RESULT_NUMBERS.get(kind, ())
+
+
+def result_title(kind, number):
+    if kind == 'attestation':
+        return f'Атестація {number} · фактично' if is_result(kind, number) else f'Атестація {number} (раніше)'
+    return _RESULT_TITLES[kind]
+
+
+def credit_text(grade):
+    return 'Зараховано' if grade else 'Не зараховано'
+
+
 def coursework_grade(cells):
     return next((cell["grade"] for cell in cells
                  if (cell["kind"], cell["number"], cell["part"]) == ("lab", 1, 1)), None)
@@ -37,7 +54,9 @@ def _whole_mark(mean):
 
 
 def attestation_grade(stats):
-    """Read the rounded mark, including fallback for older summary payloads."""
+    """The mark a student actually received wins over the one computed from works."""
+    if stats.get("actual") is not None:
+        return stats["actual"]
     average = stats.get("average")
     if "attestation_grade" in stats:
         return stats["attestation_grade"]
@@ -74,8 +93,12 @@ def summary(subject, cells, *, coursework_cells=None):
         if grade is not None:
             grades[2].append(grade)
 
-    return {
+    result = {
         '1': stats(grades[1], totals[1], attestation=True),
         '2': stats(grades[2], totals[2], attestation=True),
         'all': stats(grades[1] + grades[2], totals[1] + totals[2]),
     }
+    for cell in cells:
+        if cell['kind'] == 'attestation' and is_result(cell['kind'], cell['number']):
+            result[str(cell['number'])]['actual'] = cell['grade']
+    return result

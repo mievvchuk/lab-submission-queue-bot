@@ -11,7 +11,8 @@ Promote tested changes from `develop` to `main` in a release pull request. Keep 
 Use Python 3.11 and Node.js 22 to match CI. Install the dependencies in a virtual environment. See [Configuration](docs/CONFIGURATION.md) for runtime settings.
 
 ```sh
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt ruff pip-audit
+ruff check .
 python -m pytest -q --tb=short
 node --test tests/mini_app_frontend.test.cjs tests/mini_app_features.test.cjs tests/pwa_install.test.cjs
 python -m compileall -q bot.py queue_bot

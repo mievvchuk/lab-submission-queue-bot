@@ -122,7 +122,7 @@ def sync_schedule(conn, subjects, *, now=None, schedule_data=None):
     lessons, replacements = schedule.get_actual_schedule(conn, data, local.date(), config.STUDENT_GROUP, now=local)
     replacements_by_subject = {(int(item['lesson_number']), item['new_subject']): item for item in replacements}
     planned_lessons = schedule.get_planned_schedule(conn, data, local.date()) if replacements else []
-    sessions = queues.list_sessions(conn, ('open', 'closed'))
+    sessions = queues.list_sessions(conn, queues.UNFINISHED)
     matching_by_queue = {}
     for lesson in lessons:
         if lesson.get('exam_time'):
@@ -141,7 +141,7 @@ def sync_schedule(conn, subjects, *, now=None, schedule_data=None):
         with transaction(conn):
             attendance._lock(conn, sid)
             session = queues.get_session(conn, sid)
-            if not session or session['status'] not in ('open', 'closed'):
+            if not session or session['status'] not in queues.UNFINISHED:
                 continue
             run = attendance.active_run(conn, sid, now=now)
             # A replacement/cancellation must also stop an automatically started run.
@@ -151,7 +151,8 @@ def sync_schedule(conn, subjects, *, now=None, schedule_data=None):
                 if scheduled and not matching:
                     conn.execute('UPDATE lesson_runs SET active = 0 WHERE id = ?', (run['id'],))
                     run = None
-            if not matching:
+            # Призупинену чергу не запускаємо: після відновлення наступна перевірка зробить це сама.
+            if not matching or session['status'] == 'paused':
                 continue
             lesson, begin, end = matching
             if now < begin + START_DELAY_SECONDS:

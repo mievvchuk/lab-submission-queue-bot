@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS queue_sessions (
     lesson_title TEXT NOT NULL DEFAULT '',
     queue_type TEXT NOT NULL DEFAULT 'lesson',
     status TEXT NOT NULL DEFAULT 'open'
-        CHECK (status IN ('open', 'closed', 'archived')),
+        CHECK (status IN ('open', 'paused', 'closed', 'archived')),
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     closed_at TIMESTAMP WITH TIME ZONE
 );
@@ -249,6 +249,13 @@ CREATE TABLE IF NOT EXISTS journal_cells (
     UNIQUE(user_id, period, subject_key, kind, number, part)
 );
 CREATE INDEX IF NOT EXISTS ix_journal_cells_period ON journal_cells(period, user_id, status);
+CREATE TABLE IF NOT EXISTS journal_controls (
+    period TEXT NOT NULL,
+    subject_key TEXT NOT NULL,
+    control TEXT NOT NULL CHECK (control IN ('exam', 'credit')),
+    updated_by BIGINT NOT NULL,
+    PRIMARY KEY (period, subject_key)
+);
 CREATE TABLE IF NOT EXISTS journal_cell_events (
     id TEXT PRIMARY KEY,
     record_id TEXT NOT NULL REFERENCES journal_cells(id),
@@ -376,13 +383,42 @@ UPGRADES = [
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE;',
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS source_note TEXT;',
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS exam_time TEXT;',
-    # Стара версія індексу не враховувала тип черги. Перебудовуємо лише її, а не на кожному старті.
+    # Налаштування студента. Показ оцінок групі ввімкнено, студент може його вимкнути.
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_schedule BOOLEAN NOT NULL DEFAULT TRUE;',
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_swaps BOOLEAN NOT NULL DEFAULT TRUE;',
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_labs BOOLEAN NOT NULL DEFAULT FALSE;',
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS share_journal BOOLEAN NOT NULL DEFAULT TRUE;',
+    # Фактичні результати (семестр, екзамен, залік) зберігаються поруч з оцінками за роботи.
+    """DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'journal_cells'::regclass
+                       AND conname = 'journal_cells_kind_check'
+                       AND pg_get_constraintdef(oid) LIKE '%semester%') THEN
+            ALTER TABLE journal_cells DROP CONSTRAINT IF EXISTS journal_cells_kind_check;
+            ALTER TABLE journal_cells ADD CONSTRAINT journal_cells_kind_check
+                CHECK (kind IN ('lab', 'attestation', 'semester', 'exam', 'credit'));
+        END IF;
+    END $$;""",
+    'ALTER TABLE queue_sessions ADD COLUMN IF NOT EXISTS paused_at BIGINT;',
+    "ALTER TABLE queue_sessions ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';",
+    'ALTER TABLE queue_sessions ADD COLUMN IF NOT EXISTS capacity INTEGER CHECK (capacity BETWEEN 1 AND 100);',
+    # Досі «closed» не обмежував запис, тому наявні такі черги один раз стають відкритими.
+    """DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'queue_sessions'::regclass
+                       AND conname = 'queue_sessions_status_check'
+                       AND pg_get_constraintdef(oid) LIKE '%paused%') THEN
+            ALTER TABLE queue_sessions DROP CONSTRAINT IF EXISTS queue_sessions_status_check;
+            UPDATE queue_sessions SET status = 'open' WHERE status = 'closed';
+            ALTER TABLE queue_sessions ADD CONSTRAINT queue_sessions_status_check
+                CHECK (status IN ('open', 'paused', 'closed', 'archived'));
+        END IF;
+    END $$;""",
+    # Стара версія індексу не враховувала тип черги та призупинені черги. Перебудовуємо лише її, а не на кожному старті.
     """DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'ux_one_unfinished_session'
-                       AND indexdef LIKE '%queue_type%') THEN
+                       AND indexdef LIKE '%queue_type%' AND indexdef LIKE '%archived%') THEN
             DROP INDEX IF EXISTS ux_one_unfinished_session;
             CREATE UNIQUE INDEX ux_one_unfinished_session ON queue_sessions (subject_id, teacher_id, queue_type)
-                WHERE status IN ('open', 'closed');
+                WHERE status <> 'archived';
         END IF;
     END $$;""",
 ]

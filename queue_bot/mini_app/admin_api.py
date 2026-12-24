@@ -129,7 +129,7 @@ async def manage(request):
             sessions = []
             from .payloads import names
             pair_plans = schedule.read_queue_pair_plans(conn)
-            for row in queues.list_sessions(conn, ('open',)):
+            for row in queues.list_sessions(conn, queues.UNFINISHED):
                 subject, teacher = names(catalog, row)
                 sessions.append({'id': row['id'], 'subject_id': row['subject_id'], 'teacher_id': row['teacher_id'], 'subject': subject, 'teacher': teacher, 'status': row['status'],
                                  'date': str(row['created_at']), 'type': row['queue_type'],
@@ -142,7 +142,7 @@ async def manage(request):
                 except ValueError:
                     raise BotError('Некоректна черга.')
                 session = queues.get_session(conn, sid)
-                if not session or session['status'] != 'open':
+                if not session or session['status'] == 'archived':
                     raise BotError('Активну чергу не знайдено.')
                 entries = conn.execute('''SELECT e.id, e.user_id, e.position, e.status, e.created_at,
                     e.completed_at, e.lab_count, e.planned_minutes, e.labs_passed, e.selected_labs,
@@ -287,9 +287,7 @@ async def manage(request):
     elif section == 'admins':
         target = api.integer(data.get('telegram_id'), maximum=2**53-1)
         if action == 'add': admins.add_admin(conn, uid, target)
-        elif action == 'remove':
-            if target in admins.get_owner_ids(conn): raise BotError('Не можна видалити власника.')
-            admins.remove_admin(conn, uid, target)
+        elif action == 'remove': admins.remove_admin(conn, uid, target)
         else: raise BotError('Невідома дія.')
     elif section == 'bugs':
         rid = api.integer(data.get('report_id'))

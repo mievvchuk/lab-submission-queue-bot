@@ -44,4 +44,4 @@ async def test_main_sections_exit_unfinished_input_and_return_to_main_menu(conn,
         assert data['queue_search'] is True
     await send(app, '🏠 Меню')
     assert await app[0].storage.get_state(key()) is None
-    assert [b.text for r in last(app).reply_markup.keyboard for b in r] == ['📋 Черги', '📅 Розклад', '📓 Журнал', '👤 Профіль']
+    assert [b.text for r in last(app).reply_markup.keyboard for b in r] == ['📋 Електронна черга', '📓 Мої оцінки', '🧪 Мої лабораторні', '👥 Моя група', '📅 Розклад', '👤 Мій профіль', '❓ Допомога']

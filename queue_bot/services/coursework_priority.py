@@ -38,7 +38,7 @@ def promote_existing(conn, *, today: date | None = None, data: dict | None = Non
     data = load() if data is None else data
     today = today or datetime.now(ZoneInfo(config.TIMEZONE)).date()
     changed = 0
-    for session in queues.list_sessions(conn, ("open", "closed")):
+    for session in queues.list_sessions(conn, queues.UNFINISHED):
         if queues.promote_coursework(
             conn, session["id"], lambda user_id: applies(conn, session, user_id, today=today, data=data)
         ):

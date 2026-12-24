@@ -1,15 +1,18 @@
 "use strict";
 /* Електронний журнал: особисті оцінки й журнал групи. Спільні форми й стан — із features.js. */
-window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeSheet, current, el, field, form, input, list, open, rows, select, send, sheet, small, currentState, text, toast, updateBusy}) {
+window.createPI231Journal = function ({H, S, accessError, api, badge, btn, card, closeSheet, current, el, field, form, input, list, open, rows, select, send, sheet, small, currentState, text, toast, updateBusy}) {
   // features.js замінює об’єкт стану при кожному відкритті розділу — читаємо актуальний.
   const compactJournal = () => Boolean(window.matchMedia?.('(max-width: 700px)').matches);
   const gradeValue = value => value == null ? 'Не внесено' : String(value);
   const gradeSummary = value => value == null ? '—' : Number(value).toLocaleString('uk-UA',{maximumFractionDigits:2});
   const attestationSummary = stats => gradeSummary(
-    stats?.attestation_grade ?? (stats?.average == null ? null : Math.round(stats.average)),
+    stats?.actual ?? stats?.attestation_grade ?? (stats?.average == null ? null : Math.round(stats.average)),
   );
+  // Фактичні результати зберігаються поруч з оцінками робіт, але не входять до середніх балів.
+  const isResult = item => ['semester','exam','credit'].includes(item.kind)||(item.kind==='attestation'&&item.number<=2);
+  const gradeText = (kind,value) => kind==='credit'&&value!=null?(value?'Зараховано':'Не зараховано'):gradeSummary(value);
   const journalDueDate = value => value ? value.split('-').reverse().join('.') : '';
-  function gradeEditor(description, record, save, remove) {
+  function gradeEditor(description, record, save, remove, ownRecord) {
     if(S.busy)return;
     const grade=input({type:'text',inputmode:'decimal',autocomplete:'off',value:record?.grade??'', 'aria-label':'Оцінка від 0 до 5'});
     const note=input({required:false,maxlength:500,value:record?.note||'',placeholder:'За бажанням'});
@@ -25,7 +28,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
     syncShortcuts();
     const editor=form([field('Оцінка від 0 до 5',grade),
       el('div',{class:'grade-shortcuts',role:'group','aria-label':'Швидкий вибір оцінки'},shortcuts),
-      field('Примітка',note)],'Зберегти',ctx=>{
+      ownRecord?field('Примітка',note):null].filter(Boolean),'Зберегти',ctx=>{
       const raw=rawGrade(), value=Number(raw);
       if(!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)||!Number.isFinite(value)||value>5)throw new Error('Введіть оцінку від 0 до 5.');
       return save(value,note.value.trim(),ctx);
@@ -40,7 +43,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
   }
   function confirmGradeDeletion(record, reload) {
     if(S.busy)return;
-    const panel=sheet('Видалити оцінку?',record.subject_name+' · '+gradeValue(record.grade));
+    const panel=sheet('Видалити оцінку?',record.subject_name+' · '+(record.kind==='credit'?gradeText('credit',record.grade):gradeValue(record.grade)));
     const confirmation=form([], 'Так, видалити', async ctx=>{
       await api('/journal',{action:'delete',user_id:record.user_id,record_id:record.id,revision:record.revision});
       await reload(ctx,'Оцінку видалено');
@@ -50,7 +53,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
   }
   function journalTabs(choices, active, selectTab, label) {
     return el('div',{class:'journal-tabs',role:'group','aria-label':label},...choices.map(([value,text])=>
-      el('button',{type:'button','aria-pressed':value===active,onclick:()=>{if(!S.busy)selectTab(value);}},text)));
+      el('button',{type:'button','aria-pressed':String(value===active),onclick:()=>{if(!S.busy)selectTab(value);}},text)));
   }
   function personalJournalPage(data) {
     const allSubjects=rows(data.subjects), viewer=data.viewer_id;
@@ -59,6 +62,10 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
     const params=new URLSearchParams(currentState().query||'');
     let selected=subjects.some(s=>s.key===params.get('subject'))?params.get('subject'):'';
     let attestation=compactJournal()?1:null, blankOnly=false;
+    let subjectQuery='';
+    // Борги рахує сервер; для минулих семестрів цих даних немає.
+    const progressOf=key=>S.data.labs?.period===data.period?S.data.labs.subjects.find(item=>item.key===key):null;
+    const unfinished=key=>{const item=progressOf(key);return item?item.total-item.done:0;};
     let editorKey=null, decimal=false, draft='', invalid=false, change=null, lastSaved=null;
     const content=el('section',{class:'personal-journal','aria-label':'Мої оцінки'});
     const own=()=>rows(data.records).filter(r=>r.user_id===viewer);
@@ -94,9 +101,17 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
       const result=[];
       const sources=[subject,...allSubjects.filter(s=>linkedCoursework(s,subject))];
       for(const source of sources)for(const lab of rows(source.labs))for(let part=1;part<=lab.parts;part++)result.push({subject_key:source.key,kind:'lab',number:lab.number,part,title:(source===subject?(lab.title||'Лабораторна '+lab.number):source.name)+(lab.parts>1?' · оцінка '+part:''),optional:lab.optional_last&&part===lab.parts,attestation:source.coursework_for?2:(lab.attestation||1)});
+      if(!subject.coursework_for)result.push(...resultWorks(subject));
       for(const r of recordsFor(subject.key))if(!allSubjects.some(s=>s.key===r.subject_key&&s.coursework_for)&&!result.some(w=>w.subject_key===r.subject_key&&w.kind===r.kind&&w.number===r.number&&w.part===(r.part||1)))
         result.push({subject_key:r.subject_key,kind:r.kind,number:r.number,part:r.part||1,title:(r.kind==='lab'?'Лабораторна ':'Робота ')+r.number+' · попередній запис',legacy:true,attestation:0});
       return result;
+    };
+    const resultWorks=subject=>{
+      const control=data.controls?.[subject.key];
+      const recorded=kind=>recordsFor(subject.key).some(r=>r.kind===kind);
+      const controls=[['exam','Екзамен'],['credit','Залік']].filter(([kind])=>!control||control===kind||recorded(kind));
+      return [['attestation','Атестація 1',1],['attestation','Атестація 2',2],['semester','Семестрова оцінка',1],...controls.map(([kind,title])=>[kind,title,1])]
+        .map(([kind,title,number])=>({subject_key:subject.key,kind,number,part:1,title,attestation:'result'}));
     };
     const itemFor=(subject,work)=>recordsFor(subject.key).find(r=>r.subject_key===work.subject_key&&r.kind===work.kind&&r.number===work.number&&(r.part||1)===work.part);
     async function reload(ctx,message) {
@@ -166,9 +181,10 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
       return applyChange({work,undo:true,body});
     }
     function picker(work,record) {
-      const controls=[el('div',{class:'personal-grade-options',role:'group','aria-label':'Бал для '+work.title},
-        ...[0,1,2,3,4,5].map(n=>el('button',{type:'button',class:'personal-grade-option',
-          'aria-pressed':String(record?.grade===n),onclick:()=>saveGrade(work,record,n)},String(n))))];
+      const credit=work.kind==='credit';
+      const controls=[el('div',{class:'personal-grade-options'+(credit?' credit-options':''),role:'group','aria-label':'Бал для '+work.title},
+        ...(credit?[1,0]:[0,1,2,3,4,5]).map(n=>el('button',{type:'button',class:'personal-grade-option',
+          'aria-pressed':String(record?.grade===n),onclick:()=>saveGrade(work,record,n)},credit?gradeText('credit',n):String(n))))];
       if(decimal) {
         const value=input({type:'text',inputmode:'decimal',autocomplete:'off',value:draft,
           'aria-label':'Дробова оцінка від 0 до 5','aria-invalid':String(invalid)});
@@ -188,7 +204,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
         controls.push(decimalForm);
       }
       controls.push(el('div',{class:'personal-picker-actions'},
-        btn(decimal?'Приховати поле':'Дробова',()=>{
+        isResult(work)?null:btn(decimal?'Приховати поле':'Дробова',()=>{
           decimal=!decimal;invalid=false;draw(workKey(work),decimal?'decimal':'toggle');
         },'text-button personal-decimal-toggle'),
         record?btn('Видалити оцінку',()=>confirmGradeDeletion(record,reload),'text-button danger'):null,
@@ -200,9 +216,9 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
     function workCard(subject,work,status) {
       const record=itemFor(subject,work),key=workKey(work);
       const expanded=key===editorKey;
-      const value=el('span',{class:record?'personal-grade':'personal-missing'},record?gradeSummary(record.grade):'+');
+      const value=el('span',{class:record?'personal-grade':'personal-missing'},record?gradeText(work.kind,record.grade):'+');
       const editable=record?.can_edit!==false&&(!work.legacy||record);
-      const label=(record?'Редагувати оцінку '+gradeSummary(record.grade):'Внести оцінку')+' · '+work.title;
+      const label=(record?'Редагувати оцінку '+gradeText(work.kind,record.grade):'Внести оцінку')+' · '+work.title;
       const openEdit=()=>{
         if(S.busy||change?.written)return;
         if(expanded){closeEditor();return;}
@@ -213,7 +229,8 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
       };
       return el('article',{class:'personal-work','data-work':key,'data-expanded':String(expanded)},
         el('div',{class:'personal-work-heading'},el('h3',{},work.title),
-          work.optional?small('За потреби'):null,record?.note?el('p',{class:'work-note'},record.note):null),
+          work.optional?small('За потреби'):!record&&work.kind==='lab'&&!work.legacy?small(
+            progressOf(work.subject_key)?.works.find(item=>item.number===work.number)?.status==='passed'?'Здано, оцінки немає':'Не здано'):null,record?.note?el('p',{class:'work-note'},record.note):null),
         editable?el('button',{type:'button',class:'personal-grade-button','aria-label':label,
           'aria-expanded':String(expanded),'data-filled':String(Boolean(record)),disabled:S.busy,onclick:openEdit},value)
           :el('span',{class:'personal-grade-button'},record?value:el('span',{class:'personal-missing'},'—')),
@@ -235,18 +252,27 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
     }
     function draw(focusKey,target='trigger') {
       const subject=subjects.find(s=>s.key===selected);
-      const toolbar=el('div',{class:'personal-journal-toolbar'},subject?btn('← Усі предмети',()=>route(''),'button secondary'):null,(rows(data.periods).length>1?field('Навчальний період',period):small(data.period.replace(':',' · семестр '))),H.isAdmin()?btn('Журнал групи',()=>open('journal',false,'?period='+encodeURIComponent(data.period)+'&scope=group'),'button secondary'):null);
+      const toolbar=el('div',{class:'personal-journal-toolbar'},subject?btn('Усі предмети',()=>route(''),'button secondary'):null,(rows(data.periods).length>1?field('Навчальний період',period):small(data.period.replace(':',' · семестр '))),H.isAdmin()?btn('Журнал групи',()=>open('journal',false,'?period='+encodeURIComponent(data.period)+'&scope=group'),'button secondary'):null);
       if(!subject) {
         const subjectRows=subjects.map(s=>{
           const summary=data.averages?.[viewer]?.[s.key]?.all;
           const progress=summary?.total>0?summary.filled+' із '+summary.total+' оцінок':null;
           return el('li',{},el('button',{type:'button',class:'personal-subject-row',onclick:()=>route(s.key)},
-            el('span',{class:'personal-subject-copy'},el('strong',{},s.name),progress?small(progress):null),
+            el('span',{class:'personal-subject-copy'},el('strong',{},s.name),progress?small(progress):null,unfinished(s.key)?badge('Не здано: '+unfinished(s.key)):null),
             el('strong',{class:'personal-subject-average','aria-label':'Середній бал: '+gradeSummary(summary?.average)},gradeSummary(summary?.average)),
             el('span',{class:'personal-subject-chevron','aria-hidden':'true'},'›')));
         });
-        content.replaceChildren(toolbar,el('div',{class:'personal-subject-list-heading'},small('Предмет'),small('Середній за семестр')),
-          el('ul',{class:'personal-subject-list'},...subjectRows));
+        const nothing=el('p',{class:'notice',hidden:true},'За цим пошуком предметів немає.');
+        const search=input({type:'search',required:false,placeholder:'Назва предмета','aria-label':'Пошук предмета',value:subjectQuery});
+        const filter=()=>{
+          subjectQuery=search.value;
+          const needle=subjectQuery.trim().toLocaleLowerCase('uk');
+          subjectRows.forEach((row,index)=>{row.hidden=!subjects[index].name.toLocaleLowerCase('uk').includes(needle);});
+          nothing.hidden=!subjects.length||subjectRows.some(row=>!row.hidden);
+        };
+        search.addEventListener('input',filter);filter();
+        content.replaceChildren(toolbar,...(subjects.length>3?[search]:[]),el('div',{class:'personal-subject-list-heading'},small('Предмет'),small('Середній за семестр')),
+          el('ul',{class:'personal-subject-list'},...subjectRows),nothing);
         if(!subjects.length)content.append(el('p',{class:'notice'},'Предметів поки немає.'));
         return;
       }
@@ -254,20 +280,21 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
       const averages=subject.coursework_for?null:el('div',{class:'personal-averages'},...[1,2,'all'].map(n=>{
         const average=summary?.[String(n)];
         const due=rows(data.dates).find(d=>d.subject_key===subject.key&&d.number===n)?.due_date;
-        return el('div',{},small(n==='all'?'Середній за семестр':'Атестація '+n),el('strong',{},n==='all'?gradeSummary(average?.average):attestationSummary(average)),due?small('Дата: '+journalDueDate(due)):null);
+        return el('div',{},small(n==='all'?'Середній за семестр':'Атестація '+n),el('strong',{},n==='all'?gradeSummary(average?.average):attestationSummary(average)),average?.actual!=null?small('Виставлено'+(average.attestation_grade!=null?' · за роботами '+average.attestation_grade:'')):null,due?small('Дата: '+journalDueDate(due)):null);
       }));
       const subjectNav=el('nav',{class:'personal-subject-nav','aria-label':'Мої предмети'},...subjects.map(s=>el('button',{type:'button','aria-current':s.key===selected?'page':null,onclick:()=>route(s.key)},s.name)));
       const workList=works(subject);
-      const tabs=[[1,'Атестація 1'],[2,'Атестація 2']];
+      const tabs=[[1,'Атестація 1'],[2,'Атестація 2'],['result','Підсумки']];
       if(workList.some(w=>w.legacy))tabs.push([0,'Попередні']);
       if(!compactJournal())tabs.unshift([null,'Усі роботи']);
-      const inTab=subject.coursework_for||attestation===null?workList:workList.filter(w=>w.attestation===attestation);
+      const inTab=subject.coursework_for?workList:attestation===null?workList.filter(w=>!isResult(w)):workList.filter(w=>w.attestation===attestation);
       const visible=blankOnly?inTab.filter(w=>!itemFor(subject,w)):inTab;
       const status=changeStatus();
       const statusKey=(change||lastSaved)?.work;
       const statusInRow=Boolean(statusKey&&visible.some(w=>workKey(w)===workKey(statusKey)));
       content.replaceChildren(toolbar,el('div',{class:'personal-journal-layout'},subjectNav,el('div',{class:'personal-journal-detail'},
         el('h2',{},subject.name),averages,subject.coursework_for?null:journalTabs(tabs,attestation,value=>{resetEditor();attestation=value;draw();},'Роботи за атестацією'),
+        attestation==='result'?small('Оцінки, які вам виставили фактично. На середній бал не впливають.'):null,
         el('div',{class:'personal-work-controls'},el('button',{type:'button',class:'personal-blank-filter',
           'aria-pressed':String(blankOnly),disabled:S.busy,onclick:event=>{
             if(S.busy)return;
@@ -393,7 +420,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
       const chooser=select(students.map(s=>[s.id,s.name]),student.id);
       chooser.setAttribute('aria-label','Студент журналу групи');
       chooser.addEventListener('change',()=>{journalStudent=chooser.value;draw();});
-      const records=rows(data.records).filter(r=>r.user_id===student.id&&r.subject_key===subject.key);
+      const records=rows(data.records).filter(r=>r.user_id===student.id&&r.subject_key===subject.key&&!isResult(r));
       const labs=rows(subject.labs);
       const configured=labs.flatMap(lab=>Array.from({length:lab.parts},(_,i)=>({...lab,kind:'lab',part:i+1})));
       const older=records.filter(r=>!configured.some(w=>w.kind===r.kind&&w.number===r.number&&w.part===(r.part||1)));
@@ -412,7 +439,7 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
         const openEdit=()=>gradeEditor(student.name+' · '+title,record,async (grade,note,ctx)=>{
             await api('/journal',gradePayload(student,subject,column,record,grade,note));
             await reload(ctx,'Оцінку збережено');
-          },()=>confirmGradeDeletion(record,reload));
+          },()=>confirmGradeDeletion(record,reload),student.id===data.viewer_id);
         return el('article',{class:'mobile-grade-row'},
           el('div',{},el('strong',{},title),column.optional_last&&column.part===column.parts?small('За потреби'):null),
           btn(gradeValue(record?.grade),openEdit,'button secondary mobile-grade-button'));
@@ -472,10 +499,17 @@ window.createPI231Journal = function ({H, S, accessError, api, btn, card, closeS
       const subject=select(subjects.filter(s=>!s.coursework_for).map(s=>[s.key,s.name]),subjectFilter.value||undefined),number=input({type:'number',min:1,max:100,step:1,value:1}),due=input({type:'date',required:false});
       sheet('Дата атестації','Порожня дата прибирає попередню дату.').append(form([field('Предмет',subject),field('Номер атестації',number),field('Дата',due)],'Зберегти дату',ctx=>save({action:'date',period:data.period,subject_key:subject.value,number:Number(number.value),due_date:due.value},ctx)));
     },'button secondary'));
+    if(data.can_set_dates)dates.append(btn('Екзамен чи залік',()=>{
+      const subject=select(subjects.filter(s=>!s.coursework_for).map(s=>[s.key,s.name]),subjectFilter.value||undefined);
+      const control=select([['','Не вказано'],['exam','Екзамен'],['credit','Залік']],data.controls?.[subject.value]||'');
+      subject.addEventListener('change',()=>{control.value=data.controls?.[subject.value]||'';});
+      sheet('Підсумковий контроль','Студенти побачать поле лише для вибраного типу контролю.').append(form([field('Предмет',subject),field('Контроль',control)],'Зберегти',ctx=>save({action:'control',period:data.period,subject_key:subject.value,control:control.value||null},ctx)));
+    },'button secondary'));
     draw();
     return [el('section',{class:'card group-journal-controls'},
       field('Предмет',subjectSelect),field('Пошук студента',search),
       rows(data.periods).length>1?field('Навчальний період',period):small(data.period.replace(':',' · семестр ')),
+      data.hidden_students?small('Не показано студентів: '+data.hidden_students+'. Вони вимкнули показ оцінок групі.'):null,
       viewSwitch),tables,dates];
   }
   return {journalPage};

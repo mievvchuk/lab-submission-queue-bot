@@ -22,10 +22,16 @@
     busy: false,
     loading: false,
     epoch: 0,
-    avatars: { bot: null, me: null },
+    subjectFilter: '',
+    groupInfo: null,
+    offline: false,
+    loadedAt: null,
+    avatars: { me: null },
     avatarLoading: false,
     avatarCheckedAt: 0,
   };
+  // Екрани без власної вкладки: куди веде кнопка «Назад».
+  const PARENT_TAB = {swaps: 'profile', group: 'profile', schedule: 'home', labs: 'home'};
   let design = null;
   const browserSession = { ready: !!initData, authenticated: false, csrf: null, enabled: false };
   function loginFailureMessage(reason) {
@@ -158,7 +164,9 @@
   }
 
   async function api(path, data) {
-    const response = await request(path, data);
+    const response = await request(path, data).catch(() => {
+      throw Object.assign(new Error("Немає з’єднання з сервером. Перевірте інтернет і спробуйте ще раз."), { offline: true });
+    });
     const result = await response.json().catch(() => ({
       error: "Сервер тимчасово недоступний. Спробуйте ще раз.",
     }));
@@ -238,7 +246,7 @@
     S.avatarCheckedAt = Date.now();
     try {
       await Promise.allSettled(
-        ["bot", "me"].map(async (kind) => {
+        ["me"].map(async (kind) => {
           const response = await fetch(
             "/api/miniapp/avatar/" + kind + "?mode=" + S.mode,
             {
@@ -284,18 +292,18 @@
     return features.open(key,force,query);
   }
   // За замовчуванням тема як у Telegram (світла чи темна); вибір у «Оформленні» має пріоритет.
-  const presentation = {theme:'system',accent:'blue',reduced:false};
+  const presentation = {theme:'system',accent:'green',reduced:false};
   try {
     const stored = JSON.parse(window.localStorage?.getItem('pi231-appearance') || '{}');
     if(['light','dark','system'].includes(stored.theme)) presentation.theme=stored.theme;
     else { const old=window.localStorage?.getItem('pi231-theme'); if(['light','dark'].includes(old))presentation.theme=old; }
-    if(['lime','blue','violet','teal','pink','orange'].includes(stored.accent))presentation.accent=stored.accent;
+    if(['green','blue','violet','teal','pink','orange'].includes(stored.accent))presentation.accent=stored.accent;
     presentation.reduced=stored.reduced===true;
   } catch (_) {}
   function appearanceSettings(){return {...presentation};}
   function setAppearance(change){
     if(['light','dark','system'].includes(change.theme))presentation.theme=change.theme;
-    if(['lime','blue','violet','teal','pink','orange'].includes(change.accent))presentation.accent=change.accent;
+    if(['green','blue','violet','teal','pink','orange'].includes(change.accent))presentation.accent=change.accent;
     if(typeof change.reduced==='boolean')presentation.reduced=change.reduced;
     try {window.localStorage?.setItem('pi231-appearance',JSON.stringify(presentation));}catch(_){}
     theme();
@@ -305,7 +313,7 @@
     const html=document.documentElement;
     html.dataset.theme=value; html.dataset.accent=presentation.accent;
     html.style.colorScheme=value; html.classList.toggle('reduce-motion',presentation.reduced);
-    const color=value==='dark'?'#0a1020':'#eef5ff';
+    const color=value==='dark'?'#0f1a17':'#eff4f2';
     document.querySelector?.('meta[name="theme-color"]')?.setAttribute('content',color);
     try {tg?.setHeaderColor?.(color);tg?.setBackgroundColor?.(color);}catch(_){}
     return value;
@@ -321,7 +329,7 @@
       S.data = data;
       if(!S.modeInitialized){
         S.mode=data.me.is_admin?'admin':'student';S.modeInitialized=true;
-        if (data.me.is_admin && ['home', 'queues'].includes(S.tab)) S.tab = 'admin';
+        if (data.me.is_admin && S.tab === 'queues') S.tab = 'admin';
       }
       if (!data.me.is_admin) {
         S.mode = "student";
@@ -336,8 +344,12 @@
         S.queue = null;
       }
       S.fatal = null;
+      S.offline = window.navigator?.onLine === false;
+      S.loadedAt = new Date();
     } catch (error) {
-      if (epoch === S.epoch) {
+      if (epoch === S.epoch && error.offline && S.data) {
+        S.offline = true;
+      } else if (epoch === S.epoch) {
         S.fatal = error.message;
         S.queue = null;
         if (error.status === 403 && S.mode === "admin") S.mode = "student";
@@ -406,6 +418,7 @@
     S.feature = null;
     S.queue = null;
     S.fatal = null;
+    S.groupInfo = null;
     window.scrollTo(0, 0);
     if (tab === "schedule") loadSchedule();
     else load();
@@ -418,7 +431,7 @@
     }
     if (S.feature && features?.back) return features.back();
     if (S.queue || S.feature) return navigate(S.tab);
-    if (S.tab === "swaps") return navigate("profile");
+    if (PARENT_TAB[S.tab]) return navigate(PARENT_TAB[S.tab]);
   }
   function topbar() {
     return design.topbar();
@@ -469,6 +482,7 @@
     const query = (S.search || '').trim().toLocaleLowerCase('uk');
     return S.data.queues.filter(q =>
       (S.queueFilter !== 'mine' || q.my_position != null) &&
+      (!S.subjectFilter || q.subject === S.subjectFilter) &&
       (S.queueTypeFilter === 'all' || q.type === S.queueTypeFilter) &&
       [q.subject,q.teacher].join(' ').toLocaleLowerCase('uk').includes(query));
   }
@@ -490,7 +504,7 @@
     if (!panel) return;
     panel.querySelectorAll('video').forEach(video=>video.pause());
     panel.remove();
-    if (!S.queue && !S.feature && S.tab !== "swaps") tg?.BackButton?.hide();
+    if (!S.queue && !S.feature && !PARENT_TAB[S.tab]) tg?.BackButton?.hide();
   }
   function sheet(title, description) {
     closeSheet();
@@ -630,7 +644,17 @@
       else {waiting.push(...nodes);drain();}
     });
   }
-  let previousView = null;
+  // Попередження про застарілі дані видно на кожному екрані, привітання — лише на головній.
+  function headerNodes() {
+    if (!S.data?.me.name || (!initData && !browserSession.authenticated)) return [];
+    const time = S.loadedAt?.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+    return [
+      S.offline ? el('div', { class: 'stale', role: 'status' },
+        el('span', {}, 'Немає з’єднання.' + (time ? ' Показано дані на ' + time + '.' : '')),
+        btn('Оновити', () => load(), 'text-button')) : null,
+      S.tab === 'home' && !S.feature && !S.queue ? topbar() : null,
+    ].filter(Boolean);
+  }
   function render() {
     liquidCleanups.splice(0).forEach((cleanup) => cleanup());
     if(!isAdmin())studentProfiles.clear();
@@ -638,8 +662,8 @@
     // Keep navigation connected: detaching its lens cancels CSS interpolation.
     if (root.removeChild && navCache?.node.parentNode === root) {
       [...root.children].forEach(node => { if (node !== navCache.node) root.removeChild(node); });
-      if (S.data && (initData || browserSession.authenticated)) root.insertBefore(topbar(), navCache.node);
-    } else root.replaceChildren(...(!S.data || (!initData && !browserSession.authenticated) ? [] : [topbar()]));
+      headerNodes().forEach(node => root.insertBefore(node, navCache.node));
+    } else root.replaceChildren(...headerNodes());
     if (!initData && !browserSession.authenticated) {
       root.append(
         design.loginPage(),
@@ -689,6 +713,10 @@
             ? schedulePage()
             : S.tab === "swaps"
             ? design.swapsPage()
+            : S.tab === "labs"
+            ? design.labsPage()
+            : S.tab === "group"
+            ? design.groupPage()
             : S.tab === "profile"
               ? design.profilePage()
               : S.tab === "admin" && isAdmin()
@@ -698,9 +726,6 @@
     const nav = bottomnav();
     if (root.insertBefore && nav.parentNode === root) root.insertBefore(page, nav);
     else root.append(page, nav);
-    const view = S.feature || (S.queue ? 'queue-' + S.queue.id : S.mode + '-' + S.tab);
-    if (view !== previousView) root.querySelector?.('main')?.classList.add('page-enter');
-    previousView = view;
     root.classList.toggle("is-loading", S.loading && !S.scheduleLoading);
     if (S.loading)
       root.append(
@@ -712,7 +737,7 @@
       );
     installPressOptics(root);
     if (tg?.BackButton) {
-      S.queue || S.feature || S.tab === "swaps" || document.getElementById("sheet")
+      S.queue || S.feature || PARENT_TAB[S.tab] || document.getElementById("sheet")
         ? tg.BackButton.show()
         : tg.BackButton.hide();
     }
@@ -743,7 +768,7 @@
   design = window.createPI231Design({S, el, btn, small, api, sheet, closeSheet, navigate, goBack, openFeature, openQueue,
     avatarFace, consultation, labText, pairPlanText, isAdmin, render, toast, appearanceSettings, setAppearance,
     mutate, load, logout, completionForm, adminEntryForm, confirmSheet, reference, download, browserSession, loginFailureMessage, initData, filteredQueues, queueTypes});
-  const scheduleScreen = window.createPI231Schedule({S, api, attachLiquidLens, badge, btn, design, el, empty, render, sectionTitle, small});
+  const scheduleScreen = window.createPI231Schedule({S, api, attachLiquidLens, badge, btn, design, el, empty, goBack, render, sectionTitle, small});
   const queueScreen = window.createPI231Queue({S, badge, btn, closeSheet, confirmSheet, consultation, design, el, features,
     icon, isAdmin, labText, mutate, reference, sheet, small, tg, toast});
   window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change',()=>{if(presentation.theme==='system')theme();});
@@ -759,7 +784,7 @@
     if(!S.data?.me.is_registered||S.busy)return;
     const params=new URLSearchParams(location.search);
     if(params.get('page')==='journal')void openInitialFeature();
-    else navigate(isAdmin() ? 'admin' : 'home');
+    else navigate('home');
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !S.busy) closeSheet();
@@ -775,6 +800,8 @@
     }
   }
   window.setInterval(refreshVisibleSchedule, 60000);
+  window.addEventListener?.('offline', () => { if (S.data) { S.offline = true; if (!document.getElementById('sheet') && !S.feature) render(); } });
+  window.addEventListener?.('online', () => { if (S.offline && !S.busy && !S.feature && !document.getElementById('sheet')) void load(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     features?.tick?.();

@@ -1,10 +1,10 @@
 # Administrator navigation
 
-Open the administrator panel from the Telegram main menu. In the Mini App, use the role switch to move between student and administrator views. The server checks permissions on each action.
+Open the administrator panel from the Telegram main menu. In the Mini App, switch the mode in Profile. Group management then appears on Home. The server checks permissions on each action.
 
 | Area | Available actions |
 | --- | --- |
-| Queues | Create a queue, inspect entries, add or move participants, and review past sessions. |
+| Queues | Create, pause, resume, close or archive a queue, set a description and limit, call the next participant, inspect entries, add or move participants, and review past sessions. |
 | Consultations | Start now, set a delay, or schedule a date and time. Edit or cancel a scheduled start. |
 | Students | Find a student, correct a name, restrict or restore access, and remove a profile. |
 | Schedule | Maintain the base timetable, review substitutions, and assign a weekday schedule to a working Saturday. |

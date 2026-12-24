@@ -9,13 +9,14 @@ import inspect
 from aiogram import BaseMiddleware, F, Router
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import BotCommand, CallbackQuery, Message
+from aiogram.types import BotCommand, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
+from queue_bot import config
 from queue_bot.handlers import journal as journal_handlers
 from queue_bot.handlers import schedule as schedule_handlers
-from queue_bot.handlers import ui
+from queue_bot.handlers import sections, ui
 from queue_bot.handlers.common import get_reply_menu, make_keyboard, show
-from queue_bot.services import admins, queues, users
+from queue_bot.services import admins, preferences, queues, users
 from queue_bot.services.errors import BotError
 
 router = Router()
@@ -32,12 +33,16 @@ class StudentNavigation(StatesGroup):
 
 
 COMMANDS = [
-    ('start', 'Головне меню'),
-    ('queues', 'Мої та всі черги'),
+    ('start', 'Почати або повернутися на головну'),
+    ('menu', 'Головне меню'),
+    ('queue', 'Мої та всі черги'),
     ('today', 'Розклад на сьогодні'),
     ('tomorrow', 'Розклад на завтра'),
     ('week', 'Розклад на тиждень'),
-    ('journal', 'Електронний журнал'),
+    ('grades', 'Мої оцінки'),
+    ('labs', 'Мої лабораторні'),
+    ('group', 'Моя група'),
+    ('app', 'Відкрити Mini App'),
     ('profile', 'Профіль і підгрупа'),
     ('help', 'Як користуватися ботом'),
     ('bug', 'Повідомити про баг'),
@@ -106,7 +111,7 @@ async def switch_admin(message, state, conn, subjects, *, edit_message=None):
 # ---------- Головне меню ----------
 
 @router.message(F.text == ui.QUEUES, StateFilter('*'))
-@router.message(Command('queues'), StateFilter('*'))
+@router.message(Command('queues', 'queue'), StateFilter('*'))
 async def student_queues_section(message, state, conn, subjects):
     await _require_registered(conn, message.from_user.id)
     from queue_bot.handlers.student import view_all_queues
@@ -119,7 +124,14 @@ async def schedule_section(message, state, conn):
 
 
 router.message(F.text == ui.JOURNAL, StateFilter('*'))(journal_handlers.open_journal)
-router.message(Command('journal'), StateFilter('*'))(journal_handlers.open_journal)
+router.message(Command('journal', 'grades'), StateFilter('*'))(journal_handlers.open_journal)
+
+
+router.message(F.text == ui.LABS, StateFilter('*'))(sections.open_labs)
+router.message(Command('labs'), StateFilter('*'))(sections.open_labs)
+router.callback_query(F.data.startswith('labs:'))(sections.labs_callback)
+router.message(F.text == ui.GROUP, StateFilter('*'))(sections.open_group)
+router.message(Command('group'), StateFilter('*'))(sections.open_group)
 
 
 @router.message(F.text == ui.ADMIN, StateFilter('*'))
@@ -131,6 +143,17 @@ async def admin_panel(message, state, conn):
 @router.message(Command('menu'), StateFilter('*'))
 async def home(message, state, conn):
     await student_home(message, state, conn)
+
+
+@router.message(F.text == ui.APP, StateFilter('*'))
+@router.message(Command('app'), StateFilter('*'))
+async def open_app(message, conn):
+    await _require_registered(conn, message.from_user.id)
+    if not config.MINI_APP_URL:
+        await message.answer('Mini App зараз недоступний. Усі розділи є в меню внизу.')
+        return
+    await message.answer('📱 Черги, розклад і оцінки в одному застосунку.', reply_markup=InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=ui.APP, web_app=WebAppInfo(url=config.MINI_APP_URL))]]))
 
 
 @router.message(F.text.in_(ui.RETIRED), StateFilter('*'))
@@ -165,9 +188,20 @@ def profile_content(conn, telegram_id):
             '<i>Щоб змінити ім\'я, напишіть старості.</i>')
     markup = make_keyboard([
         [(ui.SUBGROUP, 'profile:subgroup')],
+        [(ui.SETTINGS, 'profile:settings')],
         [(ui.HELP, 'help:index'), (ui.BUG, 'profile:bug')],
     ])
     return text, markup
+
+
+def settings_content(conn, telegram_id):
+    rows = [[(f"{'✅' if enabled else '⬜️'} {preferences.PREFERENCES[key]}", f'profile:set:{key}:{int(not enabled)}')]
+            for key, enabled in preferences.read(conn, telegram_id).items()]
+    text = ('🔔 <b>Сповіщення й приватність</b>\n\n'
+            'Виклик до здачі, запити на обмін і заміни в розкладі приходять завжди.\n\n'
+            'Ваші оцінки бачать староста й адміністратори в журналі групи та можуть їх виправляти. '
+            'Щоб бачили лише ви, вимкніть показ. Примітки завжди приватні.')
+    return text, make_keyboard([*rows, [(ui.BACK, 'profile:open')]])
 
 
 @router.message(F.text == ui.PROFILE, StateFilter('*'))
@@ -185,12 +219,12 @@ HELP_SECTIONS = {
         '🚀 <b>Як почати</b>\n\n'
         '1. Надішліть /start і введіть прізвище та ім\'я.\n'
         '2. Оберіть підгрупу — від неї залежить, які черги ви бачите.\n'
-        '3. Унизу з\'явиться головне меню: «📋 Черги», «📅 Розклад», «📓 Журнал», «👤 Профіль».\n\n'
+        '3. Унизу з\'явиться головне меню: черги, оцінки, лабораторні, група, розклад і профіль.\n\n'
         'Усі дії виконуються кнопками під повідомленнями. Нижнє меню завжди на місці — '
         'з нього можна перейти в будь-який розділ.')),
     'join': ('📋 Запис у чергу', (
         '📋 <b>Запис у чергу</b>\n\n'
-        '1. Відкрийте «📋 Черги». Спершу показано ваші черги, «Усі» — решту.\n'
+        '1. Відкрийте «📋 Електронна черга». Спершу показано ваші черги, «Усі» — решту.\n'
         '2. Щоб знайти чергу, напишіть назву предмета або прізвище викладача.\n'
         '3. У черзі натисніть «➕ Стати в чергу» (у кінець) або «🔢 Обрати місце».\n'
         '4. Позначте лабораторні й оберіть, скільки хвилин займе здача.\n\n'
@@ -202,6 +236,7 @@ HELP_SECTIONS = {
         '• «🏁 Завершити підхід» — перейти з незданими роботами в кінець черги.\n'
         '• «🧪 Роботи і час» — змінити лабораторні чи час без втрати місця.\n'
         '• «🚪 Вийти з черги» — звільнити місце.\n\n'
+        'Староста може призупинити чергу або закрити запис. Ваше місце при цьому зберігається.\n\n'
         'На парі бот сам запитає, чи ви на місці і чи готові. Запізнення не забирає місце.')),
     'swap': ('🔁 Обмін місцями', (
         '🔁 <b>Обмін місцями</b>\n\n'
@@ -214,10 +249,16 @@ HELP_SECTIONS = {
         '«📅 Розклад» показує пари на сьогодні або завтра з урахуванням підгрупи й тижня. '
         'Під розкладом є перемикачі «Сьогодні», «Завтра», «Тиждень», «🔀 Заміни» і «⏳ Залишок пар».\n\n'
         'Щодня о 17:00 бот надсилає розклад на завтра. Нові заміни приходять одразу після підтвердження старостою.')),
-    'journal': ('📓 Журнал', (
-        '📓 <b>Журнал</b>\n\n'
-        'Тут видно ваші оцінки за предметами. Записати оцінки можна в мініапці або повідомленням, '
-        'наприклад <code>БД 5 4 5</code> — назва чи скорочення предмета й оцінки через пробіл.')),
+    'journal': ('📓 Оцінки', (
+        '📓 <b>Мої оцінки</b>\n\n'
+        'Тут ваші оцінки, атестації, семестрова оцінка, екзамен чи залік. Записати кілька оцінок підряд можна '
+        'повідомленням: <code>БД 545</code> — назва чи скорочення предмета й цифри одним рядком.\n\n'
+        'Оцінки також бачать староста й адміністратори. Вимкнути показ можна у «👤 Мій профіль» → '
+        '«🔔 Сповіщення й приватність».')),
+    'labs': ('🧪 Лабораторні', (
+        '🧪 <b>Мої лабораторні</b>\n\n'
+        '✅ оцінено · 🔸 є частина оцінок · ☑️ здано в черзі, оцінки ще немає · ▫️ не здано\n\n'
+        'Щотижневе нагадування про незакриті роботи вмикається в налаштуваннях профілю.')),
     'commands': ('⌨️ Команди', (
         '⌨️ <b>Команди</b>\n\n' + '\n'.join(f'/{name} — {text}' for name, text in COMMANDS) +
         '\n\nКоманди також є в меню біля поля введення.')),
@@ -261,6 +302,13 @@ async def profile_callback(callback: CallbackQuery, state, conn):
         markup = subgroup_keyboard()
         markup.inline_keyboard.append(make_keyboard([[(ui.BACK, 'profile:open')]]).inline_keyboard[0])
         await show(callback, PROMPT, markup)
+    elif action == 'settings':
+        await show(callback, *settings_content(conn, callback.from_user.id))
+    elif action.startswith('set:'):
+        # Нове значення записане в кнопці, тож подвійне натискання нічого не перемкне назад.
+        key, _, value = action.removeprefix('set:').partition(':')
+        preferences.update(conn, callback.from_user.id, {key: value == '1'})
+        await show(callback, *settings_content(conn, callback.from_user.id))
     elif action == 'bug':
         from queue_bot.handlers.start import NameForm
         await state.clear()

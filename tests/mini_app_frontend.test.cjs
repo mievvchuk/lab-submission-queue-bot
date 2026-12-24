@@ -73,7 +73,7 @@ function setup(_design = true, featureStub = null) {
     "utf8",
   );
   // design.js is part of the shell: every screen is rendered by it.
-  for (const file of ['optics.js', 'schedule.js', 'queue.js'])
+  for (const file of ['optics.js', 'schedule.js', 'queue.js', 'home.js', 'join.js', 'help.js'])
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../queue_bot/mini_app/static', file), 'utf8'), context);
   vm.runInContext(fs.readFileSync(
     path.join(__dirname, '../queue_bot/mini_app/static/design.js'), 'utf8'), context);
@@ -408,7 +408,6 @@ test("Telegram avatars keep initials on missing photo and never rerender an acti
   const originalForm = root.children;
   await app.loadAvatars();
   assert.equal(root.children, originalForm);
-  assert.equal(app.S.avatars.bot, null);
   assert.equal(app.S.avatars.me, "blob:own-telegram-photo");
   const nodes = (node) =>
     node instanceof Element ? [node, ...node.children.flatMap(nodes)] : [];
@@ -424,14 +423,14 @@ test("Telegram avatars keep initials on missing photo and never rerender an acti
     1,
   );
   assert.ok(app.topbar().textContent.includes("ПІ"));
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 1);
   assert.ok(
     requests.every(
       ([, opts]) => opts.headers.Authorization === "tma signed-test-data",
     ),
   );
   await app.loadAvatars();
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 1);
 });
 
 test("an archived Saturday stays dated history and never carries into the next week", async () => {
@@ -508,13 +507,13 @@ test('bottom navigation exposes the main destinations for each role', () => {
   const opened = [];
   const {app} = setup(true, {open: key => opened.push(key)});
   const tabs = () => app.design.navigation().querySelector('.bottom-nav').querySelectorAll('[data-page]');
-  assert.deepEqual(Array.from(tabs(), node => node.dataset.page), ['home', 'queues', 'schedule', 'journal', 'profile']);
+  assert.deepEqual(Array.from(tabs(), node => node.dataset.page), ['home', 'queues', 'journal', 'profile']);
   tabs().find(node => node.dataset.page === 'journal').listeners.click();
   assert.deepEqual(opened, ['journal']);
 
   app.S.mode = 'admin';
   app.S.queue = {id: 1};
-  assert.deepEqual(Array.from(tabs(), node => node.dataset.page), ['admin', 'admin-group', 'schedule', 'profile']);
+  assert.deepEqual(Array.from(tabs(), node => node.dataset.page), ['home', 'admin', 'journal', 'profile']);
   assert.equal(tabs().filter(node => node.attrs['aria-current'] === 'page').length, 1);
   assert.equal(tabs().find(node => node.attrs['aria-current'] === 'page').dataset.page, 'admin');
 });
@@ -524,18 +523,61 @@ test('the admin landing page puts direct access to active queues first', () => {
   app.S.mode = 'admin';
   app.S.data.queues = [{id: 1, subject: 'Тестовий модуль Гама', teacher: 'Викладач', status: 'open', count: 2}];
   const page = app.adminPage();
-  assert.match(page.textContent, /Створити чергу/);
+  assert.match(page.textContent, /Створити/);
   assert.match(page.textContent, /Тестовий модуль Гама/);
   assert.doesNotMatch(page.textContent, /Поточні дані|Швидкі дії/);
 });
 
-test('permanent queues have no signup toggles or whole-queue finish actions',()=>{
+test('coordinator sees only the state changes that are possible now',()=>{
   const {app}=setup();
-  app.S.mode='admin';app.S.data.me.is_admin=true;app.S.data.me.is_owner=true;
+  app.S.data.me.is_admin=true;
   app.S.queue={id:1,subject:'ТЕХ',teacher:'Викладач',status:'open',count:0,labs:[],entries:[]};
+  const buttons=()=>allNodes(app.queuePage()).filter(n=>n.tag==='button').map(n=>n.textContent);
+  assert.ok(!buttons().includes('Призупинити'),'студент не бачить керування');
+  app.S.mode='admin';
+  for(const label of ['Призупинити','Закрити запис','Опис і ліміт','В архів'])assert.ok(buttons().includes(label),label);
+  assert.ok(!buttons().includes('Відновити'));
+  app.S.queue.status='paused';
+  assert.ok(buttons().includes('Відновити')&&buttons().includes('Закрити запис')&&!buttons().includes('Призупинити'));
+  app.S.queue.status='closed';
+  assert.ok(buttons().includes('Відкрити запис')&&buttons().includes('Призупинити')&&!buttons().includes('Закрити запис'));
+  app.S.queue.status='archived';
+  assert.ok(!buttons().includes('Відкрити запис')&&!buttons().includes('В архів'));
+});
+
+test('paused queue explains itself and hides answers that the server would reject',()=>{
+  const {app}=setup();
+  app.S.queue={id:1,subject:'ТЕХ',status:'paused',description:'Ауд. 231',capacity:20,count:1,labs:[],
+    entries:[{id:1,name:'Тест Студент',position:1,is_me:true}],
+    lesson:{id:1,ends_at:1800000000,own:{state:'called',token:'t'},states:{'1':'Викликано'}}};
   const text=app.queuePage().textContent;
-  assert.doesNotMatch(text,/Закрити запис|Відкрити запис|завершення черги|Завершити сесію|Почати здачу|Зупинити здачу/);
-  assert.doesNotMatch(text,/Постійна черга|Запис доступний завжди/i);
+  for(const value of ['Призупинено','Місця збережено','Ауд. 231','Зайнято 1 з 20'])assert.ok(text.includes(value),value);
+  assert.doesNotMatch(text,/Готовий здавати|Запізнююсь/);
+});
+
+test('lost connection keeps the last data on screen and marks it as stale',async()=>{
+  const {app,context,root}=setup();
+  app.S.data.me.is_registered=true;app.S.tab='home';
+  context.fetch=async()=>{throw new TypeError('Failed to fetch');};
+  await app.load();
+  assert.ok(!app.S.fatal);
+  assert.match(root.textContent,/Немає з’єднання/);
+  assert.match(root.textContent,/Тест Студент/);
+  context.fetch=async()=>result(app.S.data);
+  await app.load();
+  assert.doesNotMatch(root.textContent,/Немає з’єднання/);
+});
+
+test('home and labs page show the progress counted by the server',()=>{
+  const {app}=setup();
+  app.S.data.labs={period:'2026:1',done:1,total:3,subjects:[{key:'a',name:'Предмет А',done:1,total:3,works:[
+    {number:1,title:'ЛР 1',grades:[5],status:'graded',status_label:'Оцінено'},
+    {number:2,title:'ЛР 2',grades:[4],status:'partial',status_label:'Частково оцінено'},
+    {number:3,title:'ЛР 3',grades:[],status:'missing',status_label:'Не здано'}]}]};
+  assert.match(app.homePage().textContent,/Здано 1 з 3/);
+  const page=app.design.labsPage();
+  allNodes(page).find(n=>n.attrs['aria-expanded']==='false').listeners.click();
+  assert.match(app.design.labsPage().textContent,/ЛР 3\s+Не здано/);
 });
 
 test('admin menus do not expose removed statistics or reports', () => {
@@ -552,7 +594,7 @@ test('home shows one place card, the upcoming class and other records', () => {
   app.S.data.queues=[{id:1,subject:'Тестовий модуль Гама',status:'open',my_position:8,my_labs:[4],my_planned_minutes:30,wait:{people_ahead:3}},
     {id:2,subject:'Тестовий модуль Бета',status:'closed',my_position:15,my_labs:[3],my_planned_minutes:10}];
   const page=app.homePage(), text=page.textContent;
-  for(const value of ['Моє місце','№8','Перед вами: 3','Найближча пара','11:50','Ауд. 231','Інші записи','Місце №15']) assert.ok(text.includes(value),value);
+  for(const value of ['Ваше місце','№ 8','Перед вами: 3','Найближча пара','11:50','Ауд. 231','Інші записи','Місце №15','Запис закрито']) assert.ok(text.includes(value),value);
   assert.equal(text.split('Тестовий модуль Гама').length-1,2, 'запис показано один раз, а другий збіг — назва пари');
   assert.ok(!text.includes('Черги на здачу'));
   app.S.data.queues=[];
@@ -784,17 +826,26 @@ test('bootstrap selects admin mode once and preserves deliberate student mode',a
   const {app,context}=setup(false,{open(){}});
   app.setRender(()=>{});app.S.tab='home';app.S.modeInitialized=false;
   context.fetch=async url=>result(String(url).includes('/admin/users')?{users:[]}:{me:{name:'Власник',is_admin:true,is_registered:true},queues:[],swaps:[],today:'2026-11-06'});
-  await app.load();assert.equal(app.S.mode,'admin');assert.equal(app.S.tab,'admin');
+  await app.load();assert.equal(app.S.mode,'admin');assert.equal(app.S.tab,'home');
   app.S.mode='student';app.S.tab='queues';
   await app.load();assert.equal(app.S.mode,'student');
 });
 
-test('admin journal entry requests full group scope',()=>{
+test('admin journal tab requests full group scope',()=>{
   const calls=[];const {app}=setup(true,{open:(...args)=>calls.push(args)});
   app.S.mode='admin';app.S.data.me.is_admin=true;
-  const link=allNodes(app.profilePage()).find(n=>n.tag==='button'&&n.textContent.includes('Журнал групи'));
-  link.listeners.click();
+  app.bottomnav().querySelectorAll('[data-page]').find(n=>n.dataset.page==='journal').listeners.click();
   assert.equal(calls[0][0],'journal');assert.match(calls[0][2],/scope=group/);
+});
+
+test('group management is offered only in admin mode',()=>{
+  const {app}=setup();
+  assert.doesNotMatch(app.homePage().textContent,/Керування групою/);
+  app.S.mode='admin';
+  assert.match(app.homePage().textContent,/Керування групою/);
+  assert.doesNotMatch(app.homePage().textContent,/Налаштування власника/);
+  app.S.data.me.is_owner=true;
+  assert.match(app.homePage().textContent,/Налаштування власника/);
 });
 
 test('remaining subject pairs appear in queue lists and details', () => {

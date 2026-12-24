@@ -10,6 +10,7 @@ import pytest_asyncio
 from aiohttp.test_utils import TestClient, TestServer
 
 from queue_bot import config
+from queue_bot.mini_app.api import CONTEXT
 from queue_bot.mini_app.auth import authenticate, AuthenticationError
 from queue_bot.services import queues
 from queue_bot.web import create_web_app
@@ -134,3 +135,12 @@ def test_card_query_count_does_not_grow_with_list(conn, make_user):
         assert len(queries) == (3 if active else 2)
         assert cards == [queue_view(conn, subjects, row, 1, pair_plans={}) for row in sessions]
         assert cards[-1]['my_position'] == 3 and cards[-1]['count'] == 1
+
+
+@pytest.mark.asyncio
+async def test_registration_in_mini_app_notifies_administrators(client):
+    response = await client.post('/api/miniapp/register', headers=headers(55), json={'full_name': 'Новенька Олена'})
+    assert response.status == 200
+    bot = client.server.app[CONTEXT]['bot']
+    assert [call.args[0] for call in bot.send_message.await_args_list] == [100]
+    assert 'Новенька Олена' in bot.send_message.await_args.args[1]
