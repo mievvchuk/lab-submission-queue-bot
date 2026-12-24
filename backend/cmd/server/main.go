@@ -10,10 +10,10 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
-	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/api"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/config"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
 )
@@ -43,13 +43,24 @@ func run() error {
 	}
 	defer base.Close()
 
+	app, err := build(ctx, cfg, base)
+	if err != nil {
+		return err
+	}
 	server := &http.Server{
 		Addr:              net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
-		Handler:           api.NewRouter(api.Dependencies{Ready: base.Ready}),
+		Handler:           app.handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
+	server.RegisterOnShutdown(app.events.Close)
+
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	background, cancel := context.WithCancel(ctx)
+	defer cancel()
+	app.start(background, cfg, &workers)
 	return serve(ctx, server)
 }
 

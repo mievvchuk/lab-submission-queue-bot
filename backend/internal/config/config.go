@@ -30,6 +30,8 @@ type Config struct {
 	InitialAdminIDs []int64
 	MiniAppURL      string
 	StudentGroup    string
+	WebDir          string // Каталог зібраного Mini App.
+	TelegramURL     string // Лише для перевірки з фіктивним сервером Telegram.
 	Location        *time.Location
 	SemesterEnd     time.Time
 	LogLevel        slog.Level
@@ -48,6 +50,8 @@ func Load(getenv func(string) string) (Config, error) {
 		OwnerID:       r.integer("OWNER_ID", 0, 0, 1<<52),
 		MiniAppURL:    r.text("MINI_APP_URL", ""),
 		StudentGroup:  r.text("STUDENT_GROUP", "ПІ-231"),
+		WebDir:        r.text("WEB_DIR", "web"),
+		TelegramURL:   r.text("TELEGRAM_API_URL", ""),
 	}
 	cfg.InitialAdminIDs = r.ids("INITIAL_ADMIN_IDS")
 	if len(cfg.InitialAdminIDs) == 0 && cfg.OwnerID > 0 {
