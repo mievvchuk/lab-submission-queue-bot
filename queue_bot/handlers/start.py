@@ -1,3 +1,5 @@
+import html
+
 from aiogram import F, Router
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
@@ -169,9 +171,9 @@ async def admin_view_bug_reports(message: Message, state: FSMContext, conn):
             ]
         )
         if rep["photo_file_id"]:
-            await message.answer_photo(rep["photo_file_id"], caption=card_text, reply_markup=kb)
-        else:
-            await message.answer(card_text, reply_markup=kb)
+            # Повний опис може перевищити ліміт підпису Telegram (1024 символи), тому він окремо.
+            await message.answer_photo(rep["photo_file_id"], caption=f"🐞 Скріншот до звернення #{rep['id']}")
+        await message.answer(card_text, reply_markup=kb)
 
 
 @router.callback_query(F.data.startswith("bug_resolve:"))
@@ -194,7 +196,7 @@ async def admin_resolve_bug_callback(callback: CallbackQuery, conn):
     updated_card = bugs.format_bug_report_card(bugs.get_bug_report(conn, report_id))
     with suppress(Exception):
         if callback.message.photo:
-            await callback.message.edit_caption(caption=updated_card, reply_markup=None)
+            await callback.message.edit_reply_markup(reply_markup=None)
         else:
             await callback.message.edit_text(text=updated_card, reply_markup=None)
 
@@ -223,7 +225,7 @@ async def admin_reply_bug_callback(callback: CallbackQuery, state: FSMContext, c
     await state.update_data(reply_bug_id=report_id)
     await callback.answer()
     await callback.message.answer(
-        f"💬 <b>Відповідь на баг-репорт #{report_id}</b> (студент: <b>{report['user_name']}</b>)\n\n"
+        f"💬 <b>Відповідь на баг-репорт #{report_id}</b> (студент: <b>{html.escape(report['user_name'])}</b>)\n\n"
         "Напишіть текст відповіді в чат — бот надішле її студенту та позначить звернення вирішеним 👇",
         reply_markup=make_reply_keyboard([[ui.CANCEL]]),
     )
@@ -255,7 +257,7 @@ async def admin_send_bug_reply(message: Message, state: FSMContext, conn):
         await message.bot.send_message(
             report["user_telegram_id"],
             f"💬 <b>Відповідь адміністратора на ваш баг-репорт #{report_id}:</b>\n\n"
-            f"{reply_text}",
+            f"{html.escape(reply_text)}",
         )
         delivered = True
 

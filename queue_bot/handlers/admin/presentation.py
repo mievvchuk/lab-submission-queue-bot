@@ -46,10 +46,15 @@ def admin_queue_keyboard(session, *, active=False, scheduled=False):
             rows.append([_aq(sid, '✏️ Змінити запуск', 'cedit'), _aq(sid, '❌ Скасувати запуск', 'ccancel')])
         else:
             rows.append([_aq(sid, '▶️ Запустити консультацію', 'cstart')])
+    status = session['status']
+    signup = [_aq(sid, '▶️ Відновити чергу', 'resume')] if status == 'paused' else [_aq(sid, '⏸ Призупинити', 'pause')]
+    signup.append(_aq(sid, '🔓 Відкрити запис', 'resume') if status == 'closed' else _aq(sid, '🔒 Закрити запис', 'close'))
+    rows.append(signup)
     rows += [
         [_aq(sid, '➕ Додати студентів', 'add'), _aq(sid, '👥 Студенти й порядок', 'students')],
         [_aq(sid, '👁 Як бачить студент', 'student'), _aq(sid, ui.REFRESH, 'refresh')],
         [_aq(sid, ui.BACK, 'list')],
+        [_aq(sid, '📦 Завершити чергу', 'archive')],
         [_aq(sid, '🗑 Видалити чергу', 'delete')],
     ]
     return make_keyboard(rows)
@@ -131,13 +136,16 @@ def admin_student_keyboard(entry, user, run=None):
     def b(text, action):
         return (text, f'ae:{eid}:{action}')
     rows = [[b('⬆️ Вище', 'up'), b('⬇️ Нижче', 'down'), b('🔢 На місце…', 'num')],
+            [b('⏬ У кінець черги', 'end')],
             [b('✅ Позначити «Здав»', 'passed')]]
     if user:
         rows.append([b("✏️ Ім'я", 'name'), b('🟢 Розблокувати' if user['is_blocked'] else '⛔ Заблокувати', 'block'),
                      b('⏳ Бан', 'ban')])
     if run:
         rows.append([(label, f'attadmin:{eid}:{run["id"]}:{action}') for label, action in
-                     [('🙋 На місці', 'present'), ('⏭ Пропустити', 'skipped'), ('🏁 Завершити підхід', 'finish')]])
+                     [('📣 Викликати', 'call'), ('🙋 На місці', 'present')]])
+        rows.append([(label, f'attadmin:{eid}:{run["id"]}:{action}') for label, action in
+                     [('⏭ Пропустити', 'skipped'), ('🏁 Завершити підхід', 'finish')]])
     rows.append([b(ui.BACK, 'list')])
     rows.append([b('❌ Прибрати з черги', 'remove')])
     return make_keyboard(rows)

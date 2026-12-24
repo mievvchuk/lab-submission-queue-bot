@@ -128,7 +128,8 @@ def freeze_timers(conn, *, now=None):
         was_paused = saved.get('paused', False)
         paused = blocked(conn, now)
         if was_paused:
-            for run in conn.execute('SELECT * FROM lesson_runs WHERE active = 1 AND ends_at > ?', (now,)).fetchall():
+            for run in conn.execute('''SELECT r.* FROM lesson_runs r JOIN queue_sessions s ON s.id = r.session_id
+                    WHERE r.active = 1 AND r.ends_at > ? AND s.status <> 'paused' ''', (now,)).fetchall():
                 delta = max(0, now - max(previous, run['started_at']))
                 conn.execute('''UPDATE lesson_attendance SET
                     deadline = CASE WHEN deadline IS NULL THEN NULL ELSE deadline + ? END,

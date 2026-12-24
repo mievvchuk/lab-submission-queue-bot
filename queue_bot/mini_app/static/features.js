@@ -20,6 +20,7 @@ window.createPI231Features = function (H) {
     bugs: "Повідомити про помилку",
     help: "Допомога",
     journal: "Мої оцінки",
+    history: "Історія черг",
     "admin-history": "Сесії та історія",
     "admin-group": "Група",
     "admin-subjects": "Предмети й викладачі",
@@ -554,6 +555,16 @@ window.createPI231Features = function (H) {
     const date=new Date(text);
     return Number.isNaN(date.getTime()) ? 'Дата не вказана' : new Intl.DateTimeFormat('uk-UA', {timeZone:'Europe/Kyiv',day:'2-digit',month:'2-digit',year:'numeric',...(dateOnly?{}:{hour:'2-digit',minute:'2-digit'})}).format(date);
   }
+  function ownHistoryPage(data) {
+    const pages=[data.page>1?btn('Новіші',()=>open('history',false,'?page='+(data.page-1)),'button secondary'):null,
+      data.more?btn('Давніші',()=>open('history',false,'?page='+(data.page+1)),'button secondary'):null].filter(Boolean);
+    return [list(rows(data.items),item=>card(
+      el('div',{class:'section-heading'},el('h3',{},item.subject),badge(item.status)),
+      small([item.teacher,item.type==='consultation'?'Консультація':null].filter(Boolean).join(' · ')),
+      item.labs.length?small('Здані лабораторні: '+item.labs.map(n=>'№'+n).join(', ')):null,
+      small(historyTime(item.date))),'Тут з’являться ваші завершені записи.'),
+      pages.length?el('div',{class:'button-row'},...pages):null];
+  }
   function historyPage(data) {
     const caption=el('p',{class:'history-timezone'},'Дата й час за Києвом');
     const sessionMeta=session=>small([session?.teacher,historyTime(session?.date),session?.status==='archived'?'Архів':null,H.pairPlanText?.(session)].filter(Boolean).join(' · '));
@@ -1041,7 +1052,7 @@ window.createPI231Features = function (H) {
       }),
     ];
   }
-  const journal = window.createPI231Journal({H, S, accessError, api, btn, card, closeSheet, current, el, field, form, input, list, open, rows, select, send, sheet, small, currentState: () => state, text, toast, updateBusy});
+  const journal = window.createPI231Journal({H, S, accessError, api, badge, btn, card, closeSheet, current, el, field, form, input, list, open, rows, select, send, sheet, small, currentState: () => state, text, toast, updateBusy});
   function back() {
     if (S.busy) return;
     if (state.key === "journal" && state.backToSubjects?.()) return;
@@ -1065,8 +1076,9 @@ window.createPI231Features = function (H) {
       "main",
       { class: "page feature-page" + (key==='journal'?(state.data?.group?' group-journal-page':' personal-journal-page'):'') },
       el("header", { class: "page-header" },
-        el("div", {}, el("h1", {}, title)),
-        personalJournal ? null : btn([el("i", { class: "bi bi-arrow-left", "aria-hidden": "true" }), "Назад"], back, "btn btn-secondary")),
+        key === "journal" ? null : el("button", { type: "button", class: "icon-button", "aria-label": "Назад", onclick: back },
+          el("i", { class: "bi bi-arrow-left", "aria-hidden": "true" })),
+        el("div", {}, el("h1", {}, title))),
     );
     if (!allowed(key)) {
       main.append(
@@ -1106,6 +1118,7 @@ window.createPI231Features = function (H) {
       proposals: proposalsPage,
       bugs: bugsPage,
       journal: journal.journalPage,
+      history: ownHistoryPage,
       "admin-history": historyPage,
       "admin-group": groupPage,
       "admin-subjects": subjectsPage,

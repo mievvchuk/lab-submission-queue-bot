@@ -17,8 +17,8 @@ from aiogram.types import (
     WebAppInfo,
 )
 
-from queue_bot.services import admins, queues, schedule, swap_requests
-from queue_bot.services import lab_catalog
+from queue_bot.services import admins, queues, schedule, swap_requests, users
+from queue_bot.services import lab_catalog, queue_lifecycle
 from queue_bot.services.errors import BotError
 from queue_bot.services.lab_estimates import format_lab_details
 from queue_bot.services.subjects import find_subject, find_teacher
@@ -55,7 +55,9 @@ def journal_web_app() -> WebAppInfo | None:
 
 def get_reply_menu(conn, telegram_id: int) -> ReplyKeyboardMarkup:
     """Постійне головне меню. Усі інші дії — інлайн-кнопками під повідомленнями."""
-    rows = [[ui.QUEUES, ui.SCHEDULE], [ui.JOURNAL, ui.PROFILE]]
+    from queue_bot import config
+    rows = [[ui.QUEUES, ui.JOURNAL], [ui.LABS, ui.GROUP], [ui.SCHEDULE, ui.PROFILE],
+            [ui.APP, ui.HELP] if config.MINI_APP_URL else [ui.HELP]]
     if admins.is_admin(conn, telegram_id):
         rows.append([ui.ADMIN])
     return make_reply_keyboard(rows)
@@ -260,10 +262,10 @@ def format_queue(subjects: list[dict], session, entries, my_telegram_id: int | N
     status = session["status"] if "status" in session.keys() else ""
     if status == "archived":
         lines.append("📦 <b>Архів</b>")
-    elif status not in ("open", "closed"):
-        lines.append(f"Статус: {status}")
+    elif status in queue_lifecycle.NOTES:
+        lines.append(queue_lifecycle.NOTES[status])
 
-    if status not in ("open", "closed"):
+    if status != "open":
         lines.append("")
     from queue_bot.services.attendance import display_entries
     if lesson:
@@ -502,6 +504,16 @@ async def notify_admins_user_registered(bot, conn, user_row, username: str | Non
             await bot.send_message(adm_id, text)
 
 
+async def notify_queue_state(bot, conn, subjects, session_id: int, action: str, telegram_ids) -> None:
+    """Повідомляє учасників про паузу, відновлення чи закриття. Збій доставки стану не змінює."""
+    session = queues.get_session(conn, session_id)
+    subject, teacher = session_names(subjects, session)
+    text = f"{queue_lifecycle.ACTIONS[action][2]}\n\n📚 <b>{html.escape(subject)}</b> · {html.escape(teacher)}"
+    for telegram_id in telegram_ids:
+        with suppress(TelegramAPIError):
+            await bot.send_message(telegram_id, text)
+
+
 async def notify_next_students(bot, conn, subjects: list[dict], session_id: int, removed_position: int | None = None) -> None:
     """Сповіщає студентів, які стали №1 або №2 у черзі після зміни порядку або здачі."""
     from queue_bot.services import attendance
@@ -512,7 +524,7 @@ async def notify_next_students(bot, conn, subjects: list[dict], session_id: int,
         return
 
     session = queues.get_session(conn, session_id)
-    if not session or session["status"] not in ("open", "closed"):
+    if not session or session["status"] in ("paused", "archived"):
         return
 
     subject, teacher = session_names(subjects, session)
@@ -560,7 +572,7 @@ async def notify_swap_wishes(
     2. Якщо знайдено протилежний статус («хочу вище» <-> «хочу нижче») — надсилає розумне сповіщення з кнопкою швидкого обміну.
     Повертає список знайдених кандидатів зі збігом статусу."""
     session = queues.get_session(conn, session_id)
-    if not session or session["status"] not in ("open", "closed"):
+    if not session or session["status"] == "archived":
         return []
 
     entries = [dict(r) for r in queues.get_entries(conn, session_id)]
@@ -579,6 +591,8 @@ async def notify_swap_wishes(
     now = time.time()
 
     def can_notify(target_user_id: int) -> bool:
+        if not users.get_user_by_id(conn, target_user_id)["notify_swaps"]:
+            return False
         key = (session_id, my_entry["user_id"], target_user_id)
         last_t = _swap_wish_cooldowns.get(key, 0)
         if now - last_t < 300:  # 5 хвилин захист від спаму

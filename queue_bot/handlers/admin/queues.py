@@ -1,6 +1,7 @@
 """Admin queues handlers."""
 from queue_bot.handlers import ui
 from queue_bot.handlers.common import format_queue_list_pair_plans
+from queue_bot.services import queue_lifecycle
 
 from .common import (
     AdminOrderState,
@@ -26,7 +27,7 @@ QUEUES_PAGE_SIZE = 8
 async def _show_active_queues(message, state, conn, subjects, page, *, edit_message=None):
     """Список активних черг — інлайн-кнопками під одним повідомленням."""
     from queue_bot.handlers.common import make_keyboard, queue_button_label, replace_or_send
-    sessions = queues.list_sessions(conn, ("open", "closed"))
+    sessions = queues.list_sessions(conn, queues.UNFINISHED)
     await state.set_state(AdminPanelState.select_queue_for_view)
     pages = max(1, (len(sessions) + QUEUES_PAGE_SIZE - 1) // QUEUES_PAGE_SIZE)
     page = max(1, min(page, pages))
@@ -101,6 +102,22 @@ async def admin_queue_callback(callback, state, conn, subjects):
         page = int(arg) if arg.isdigit() else 1
         await state.update_data(students_page=page)
         await open_admin_student_list(message, conn, subjects, sid, page=page, **edit)
+    elif action in queue_lifecycle.ACTIONS:
+        from queue_bot.handlers.common import notify_queue_state
+        changed, people = queue_lifecycle.change(conn, callback.from_user.id, sid, action)
+        await open_admin_queue_manager(message, conn, subjects, sid, state=state, **edit)
+        if changed:
+            await notify_queue_state(callback.bot, conn, subjects, sid, action, people)
+    elif action == 'archive':
+        from queue_bot.handlers.common import make_keyboard
+        await open_admin_queue_manager(
+            message, conn, subjects, sid, state=state, **edit,
+            note="📦 <b>Завершити чергу?</b>\nУсі, хто ще не здав, вийдуть із неї. Історія збережеться.",
+            markup=make_keyboard([[('📦 Так, завершити', f'aq:{sid}:archiveok')], [(ui.BACK, f'aq:{sid}:open')]]))
+    elif action == 'archiveok':
+        queue_lifecycle.archive(conn, callback.from_user.id, sid)
+        await state.clear()
+        await _show_active_queues(message, state, conn, subjects, 1, **edit)
     elif action == 'delete':
         from queue_bot.handlers.common import make_keyboard
         session = get_open_session(conn, sid)
@@ -150,6 +167,8 @@ async def admin_entry_callback(callback, state, conn, subjects):
         await _move_student(message, state, conn, subjects, queues.move_up, "⬆️ Переміщено вище.", **edit)
     elif action == 'down':
         await _move_student(message, state, conn, subjects, queues.move_down, "⬇️ Переміщено нижче.", **edit)
+    elif action == 'end':
+        await _move_student(message, state, conn, subjects, queues.move_to_end, "⏬ Переміщено в кінець.", **edit)
     elif action == 'num':
         await student_ask_number(message, state, **edit)
     elif action == 'name':

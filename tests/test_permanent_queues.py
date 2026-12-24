@@ -18,7 +18,7 @@ async def test_help_and_bug_report_are_inline_and_cancel_clears_state(conn, app)
 
 @pytest.mark.asyncio
 async def test_profile_holds_subgroup_help_and_bug_report(app):
-    await send(app, '👤 Профіль', uid=1)
+    await send(app, '👤 Мій профіль', uid=1)
     assert 'Підгрупа: 1' in last(app).text
     assert {'🏷 Змінити підгрупу', '❓ Допомога', '🐞 Повідомити про баг'} <= set(inline(app))
     await click(app, 'help:index', uid=1)
@@ -30,4 +30,4 @@ async def test_profile_holds_subgroup_help_and_bug_report(app):
     assert 'Профіль' in last(app).text
     await send(app, '🏠 Меню', uid=1)
     buttons = [b.text for row in last(app).reply_markup.keyboard for b in row]
-    assert buttons == ['📋 Черги', '📅 Розклад', '📓 Журнал', '👤 Профіль']
+    assert buttons == ['📋 Електронна черга', '📓 Мої оцінки', '🧪 Мої лабораторні', '👥 Моя група', '📅 Розклад', '👤 Мій профіль', '❓ Допомога']

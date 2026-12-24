@@ -37,7 +37,7 @@ from queue_bot.handlers.lab_counts import (
     LabCountFlow, begin_lab_count, receive_lab_count, receive_planned_minutes,
     lab_selection_callback, minutes_choice_callback,
 )
-from queue_bot.services import admins, queues, users, swap_requests, queue_navigation
+from queue_bot.services import admins, queues, schedule, users, swap_requests, queue_navigation
 from queue_bot.services import subjects as subjects_module
 from queue_bot.services.errors import BotError
 
@@ -99,7 +99,7 @@ async def open_queue_screen(message: Message, conn, subjects, session_id: int, n
 # ---------- Список черг ----------
 
 async def view_all_queues(message: Message, state: FSMContext, conn, subjects, *, callback=None):
-    """«📋 Черги»: спершу власні черги, якщо вони є, інакше всі доступні."""
+    """«📋 Електронна черга»: спершу власні черги, якщо вони є, інакше всі доступні."""
     uid = callback.from_user.id if callback else message.from_user.id
     await state.clear()
     scope = 'mine' if queues.list_student_sessions(conn, uid, mine=True) else 'all'
@@ -148,7 +148,8 @@ async def show_queue_search(message, state, conn, subjects, query='', page=1, *,
         rows.append(nav)
     rows.append([InlineKeyboardButton(text=('✅ ' if scope == key else '') + label, callback_data=f'findscope:{key}')
                  for key, label in (('mine', 'Мої'), ('all', 'Усі'))])
-    rows.append([InlineKeyboardButton(text='➕ Створити чергу', callback_data='findnew')])
+    rows.append([InlineKeyboardButton(text='➕ Створити чергу', callback_data='findnew'),
+                 InlineKeyboardButton(text='🕘 Історія', callback_data='findhistory:1')])
     lines = [f'📋 <b>{"Мої черги" if scope == "mine" else "Усі черги"}</b>']
     profile = users.get_user(conn, uid)
     if profile and profile['subgroup']:
@@ -198,6 +199,27 @@ async def queue_search_page(callback, state, conn, subjects):
     elif value.isdigit():
         await show_queue_search(callback.message, state, conn, subjects, data.get('query', ''), int(value),
                                 scope=data.get('queue_scope', 'all'), callback=callback)
+
+
+@router.callback_query(F.data.startswith('findhistory:'))
+async def queue_history(callback, conn, subjects):
+    value = callback.data.split(':', 1)[1]
+    page = int(value) if value.isdigit() and 0 < int(value) <= 10000 else 1
+    items, more = queues.student_history(conn, callback.from_user.id, page)
+    lines = ['🕘 <b>Історія черг</b>']
+    for row in items:
+        subject, teacher = session_names(subjects, row)
+        labs = f" · лаб. {', '.join(map(str, row['passed_labs']))}" if row['passed_labs'] else ''
+        when = (row['completed_at'] or row['created_at']).astimezone(schedule.UK_TZ)
+        lines.append(f'<b>{html.escape(subject)}</b> — {html.escape(teacher)}\n'
+                     f"{row['status_text']}{labs} · {when:%d.%m.%Y %H:%M}")
+    if not items:
+        lines.append('Завершених записів ще немає.')
+    rows = [[InlineKeyboardButton(text=text, callback_data=f'findhistory:{number}') for text, number, visible in (
+        (ui.PREV_PAGE, page - 1, page > 1), (ui.NEXT_PAGE, page + 1, more)) if visible],
+        [InlineKeyboardButton(text='⬅️ До черг', callback_data='findhome')]]
+    await callback.answer()
+    await show(callback, '\n\n'.join(lines), InlineKeyboardMarkup(inline_keyboard=[row for row in rows if row]))
 
 
 @router.callback_query(F.data.startswith('findq:'))

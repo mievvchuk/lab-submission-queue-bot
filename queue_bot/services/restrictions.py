@@ -14,7 +14,8 @@ def utc_now():
 
 def restriction_message(conn, telegram_id: int, now=None) -> str | None:
     user = conn.execute('SELECT * FROM users WHERE telegram_id = ?', (telegram_id,)).fetchone()
-    if not user or not user['is_blocked']:
+    # Помилковий запис у базі не має позбавляти власника доступу до бота.
+    if not user or not user['is_blocked'] or admins.is_owner(conn, telegram_id):
         return None
     until = user['banned_until']
     if until:
@@ -68,7 +69,7 @@ def set_restriction(conn, actor_id: int, user_id: int, days=None, now=None) -> s
         from queue_bot.services import queues
         entries = conn.execute(
             "SELECT e.* FROM queue_entries e JOIN queue_sessions s ON s.id = e.session_id "
-            "WHERE e.user_id = ? AND e.status = 'active' AND s.status IN ('open', 'closed')",
+            "WHERE e.user_id = ? AND e.status = 'active' AND s.status <> 'archived'",
             (user_id,),
         ).fetchall()
         for entry in entries:

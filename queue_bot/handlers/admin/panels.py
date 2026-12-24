@@ -19,7 +19,7 @@ async def admin_panel_open(message: Message, state: FSMContext, conn):
     try:
         from queue_bot.services import polls
         from queue_bot.services.maintenance import is_maintenance_active
-        act_q = len(queues.list_sessions(conn, ("open", "closed")))
+        act_q = len(queues.list_sessions(conn, queues.UNFINISHED))
         act_p = len(polls.list_polls(conn, status="active", limit=50))
         maint_str = "🛠 техроботи" if is_maintenance_active(conn) else "🟢 працює"
         info_lines.append(f"Черг: <b>{act_q}</b> · опитувань: <b>{act_p}</b> · бот: <b>{maint_str}</b>")

@@ -1,5 +1,5 @@
 "use strict";
-/* Native-DOM adaptation of the user's Figma Make source. Domain actions stay in app.js/features.js. */
+/* Спільні елементи інтерфейсу, навігація та екрани черг, профілю й входу. */
 window.createPI231Design = function (H) {
   const {S, el, btn, small, api, sheet, closeSheet, navigate, openFeature, openQueue,
     avatarFace, consultation, labText, pairPlanText, isAdmin, render, toast} = H;
@@ -7,23 +7,22 @@ window.createPI231Design = function (H) {
   const button = (text, action, variant='primary', name) => btn([name ? glyph(name) : null,text],action,'btn btn-'+variant);
   const badge = (text,tone='neutral') => el('span',{class:'badge badge-'+tone},text);
   const card = (cls,...children) => el('section',{class:'card '+cls},...children);
-  const heading = (eyebrow,title,action) => el('header',{class:'page-header'},el('div',{},eyebrow ? el('p',{class:'eyebrow'},eyebrow) : null,el('h1',{},title)),action);
+  const heading = (title,action,onBack) => el('header',{class:'page-header'},
+    onBack ? el('button',{type:'button',class:'icon-button','aria-label':'Назад',onclick:onBack},glyph('arrow-left')) : null,
+    el('div',{},el('h1',{},title)),action);
   const ownQueues = () => S.data.queues.filter(q=>q.my_position != null);
   const initials = name => (name||'ПІ').split(' ').filter(Boolean).map(x=>x[0]).slice(0,2).join('');
   const subjectIcon = name => /машин/i.test(name)?'cpu':/інтернет/i.test(name)?'globe2':/курсов/i.test(name)?'mortarboard':/людин|людон/i.test(name)?'person-workspace':'code-slash';
   const studentTabs = [
     ['home', 'Головна', 'house'],
-    ['queues', 'Черги', 'people'],
-    ['schedule', 'Розклад', 'calendar3'],
+    ['queues', 'Черга', 'people'],
     ['journal', 'Журнал', 'journal-bookmark'],
     ['profile', 'Профіль', 'person'],
   ];
-  const adminTabs = [
-    ['admin', 'Черги', 'people'],
-    ['admin-group', 'Студенти', 'person-lines-fill'],
-    ['schedule', 'Розклад', 'calendar3'],
-    ['profile', 'Профіль', 'person'],
-  ];
+  // Керування групою відкривається з «Головної» лише в режимі адміністратора.
+  const adminTabs = studentTabs.map(tab => tab[0] === 'queues' ? ['admin', 'Черга', 'people'] : tab);
+  const tabOf = page => ({'admin-history': 'admin', schedule: 'home', labs: 'home', owner: 'home'})[page]
+    || (page.startsWith('admin-') ? 'home' : 'profile');
   const queueTab = () => isAdmin() ? 'admin' : 'queues';
   const go = key => {
     if (S.busy || (S.loading && !S.scheduleLoading)) return;
@@ -33,13 +32,13 @@ window.createPI231Design = function (H) {
   function switchMode() {
     if (S.busy || S.loading || !S.data?.me?.is_admin) return;
     S.mode = isAdmin() ? 'student' : 'admin';
-    go(queueTab());
+    go('home');
   }
   let nav = null, navMode = null;
   function navigation() {
     const admin = isAdmin(), tabs = admin ? adminTabs : studentTabs;
     const page = S.queue || S.feature === 'create' ? queueTab() : S.feature || S.tab;
-    const active = page === 'admin-history' ? 'admin' : tabs.some(([key]) => key === page) ? page : 'profile';
+    const active = tabs.some(([key]) => key === page) ? page : tabOf(page);
     if (!nav || navMode !== admin) {
       navMode = admin;
       nav = el('div', {class: 'make-navigation'},
@@ -57,99 +56,64 @@ window.createPI231Design = function (H) {
     return nav;
   }
   function topbar(){
-    // Шапка не змінюється між розділами: назва групи й швидкий перехід у профіль.
     const me=S.data.me;
-    const profile=el('button',{type:'button',class:'header-avatar','aria-label':'Профіль',onclick:()=>go('profile')},
-      avatarFace('me',initials(me.name)));
-    return el('header',{class:'mobile-top'+(isAdmin()?' admin-top':'')},
-      btn([el('span',{class:'brand-mark'},avatarFace('bot','ПІ')),
-        el('span',{class:'header-brand'},el('strong',{},'ПІ-231'),
-          small(isAdmin()?'Режим адміністратора':'Черги, розклад і журнал'))],
-        ()=>go(isAdmin()?'admin':'home'),'brand-mini'),
-      profile);
+    return el('header',{class:'mobile-top'},
+      el('div',{class:'header-brand'},el('strong',{},me.name),
+        small('Група '+(S.data.group||'ПІ-231')+(isAdmin()?', режим адміністратора':''))),
+      el('button',{type:'button',class:'header-avatar','aria-label':'Профіль',onclick:()=>go('profile')},
+        avatarFace('me',initials(me.name))));
   }
   const unique = values => [...new Set(values.filter(Boolean))];
   const lessonNames = lessons => unique(lessons.map(item=>item.subject)).join(' / ');
   const lessonRooms = lessons => unique(lessons.flatMap(item=>item.teachers_raw?.length
     ? item.teachers_raw.map(teacher=>teacher.room) : [item.room]));
   const cancelledLesson = name => /^(немає пари|нема пари|пари немає|скасовано|немає заняття)[.!]?$/iu.test((name||'').trim());
-  function waitCard(queue){
-    const estimate=queue.wait;
-    if(!estimate){
-      return queue.lesson?.collecting ? card('wait-card',
-        el('h2',{},glyph('clock-history'),'Орієнтовне очікування'),
-        el('p',{},'Очікуємо підтвердження готовності учасників.')) : null;
-    }
-    const minutes=estimate.minutes;
-    const duration=minutes==null?'Час невідомий':minutes===0?'Нікого попереду':'≈ '+minutes.toLocaleString('uk-UA')+' хв';
-    return card('wait-card',
-      el('h2',{},glyph('clock-history'),estimate.live?'Орієнтовне очікування':'Оцінка за планом черги'),
-      el('strong',{class:'wait-value'},duration),
-      estimate.people_ahead?el('p',{class:'wait-ahead'},'Попереду: '+estimate.people_ahead):null,
-      minutes==null?small('Не всі учасники вказали час здачі.'):minutes>0
-        ?small(estimate.live?'Сума запланованого часу учасників попереду.':'Сума запланованого часу. Виклик ще не почався.'):null);
+  const queueStates = {
+    open: ['Запис відкрито', 'success'], paused: ['Призупинено', 'warning'],
+    closed: ['Запис закрито', 'neutral'], archived: ['В архіві', 'neutral'],
+  };
+  const queueStatus = q => badge(...(queueStates[q.status] || queueStates.closed));
+  const kindOf = q => consultation(q) ? 'Консультація' : q.type === 'coursework' ? 'Курсова робота' : 'Звичайна пара';
+  const occupancy = q => q.capacity ? 'Зайнято '+q.count+' з '+q.capacity : 'У черзі: '+q.count;
+  const aheadText = ahead => ahead == null ? null : ahead ? 'Перед вами: '+ahead : 'Ви наступні';
+  // Лінія черги: одна поділка — одна людина попереду.
+  function queueLine(ahead) {
+    if (ahead == null) return null;
+    const shown = Math.min(ahead, 9);
+    return el('div', {class: 'queue-line', 'aria-hidden': 'true'},
+      Array.from({length: shown}, () => el('i')), ahead > shown ? el('span', {}, '+' + (ahead - shown)) : null,
+      el('b', {}, 'Ви'));
   }
-  function myPlaceCard(queue){
-    // Головне на головній: де я в черзі і скільки людей переді мною.
-    const ahead=queue.wait?.people_ahead;
-    const details=consultation(queue)?'Консультація':labText({labs:queue.my_labs,planned_minutes:queue.my_planned_minutes})||queue.teacher;
-    return btn([
-      el('span',{class:'position-number'},el('small',{},'Місце'),el('strong',{},'№'+queue.my_position)),
-      el('span',{class:'position-info'},el('strong',{},queue.subject),el('small',{},details),
-        ahead!=null?el('small',{class:'position-ahead'},ahead?'Перед вами: '+ahead:'Ви наступні'):null),
-      glyph('chevron-right')],()=>openQueue(queue.id),'position-card');
+  function placeBlock({position, ahead, title, note, turn}, ...extra) {
+    return [
+      el('div', {class: 'hero-place'},
+        el('span', {class: 'hero-number'}, el('small', {}, '№'), position),
+        el('span', {class: 'hero-info'}, small('Ваше місце'), el('strong', {}, title || aheadText(ahead) || 'Місце збережено'),
+          note ? small(note) : null)),
+      turn ? null : queueLine(ahead), ...extra];
   }
-  function homePage(){
-    const lesson=S.data.next_lesson, own=ownQueues(), primary=own[0];
-    const rooms=lessonRooms(lesson?.lessons||[]);
-    const teachers=unique(lesson?.lessons.flatMap(item=>item.teachers_raw?.length
-      ? item.teachers_raw.map(teacher=>teacher.name) : [item.teacher])||[]);
-    const pair=lesson?.number ?? lesson?.pair;
-    const lessonDay=lesson && new Date(lesson.date+'T12:00:00Z').toLocaleDateString('uk-UA',{day:'numeric',month:'long',timeZone:'Europe/Kyiv'});
-    const openSchedule=date=>{ S.scheduleDate=date; go('schedule'); };
-    const todaySlots=S.data.today_slots;
-    return el('main',{class:'make-home page'},
-      el('div',{class:'home-overview'},
-        el('section',{class:'home-record'},
-          el('div',{class:'section-heading'},el('h2',{},'Моє місце'),primary?queueStatus(primary):null),
-          primary?myPlaceCard(primary)
-            :card('home-no-record',el('p',{},'Ви ще не записані в жодну чергу.'),button('Знайти чергу',()=>go('queues'),'primary','people'))),
-        card('home-lesson',
-          el('p',{class:'home-lesson-label'},lesson?.exam_time?'Екзамен':lesson?.ongoing?'Пара триває':'Найближча пара'),
-          lesson?el('div',{class:'home-lesson-time'},el('strong',{},lesson.startTime),lesson.exam_time?null:el('span',{},'— '+lesson.endTime)):null,
-          el('h2',{},lesson?lessonNames(lesson.lessons):'Немає запланованих пар'),
-          lesson?el('div',{class:'home-lesson-meta'},
-            el('span',{},glyph('calendar3'),lesson.date===S.data.today?'Сьогодні, '+lessonDay:lessonDay),
-            rooms.length?el('span',{},glyph('geo-alt'),'Ауд. '+rooms.join(' / ')):null):null,
-          teachers.length?el('p',{class:'home-lesson-teacher'},teachers.join(' / ')):null,
-          button('Відкрити розклад',()=>openSchedule(lesson?.date || S.data.today),'secondary','calendar3'))),
-      own.length>1?el('section',{class:'other-records'},el('div',{class:'section-heading'},el('h2',{},'Інші записи'),small(own.length-1)),el('div',{class:'queue-list'},own.slice(1).map(queueRow))):null,
-      Array.isArray(todaySlots)?el('section',{class:'home-today'},
-        el('div',{class:'section-heading'},el('h2',{},'Сьогодні'),button('Увесь день',()=>openSchedule(S.data.today),'ghost')),
-        todaySlots.length?todaySlots.map(slot=>{
-          const room=lessonRooms(slot.lessons).join(' / ');
-          const isNext=lesson?.date===S.data.today && pair===slot.number;
-          return el('div',{class:'home-class'},el('span',{class:'home-class-number'},slot.exam_time?glyph('clock'):slot.number),
-            el('div',{},el('strong',{},lessonNames(slot.lessons)),small([slot.exam_time||slot.startTime+'–'+slot.endTime,room?'Ауд. '+room:null].filter(Boolean).join(' · '))),
-            isNext?badge(lesson.ongoing?'Триває':'Наступна','success')
-              :slot.lessons.every(item=>cancelledLesson(item.subject))?badge('Скасовано','danger')
-              :slot.lessons.some(item=>item.is_replacement)?badge('Заміна','warning'):null);
-        }):small('Сьогодні пар немає.')):null);
+  // Стан учасника на парі важливіший за номер: саме його показуємо великим.
+  const turnText = q => ({called: 'Ваша черга', serving: 'Ви здаєте'})[q.lesson?.own?.state];
+  const people = count => ({one: 'особа', few: 'особи'})[new Intl.PluralRules('uk').select(count)] || 'осіб';
+  function queueRow(q) {
+    const own = !isAdmin() && q.my_position != null;
+    const canJoin = !isAdmin() && !own && q.status === 'open' && !(q.capacity && q.count >= q.capacity);
+    return el('div', {class: 'queue-row' + (own ? ' mine' : '')},
+      btn([
+        own ? el('span', {class: 'queue-mark'}, el('small', {}, 'Місце'), el('strong', {}, '№' + q.my_position))
+          : el('span', {class: 'queue-mark'}, el('strong', {}, q.count), el('small', {}, people(q.count))),
+        el('span', {class: 'queue-copy'}, el('strong', {}, q.subject),
+          small([q.teacher, kindOf(q) === 'Звичайна пара' ? null : kindOf(q)].filter(Boolean).join(', ')),
+          q.pair_plan ? small(pairPlanText(q)) : null,
+          q.status === 'open' ? null : queueStatus(q)),
+      ], () => openQueue(q.id), 'queue-open'),
+      canJoin ? el('button', {type: 'button', class: 'btn', 'aria-label': 'Стати в чергу: ' + q.subject, onclick: () => quickJoin(q.id)}, 'Стати')
+        : glyph('chevron-right'));
   }
-  function queueStatus(q){
-    return badge(q.status==='open'?'Відкрито':q.status==='archived'?'Архівна черга':'Запис закрито',
-      q.status==='open'?'success':'neutral');
-  }
-  function queueRow(q){
-    const own=!isAdmin() && q.my_position!=null;
-    const kind=consultation(q)?'Консультація':q.type==='coursework'?'Курсова робота':'Звичайна пара';
-    return btn([
-      el('span',{class:'queue-row-top'},small(kind),queueStatus(q)),
-      el('span',{class:'queue-row-subject'},el('strong',{},q.subject),small(q.teacher),
-        q.pair_plan?small(pairPlanText(q)):null),
-      el('span',{class:'queue-row-bottom'},el('span',{},glyph('people'),q.count+' у черзі'),
-        own?el('strong',{class:'queue-position'},'Місце №'+q.my_position):null,glyph('chevron-right')),
-    ],()=>openQueue(q.id),'card queue-row prototype-queue-row'+(own?' queue-row-with-position':''));
+  async function quickJoin(id) {
+    if (S.busy || S.loading) return;
+    try { joinWizard(await api('/queues/' + id)); }
+    catch (error) { toast(error.message, true); }
   }
   function queueSection(title, queues) {
     return el('section', {class: 'queue-section'}, el('h2', {}, title),
@@ -172,157 +136,29 @@ window.createPI231Design = function (H) {
     };
     search.addEventListener('input', update);
     update();
+    const names = [...new Set(S.data.queues.map(q => q.subject))].sort((a, b) => a.localeCompare(b, 'uk'));
+    if (!names.includes(S.subjectFilter)) S.subjectFilter = '';
+    const chips = names.length > 1 ? el('div', {class: 'chips', role: 'group', 'aria-label': 'Предмет'},
+      ['', ...names].map(name => el('button', {type: 'button', 'aria-pressed': String(S.subjectFilter === name), onclick: event => {
+        S.subjectFilter = name;
+        chips.querySelectorAll('button').forEach(node => node.setAttribute('aria-pressed', String(node === event?.currentTarget)));
+        update();
+      }}, name || 'Усі предмети'))) : null;
     const filters = el('select', {'aria-label': 'Тип черги'},
       H.queueTypes.map(([key, label]) => el('option', {value: key, selected: S.queueTypeFilter === key}, label)));
     filters.addEventListener('change', () => { S.queueTypeFilter = filters.value; update(); });
     return el('main', {class: 'page make-queues'},
-      heading(null, 'Черги'),
+      heading('Черга'),
       el('div', {class: 'queue-toolbar'},
         el('label', {class: 'search'}, glyph('search'), search),
         filters),
-      list);
-  }
-  function joinWizard(initial){
-    let q=initial, step=q.labs?.length?1:3, labs=[], minutes=5, position=null, append=false, message='';
-    if(q.entries?.some(row=>row.is_me)){closeSheet();toast('Ви вже в цій черзі.');return openQueue(q.id);}
-    const panel=sheet('Стати в чергу',q.subject);panel.classList.add('join-modal');
-    const progress=el('div',{class:'wizard-progress'}),body=el('div',{class:'wizard-panel'}),actions=el('div',{class:'modal-actions'});
-    panel.append(progress,body,actions);
-    const slotsPerPage = 10, positionLimit = 100;
-    let slotPage = 0;
-    const max=()=>q.labs.filter(l=>labs.includes(l.number)).reduce((sum,l)=>sum+l.max_minutes,0);
-    let refreshing=false;
-    const refresh=async()=>{
-      const updated=await api('/queues/'+q.id);
-      const hadLabs=q.labs.length>0;
-      q=updated;
-      if(append && q.append_position == null) append=false;
-      if(position!=null && (q.entries?.some(s=>s.position===position&&!s.vacant)
-          ||q.join_slots?.some(s=>s.number===position&&s.state!=='free'))){
-        position=null;
-        message='Обране місце вже зайняте. Оберіть інше вільне місце.';
-      }
-      const available=labs.filter(number=>q.labs.some(l=>l.number===number));
-      if(hadLabs!==Boolean(q.labs.length)||available.length!==labs.length){
-        labs=available;
-        step=q.labs.length?1:3;
-        minutes=5;
-        message='Перелік робіт змінився. Перевірте свій вибір.';
-      }else if(labs.length&&minutes>max()){
-        minutes=max();
-        step=2;
-        message='Ліміт часу змінився. Перевірте тривалість здачі.';
-      }
-    };
-    const submit=async()=>{
-      if(S.busy||refreshing)return;
-      S.busy=true; draw();
-      try{
-        const result=await api('/queues/'+q.id+'/join',{...(q.labs.length?{labs,minutes}:{}),...(!append?{position}:{})});
-        closeSheet();await H.load();joinSuccess(q,{...result,labs,minutes});
-      }catch(error){
-        message=error.message;
-        if(error.status===401||error.status===403){closeSheet();await H.load();}
-        else {
-          if(position!==null)slotPage=Math.floor((position-1)/slotsPerPage);
-          try{await refresh();}catch(_){}
-          body.scrollTop=0;
-        }
-      }finally{S.busy=false;if(panel.isConnected)draw();}
-    };
-    function draw(){
-      const hasLabs=q.labs.length>0;
-      const choosingPlace=step===3;
-      const alreadyJoined=q.entries?.some(row=>row.is_me);
-      progress.hidden=!hasLabs;
-      if(hasLabs)progress.replaceChildren(...['Лабораторні','Час','Місце'].map((label,index)=>{
-        const number=index+1;
-        return el('div',{class:number===step?'active':number<step?'done':'','aria-current':number===step?'step':null},
-          el('span',{},number<step?glyph('check-lg'):number),el('small',{},label));
-      }));
-      body.replaceChildren();
-      if(message)body.append(el('p',{class:'notice',role:'alert'},message));
-      if(alreadyJoined)body.append(el('p',{class:'notice'},'Ви вже в цій черзі.'),button('Переглянути свій запис',()=>{closeSheet();openQueue(q.id);},'secondary'));
-      if(step===1){
-        body.append(el('h3',{},'Які лабораторні здаватимете?'),el('p',{},'Можна обрати кілька. Їхні ліміти часу сумуються.'),el('div',{class:'lab-grid'},q.labs.map(l=>el('button',{type:'button',class:labs.includes(l.number)?'selected':'','aria-pressed':String(labs.includes(l.number)),onclick:()=>{labs=labs.includes(l.number)?labs.filter(n=>n!==l.number):[...labs,l.number].sort((a,b)=>a-b);minutes=Math.min(minutes,Math.max(5,max()));draw();}},el('span',{},'Лабораторна №'+l.number),el('small',{},'до '+l.max_minutes+' хв'),labs.includes(l.number)?glyph('check-circle-fill'):null))));
-      } else if(step===2){
-        body.append(el('h3',{},'Скільки часу плануєте?'),el('p',{},'Доступний час: від 5 до '+max()+' хв.'),el('div',{class:'time-picker'},el('button',{type:'button','aria-label':'Зменшити час',disabled:minutes<=5,onclick:()=>{minutes=Math.max(5,minutes-5);draw();}},glyph('dash-lg')),el('div',{},el('strong',{},minutes),el('span',{},'хвилин')),el('button',{type:'button','aria-label':'Збільшити час',disabled:minutes>=max(),onclick:()=>{minutes=Math.min(max(),minutes+5);draw();}},glyph('plus-lg'))),el('div',{class:'time-presets'},[5,10,15,20,25,30,40,60,80].filter(n=>n<=max()).map(n=>btn(n+' хв',()=>{minutes=n;draw();},minutes===n?'active':''))));
-      } else {
-        const first = slotPage * slotsPerPage + 1;
-        const last = Math.min(first + slotsPerPage - 1, positionLimit);
-        const reported = new Map((q.join_slots || []).map(slot => [slot.number, slot.state]));
-        const occupied = new Set((q.entries || []).filter(entry => !entry.vacant).map(entry => entry.position));
-        const slots = Array.from({length: last - first + 1}, (_, index) => {
-          const number = first + index;
-          const state = reported.get(number) || (occupied.has(number) ? 'busy' : 'free');
-          const selected = position === number;
-          return el('button', {
-            type: 'button', class: state + (selected ? ' selected' : ''),
-            'data-position': number, disabled: state !== 'free' || q.status !== 'open',
-            'aria-label': 'Місце ' + number + ', ' + (state === 'free' ? 'вільне' : state === 'yours' ? 'ваше' : 'зайняте'),
-            'aria-pressed': String(selected),
-            onclick: () => {
-              position = number;
-              append = false;
-              message = '';
-              draw();
-              body.querySelector('[data-position="' + number + '"]')?.focus({preventScroll: true});
-            },
-          }, el('strong', {}, number));
-        });
-        const pageButton = (direction, label, icon, disabled) => el('button', {
-          type: 'button', class: 'icon-button', 'aria-label': label, 'data-slot-direction': direction, disabled,
-          onclick: () => {
-            slotPage += direction;
-            draw();
-            const target=body.querySelector('[data-slot-direction="' + direction + '"]:not(:disabled)')
-              || body.querySelector('.slot-pages button:not(:disabled)');
-            target?.focus({preventScroll: true});
-          },
-        }, glyph(icon));
-        const selectedLabs=labs.length>3?'Робіт: '+labs.length:'Лаб. '+labs.map(number=>'№'+number).join(', ');
-        body.append(
-          el('div',{class:'section-heading'},el('div',{},
-            el('h3',{},q.status==='open'?'Оберіть вільне місце':'Запис у цю чергу закрито'),
-            hasLabs?small(selectedLabs+' · '+minutes+' хв'):null),
-            el('button',{type:'button',class:'icon-button','aria-label':'Оновити місця',disabled:refreshing,onclick:async()=>{
-              if(refreshing||S.busy)return;
-              refreshing=true;message='';draw();
-              try{await refresh();}catch(error){message=error.message;}
-              finally{refreshing=false;draw();}
-            }},glyph('arrow-clockwise'))),
-          el('div', {class: 'slot-legend'}, [['free','Вільне'],['busy','Зайняте'],['chosen','Обране']].map(([state,label])=>el('span',{},el('i',{class:state}),label))),
-          el('div', {class: 'slots', role: 'group', 'aria-label': 'Місця від ' + first + ' до ' + last}, slots),
-          el('div', {class: 'slot-pages'},
-            pageButton(-1, 'Попередні місця', 'chevron-left', first === 1),
-            el('span', {}, 'Місця ' + first + '–' + last,
-              position !== null && (position < first || position > last) ? ' · обрано №' + position : null),
-            pageButton(1, 'Наступні місця', 'chevron-right', last === positionLimit)),
-          q.append_position == null
-            ? small(q.count >= positionLimit ? 'Усі місця зайняті.' : 'Оберіть вільний номер зі списку.')
-            : button('Додатися в кінець · місце №'+q.append_position,()=>{append=true;position=null;message='';draw();},append?'primary':'secondary','arrow-right-circle'),
-        );
-      }
-      const selectedPosition=append?q.append_position:position;
-      const confirmLabel=S.busy?'Записую…':selectedPosition===null?'Підтвердити запис':'Зайняти місце №'+selectedPosition;
-      const next=choosingPlace?button(confirmLabel,submit,'primary','check2-circle')
-        :button('Продовжити',()=>{step++;body.scrollTop=0;draw();},'primary','arrow-right');
-      next.disabled=refreshing||S.busy||alreadyJoined||q.status!=='open'||(step===1&&!labs.length)||(choosingPlace&&selectedPosition===null);
-      const firstStep=!hasLabs||step===1;
-      actions.replaceChildren(button(firstStep?'Скасувати':'Назад',()=>{if(firstStep)closeSheet();else{step--;body.scrollTop=0;draw();}},'secondary'),next);
-      if(S.busy)panel.querySelectorAll('button').forEach(n=>n.disabled=true);
-    }
-    draw();
-  }
-  function joinSuccess(q,result){
-    const panel=sheet('Ви в черзі!','');panel.classList.add('success-modal');
-    panel.querySelector('.section-heading')?.remove();panel.querySelector(':scope > .muted')?.remove();
-    panel.append(el('div',{class:'success-check'},glyph('check-lg')),el('h2',{},'Ви в черзі!'),el('p',{class:'success-place'},'Місце №'+result.position),card('summary-card',el('div',{},el('span',{},'Предмет'),el('strong',{},q.subject)),q.labs.length?el('div',{},el('span',{},'Лабораторні'),el('strong',{},result.labs.map(n=>'№'+n).join(', '))):null,q.labs.length?el('div',{},el('span',{},'Планований час'),el('strong',{},result.minutes+' хв')):null),el('div',{class:'modal-actions'},button('Готово',closeSheet,'secondary'),button('Переглянути чергу',()=>{closeSheet();openQueue(q.id);},'primary','arrow-right')));
+      chips, list,
+      button('Історія моїх записів', () => openFeature('history'), 'secondary', 'clock-history'));
   }
   function appearance(){
     if(S.busy)return;
     const prefs=H.appearanceSettings();
-    const panel=sheet('Оформлення','Персоналізація');panel.classList.add('appearance-modal');
+    const panel=sheet('Оформлення','');panel.classList.add('appearance-modal');
     const body=el('div',{class:'modal-body'}), themeOptions=el('div',{class:'theme-options'}), colors=el('div',{class:'accent-options'});
     const refresh=()=>{
       const p=H.appearanceSettings();
@@ -330,68 +166,100 @@ window.createPI231Design = function (H) {
       colors.querySelectorAll('button').forEach(n=>{n.classList.toggle('selected',n.dataset.accent===p.accent);n.setAttribute('aria-pressed',String(n.dataset.accent===p.accent));});
     };
     [['light','Світла'],['dark','Темна'],['system','Системна']].forEach(([key,label])=>themeOptions.append(el('button',{type:'button','data-theme':key,'aria-label':label+' тема',onclick:()=>{H.setAppearance({theme:key});refresh();}},el('span',{class:'theme-preview '+key},el('i'),el('i'),el('i')),el('strong',{},label),glyph('check-circle-fill'))));
-    [['lime','Лаймовий'],['blue','Синій'],['violet','Фіолетовий'],['teal','Бірюзовий'],['pink','Рожевий'],['orange','Помаранчевий']].forEach(([key,label])=>colors.append(el('button',{type:'button','data-accent':key,'aria-label':label+' акцент',onclick:()=>{H.setAppearance({accent:key});refresh();}},el('i',{class:'swatch swatch-'+key},glyph('check-lg')),el('span',{},label))));
-    body.append(el('section',{class:'appearance-section'},el('h3',{},'Тема'),themeOptions),el('section',{class:'appearance-section'},el('h3',{},'Акцентний колір'),colors),el('div',{class:'live-preview'},el('div',{},badge('Попередній перегляд','accent'),el('h3',{},S.data?.queues[0]?.subject||'ПІ-231'),el('p',{},'Ваше місце в черзі — №4')),button('Дія',()=>{},'primary')),
+    [['green','Зелений'],['blue','Синій'],['violet','Фіолетовий'],['teal','Бірюзовий'],['pink','Рожевий'],['orange','Помаранчевий']].forEach(([key,label])=>colors.append(el('button',{type:'button','data-accent':key,'aria-label':label+' акцент',onclick:()=>{H.setAppearance({accent:key});refresh();}},el('i',{class:'swatch swatch-'+key},glyph('check-lg')),el('span',{},label))));
+    body.append(el('section',{class:'appearance-section'},el('h3',{},'Тема'),themeOptions),el('section',{class:'appearance-section'},el('h3',{},'Акцентний колір'),colors),
       el('label',{class:'switch-row'},el('span',{},el('strong',{},'Зменшений рух'),el('small',{},'Мінімум анімацій і переходів')),el('input',{type:'checkbox',checked:prefs.reduced,onchange:event=>H.setAppearance({reduced:event.target.checked})})));
     panel.append(body,el('div',{class:'modal-actions'},el('span',{class:'saved-hint'},glyph('cloud-check'),' Зберігається автоматично'),button('Готово',closeSheet)));refresh();
   }
-  function profilePage(){
-    const name=S.data.me.name;
-    const settings=(name,title,description,action)=>btn([el('span',{class:'subject-icon'},glyph(name)),el('div',{},el('strong',{},title),description?el('small',{},description):null),glyph('chevron-right')],action,'');
-    const group=(title,...items)=>el('section',{class:'profile-menu'},el('h2',{},title),card('settings-list',items.filter(Boolean)));
-    const management=[
-      ['journal','Журнал групи','journal-bookmark'],
-      ['admin-subjects','Предмети й викладачі','book'],
-      ['admin-replacements','Заміни в розкладі','calendar2-week'],
-      ['admin-saturdays','Робочі суботи','calendar-check'],
-    ];
-    if(S.data.me.is_owner){
-      management.push(['admin-bugs','Звернення студентів','inbox'],['owner','Налаштування власника','gear']);
+  function preferences(){
+    const panel=sheet('Сповіщення й приватність','Виклик до здачі, запити на обмін і заміни в розкладі приходять завжди.');
+    const toggle=(key,title,description)=>{
+      const control=el('input',{type:'checkbox',checked:S.data.me.settings[key],onchange:async()=>{
+        control.disabled=true;
+        try{
+          const saved=await api('/settings',{[key]:control.checked});
+          S.data.me.settings=saved.settings;toast(saved.message);
+        }catch(error){toast(error.message,true);}
+        control.checked=S.data.me.settings[key];control.disabled=false;
+      }});
+      return el('label',{class:'switch-row'},el('span',{},el('strong',{},title),el('small',{},description)),control);
+    };
+    panel.append(el('div',{class:'preferences'},
+      toggle('notify_labs','Нагадування про борги','Щонеділі о 18:00 — які роботи ще не здано'),
+      toggle('notify_schedule','Розклад на завтра','Щовечора о 17:00 і нагадування про останні пари'),
+      toggle('notify_swaps','Підказки про обмін','Коли хтось поруч хоче помінятися місцями'),
+      toggle('share_journal','Показувати мої оцінки групі','Староста й адміністратори бачать їх у журналі групи та можуть виправляти. Примітки завжди приватні.')),
+      el('div',{class:'modal-actions'},button('Готово',closeSheet)));
+  }
+  function waitCard(queue){
+    const estimate=queue.wait;
+    if(!estimate){
+      return queue.lesson?.collecting ? card('wait-card',
+        el('h2',{},glyph('clock-history'),'Орієнтовне очікування'),
+        el('p',{},'Очікуємо підтвердження готовності учасників.')) : null;
     }
-    return el('main',{class:'page make-profile'},el('header',{class:'page-header'},el('h1',{},'Профіль')),
-      card('profile-card',el('div',{class:'profile-avatar'},avatarFace('me',initials(name))),
-        el('div',{},el('h2',{},name),el('p',{},'ПІ-231 · '+(isAdmin()?'Адміністратор':'Студент')),badge([glyph('shield-check'),' Telegram підтверджено'],'success'))),
-      group('Навчання',settings('arrow-left-right','Обміни',S.data.swaps.length?'Запитів на обмін: '+S.data.swaps.length:'Запити на обмін місцями',()=>go('swaps')),
-        settings('journal-bookmark','Мої пропозиції','Предмети та викладачі',()=>openFeature('proposals'))),
-      isAdmin()?group('Керування групою',...management.map(([key,label,icon])=>settings(icon,label,null,()=>go(key)))):null,
-      group('Налаштування',
-        settings('palette','Оформлення','Тема, колір і анімації',appearance),
-        S.data.me.is_admin?settings('shield-check',isAdmin()?'Режим студента':'Режим адміністратора',
-          isAdmin()?'Повернутися до студентського вигляду':'Керування чергами й групою',switchMode):null),
-      group('Підтримка',settings('question-circle','Допомога','Як користуватися застосунком',()=>go('help')),
-        settings('chat-left-text','Звернення та відповіді','Повідомити про проблему',()=>openFeature('bugs'))),
-      !H.initData?button('Вийти з профілю',H.logout,'ghost','box-arrow-right'):null);
+    const minutes=estimate.minutes;
+    const duration=minutes==null?'Час невідомий':minutes===0?'Нікого попереду':'≈ '+minutes.toLocaleString('uk-UA')+' хв';
+    return card('wait-card',
+      el('h2',{},glyph('clock-history'),estimate.live?'Орієнтовне очікування':'Оцінка за планом черги'),
+      el('strong',{class:'wait-value'},duration),
+      estimate.people_ahead?el('p',{class:'wait-ahead'},'Попереду: '+estimate.people_ahead):null,
+      minutes==null?small('Не всі учасники вказали час здачі.'):minutes>0
+        ?small(estimate.live?'Сума запланованого часу учасників попереду.':'Сума запланованого часу. Виклик ще не почався.'):null);
   }
   function adminPage() {
     const queues = S.data.queues;
     return el('main', {class: 'page make-admin'},
-      heading(null, 'Черги', button('Створити чергу', () => openFeature('create'), 'primary', 'plus-lg')),
+      heading('Черга', button('Створити', () => openFeature('create'), 'primary', 'plus-lg')),
       queues.length ? queueSection('Поточні черги', queues) : el('p', {class: 'queue-empty'}, 'Поточних черг поки немає.'),
       button('Сесії та історія', () => go('admin-history'), 'secondary', 'clock-history'));
   }
   function queuePage(q,own,entries,controls,dock,otherActions){
-    const chips=own?.labs?.map(n=>badge('ЛР №'+n,'accent'))||[];
-    const ownStatus=q.lesson ? (q.lesson.states[String(own?.id)] || 'Місце збережене') : null;
-    const ahead=q.lesson?.people_ahead ?? q.wait?.people_ahead;
-    const place=own?card('your-place',
-      el('div',{},el('p',{class:'eyebrow'},'Ваше місце'),el('div',{class:'big-place'},'№'+own.position),
-        el('p',{},ahead!=null?(ahead?'Перед вами: '+ahead:'Ви наступні'):ownStatus||''),
-        ownStatus&&ahead!=null?small(ownStatus):null),
-      el('div',{class:'lab-chips'},chips,el('span',{},own.planned_minutes?'≈ '+own.planned_minutes+' хв':consultation(q)?'Консультація':'')),
-      el('div',{class:'action-row'},dock)):null;
-    // Дії із записом показані одразу під місцем, а не в згорнутому блоці під списком.
+    const ahead=q.lesson?.people_ahead ?? q.wait?.people_ahead, turn=own&&turnText(q);
+    const state=own&&(q.lesson?.states?.[String(own.id)]||(q.status==='paused'?'Черга на паузі':'Очікує'));
+    const labs=own?labText(own):'';
+    const place=own?el('section',{class:'hero your-place'+(turn?' turn':''),'aria-label':'Ваше місце в черзі'},
+      placeBlock({position:own.position,ahead,title:turn,note:state,turn},labs?small(labs):null)):null;
     const actions=own&&otherActions.children.length?card('queue-actions',el('h2',{},'Дії із записом'),otherActions):null;
-    const main=el('div',{class:'detail-main'},
-      card('teacher-card',el('span',{class:'subject-icon large'},glyph(subjectIcon(q.subject))),
-        el('div',{},el('h3',{},q.teacher),el('p',{},consultation(q)?'Консультація':q.title||'Лабораторні роботи'),q.pair_plan?small(pairPlanText(q)):null),
-        q.status==='archived'?badge('Архівна черга','neutral'):null),
-      !own && dock.children.length ? dock : null,
+    const notes={paused:'Чергу призупинено. Місця збережено, виклики продовжаться після відновлення.',
+      closed:'Запис закрито. Черга для записаних триває.',archived:'Архівна черга доступна лише для перегляду.'};
+    return el('main',{class:'page queue-detail'},heading(q.subject,null,H.goBack),
+      el('section',{class:'queue-facts'},el('p',{},q.teacher),
+        el('div',{class:'queue-about'},queueStatus(q),badge(kindOf(q)),badge(occupancy(q))),
+        q.description?el('p',{class:'queue-description'},q.description):null,
+        q.pair_plan?small(pairPlanText(q)):null),
+      notes[q.status]?el('p',{class:'notice'},notes[q.status]):null,
+      place,
       isAdmin()||own?null:waitCard(q),
-      place,actions,controls,
-      el('div',{class:'section-heading'},el('h2',{},'Учасники'),small(q.count)),
-      q.lesson?small('Номери — збережені місця. Викликають згори вниз серед присутніх.'):null,
-      el('section',{class:'card entry-list'},entries.length?entries:el('div',{class:'empty-state'},glyph('people'),el('h3',{},'У черзі поки нікого'))));
-    return el('main',{class:'page queue-detail make-detail'},heading(null,q.subject,button('Назад',H.goBack,'secondary','arrow-left')),main);
+      dock.children.length?dock:null,controls,actions,
+      el('section',{},el('div',{class:'section-heading'},el('h2',{},'Учасники'),small(q.count)),
+        q.lesson?el('p',{class:'muted list-note'},'Номери — збережені місця. Викликають згори вниз серед присутніх.'):null,
+        el('div',{class:'card entry-list'},entries.length?entries:el('div',{class:'empty-state'},glyph('people'),el('h3',{},'У черзі поки нікого'),
+          q.status==='open'?el('p',{},'Перше місце вільне.'):null))));
+  }
+  function profilePage(){
+    const name=S.data.me.name;
+    const row=(icon,title,description,action)=>btn([el('span',{class:'subject-icon'},glyph(icon)),el('div',{},el('strong',{},title),description?small(description):null),glyph('chevron-right')],action,'');
+    const group=(title,...items)=>el('section',{},el('h2',{},title),el('div',{class:'card settings-list'},items.filter(Boolean)));
+    return el('main',{class:'page make-profile'},heading('Профіль'),
+      card('profile-card',el('div',{class:'profile-avatar'},avatarFace('me',initials(name))),
+        el('div',{},el('h2',{},name),el('p',{class:'muted'},'Група '+(S.data.group||'ПІ-231')),
+          isAdmin()?badge('Режим адміністратора','accent'):null)),
+      group('Навчання',
+        row('people','Моя група','Склад і підгрупи',()=>go('group')),
+        row('code-slash','Мої лабораторні','Що здано і що лишилося',()=>go('labs')),
+        row('arrow-left-right','Обміни місцями',S.data.swaps.length?'Нових запитів: '+S.data.swaps.length:null,()=>go('swaps')),
+        row('clock-history','Історія черг',null,()=>openFeature('history')),
+        row('journal-bookmark','Мої пропозиції','Предмети та викладачі',()=>openFeature('proposals'))),
+      group('Налаштування',
+        row('palette','Оформлення','Тема, колір і рух',appearance),
+        row('bell','Сповіщення й приватність','Що надсилати й хто бачить оцінки',preferences),
+        S.data.me.is_admin?row('shield-check',isAdmin()?'Режим студента':'Режим адміністратора',
+          isAdmin()?'Повернутися до власних записів':'Керування чергами й групою',switchMode):null),
+      group('Підтримка',row('question-circle','Допомога',null,()=>go('help')),
+        row('chat-left-text','Звернення та відповіді','Повідомити про проблему',()=>openFeature('bugs'))),
+      !H.initData?button('Вийти з профілю',H.logout,'ghost','box-arrow-right'):null,
+      S.data.version?el('p',{class:'version'},'Версія '+S.data.version):null);
   }
   function accessPage(...content){
     return el('main',{class:'app-access'},
@@ -419,45 +287,8 @@ window.createPI231Design = function (H) {
     if(S.feature)page.dataset.feature=S.feature;
     return page;
   }
-  // Тексти довідки повторюють розділи /help у боті й назви кнопок мініапки.
-  const helpTopics=[
-    ['Як стати в чергу?','Відкрийте «Черги» й оберіть предмет. У картці черги натисніть «Стати в чергу», позначте лабораторні, оберіть час здачі та вільне місце й підтвердьте запис.'],
-    ['Що робити після здачі?','Натисніть «Позначити здані роботи». Якщо здали не все, позначте фактично здані — місце збережеться. «Завершити підхід» переносить решту робіт у кінець черги.'],
-    ['Як помінятися місцями?','У картці черги натисніть на іншого учасника або «Запропонувати обмін». На відповідь є 10 хвилин. «Хочу вище» й «Хочу нижче» показують іншим, що ви готові до обміну.'],
-    ['Що робити, якщо місце зайняли?','Сітка місць оновиться й запропонує інше вільне. Обрані лабораторні й час збережуться.'],
-    ['Чому не приходять сповіщення?','Сповіщення надходять у чат із ботом у Telegram. Перевірте, що ви запускали бота, не заблокували його й дозволили сповіщення.'],
-    ['Як змінити тему?','«Профіль» → «Оформлення». За замовчуванням мініапка бере світлу чи темну тему з Telegram.'],
-  ];
-  function helpPage(){
-    return el('main',{class:'page make-help'},heading('Підтримка','Допомога'),
-      el('div',{class:'detail-main'},
-        el('div',{class:'section-heading'},el('h2',{},'Поширені питання')),
-        card('faq',helpTopics.map(([question,answer],i)=>{
-          const content=el('p',{hidden:i!==0},answer);
-          const control=el('button',{type:'button','aria-expanded':String(i===0),onclick:()=>{content.hidden=!content.hidden;control.setAttribute('aria-expanded',String(!content.hidden));}},el('strong',{},question),glyph('chevron-down'));
-          return el('div',{class:'faq-item'},control,content);
-        })),
-        videoGuides(),
-        card('help-contact',el('h3',{},'Не знайшли відповіді?'),el('p',{class:'muted'},'Опишіть проблему й додайте скриншот — староста відповість у «Зверненнях».'),
-          el('div',{class:'action-row'},button('Нове звернення',()=>openFeature('bugs'),'primary','plus-lg'),button('Мої звернення',()=>openFeature('bugs'),'secondary','chat-left-text')))));
-  }
-  function videoGuides(){
-    return el('section',{class:'video-guides'},el('div',{class:'section-heading'},el('h2',{},'Відеоінструкції'),small('По 40 секунд · з озвучкою та субтитрами')),
-      el('div',{class:'video-guide-grid'},(window.PI231VideoGuides||[]).map(guide=>btn([
-        el('span',{class:'video-guide-cover'},el('img',{src:guide.poster,alt:'',loading:'lazy',decoding:'async'}),el('span',{class:'video-guide-play','aria-hidden':'true'},glyph('play-fill')),el('span',{class:'video-guide-duration'},guide.duration+' с')),
-        el('span',{class:'video-guide-copy'},el('strong',{},glyph(guide.icon),' '+guide.title),el('small',{},guide.description)),
-      ],()=>openVideoGuide(guide),'card video-guide-card'))));
-  }
-  function openVideoGuide(guide){
-    const panel=sheet(guide.title,
-      'Навчальний приклад на тестових даних. Увімкніть звук, щоб почути пояснення. За потреби оберіть повільніший темп під відео.');panel.classList.add('video-guide-dialog');
-    const error=el('p',{class:'notice',hidden:true,role:'alert'},'Не вдалося завантажити відео. Спробуйте відкрити його окремо або прочитайте кроки нижче.');
-    const video=el('video',{class:'guide-video',controls:true,playsInline:true,preload:'metadata',poster:guide.poster,onerror:()=>{error.hidden=false;}},el('source',{src:guide.src,type:'video/mp4'}),el('track',{src:guide.captions,kind:'captions',srclang:'uk',label:'Українські підписи'}));
-    const speed=el('select',{'aria-label':'Швидкість відео',onchange:event=>{const rate=Number(event.target.value);if([0.75,1,1.25].includes(rate))video.playbackRate=rate;}},el('option',{value:'0.75'},'0,75× · повільніше'),el('option',{value:'1',selected:true},'1× · звичайно'),el('option',{value:'1.25'},'1,25× · швидше'));
-    panel.append(video,error,el('label',{class:'guide-speed'},el('span',{},'Швидкість'),speed),el('details',{class:'guide-transcript'},el('summary',{},'Текстова інструкція'),el('ol',{},guide.steps.map(step=>el('li',{},step)))),el('a',{class:'button secondary',href:guide.src,target:'_blank',rel:'noopener'},'Відкрити відео окремо'));
-  }
   function swapsPage(){
-    const main=el('main',{class:'page make-swaps'},heading('Профіль','Обміни місцями',button('Назад',H.goBack,'secondary','arrow-left'))),list=el('div',{class:'two-col'}),tabs=el('div',{class:'segment'});
+    const main=el('main',{class:'page make-swaps'},heading('Обміни місцями',null,H.goBack)),list=el('div',{class:'two-col'}),tabs=el('div',{class:'segment'});
     const choose=outgoing=>{
       tabs.querySelectorAll('button').forEach((n,i)=>n.classList.toggle('active',Boolean(i)===outgoing));
       const rows=outgoing?(S.data.outgoing_swaps||[]):S.data.swaps;
@@ -503,6 +334,9 @@ window.createPI231Design = function (H) {
           !cancelled&&details?el('p',{},details):null,l.note?el('p',{class:'lesson-note'},l.note):null);
       }):el('p',{},'Заняття немає')));
   }
-  return {navigation,topbar,homePage,queuesPage,profilePage,adminPage,queuePage,loginPage,accessPage,lessonCard,appearance,decorate,glyph,heading,card,badge,button,joinWizard,helpPage,swapsPage,tick};
+  const ui={glyph,button,badge,card,heading,go,unique,lessonNames,lessonRooms,cancelledLesson,queueSection,queueStatus,placeBlock,turnText};
+  const {homePage,labsPage,groupPage}=window.createPI231Home(H,ui);
+  const {joinWizard}=window.createPI231Join(H,ui);
+  const {helpPage}=window.createPI231Help(H,ui);
+  return {navigation,topbar,homePage,labsPage,groupPage,queuesPage,profilePage,adminPage,queuePage,loginPage,accessPage,lessonCard,appearance,decorate,glyph,heading,card,badge,button,joinWizard,helpPage,swapsPage,tick};
 };
-

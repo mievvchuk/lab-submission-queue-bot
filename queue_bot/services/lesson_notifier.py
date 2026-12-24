@@ -6,7 +6,7 @@ import logging
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from queue_bot.services import attendance, air_alerts
+from queue_bot.services import attendance, air_alerts, queues
 from queue_bot.services.subjects import find_subject, find_teacher
 from queue_bot.storage.database import transaction
 
@@ -60,7 +60,9 @@ async def deliver(bot, conn, subjects, *, now=None):
         return
     simulated = now is not None
     now = attendance.now_seconds() if now is None else now
-    ids = conn.execute('SELECT id FROM lesson_messages WHERE sent = 0 AND retry_at <= ? ORDER BY id LIMIT 50', (now,)).fetchall()
+    ids = conn.execute('''SELECT m.id FROM lesson_messages m JOIN lesson_attendance a ON a.id = m.attendance_id
+        JOIN lesson_runs r ON r.id = a.run_id JOIN queue_sessions s ON s.id = r.session_id
+        WHERE m.sent = 0 AND m.retry_at <= ? AND s.status <> 'paused' ORDER BY m.id LIMIT 50''', (now,)).fetchall()
     for item in ids:
         if air_alerts.blocked(conn, now if simulated else None):
             return
@@ -68,13 +70,14 @@ async def deliver(bot, conn, subjects, *, now=None):
             event = conn.execute('SELECT r.session_id FROM lesson_messages m JOIN lesson_attendance a ON a.id = m.attendance_id JOIN lesson_runs r ON r.id = a.run_id WHERE m.id = ?', (item['id'],)).fetchone()
             if not event:
                 continue
-            attendance._lock(conn, event['session_id'])
+            session_id = event['session_id']
+            attendance._lock(conn, session_id)
             event = conn.execute('SELECT * FROM lesson_messages WHERE id = ? AND sent = 0 AND retry_at <= ?', (item['id'], now)).fetchone()
-            if not event:
+            if not event or queues.is_paused(conn, session_id):
                 continue
             row = conn.execute('''SELECT a.*, u.telegram_id, r.session_id, s.subject_id, s.teacher_id, s.queue_type FROM lesson_attendance a
                 JOIN lesson_runs r ON r.id = a.run_id AND r.active = 1
-                JOIN queue_sessions s ON s.id = r.session_id AND s.status IN ('open', 'closed')
+                JOIN queue_sessions s ON s.id = r.session_id AND s.status <> 'archived'
                 JOIN queue_entries e ON e.id = a.entry_id AND e.user_id = a.user_id AND e.status = 'active'
                 JOIN users u ON u.id = a.user_id WHERE a.id = ? AND r.ends_at > ?''',
                 (event['attendance_id'], now)).fetchone()

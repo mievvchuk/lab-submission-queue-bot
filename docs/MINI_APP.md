@@ -18,13 +18,14 @@ The browser flow uses an authorization code and PKCE. If confirmation succeeds b
 
 | Screen | Actions |
 | --- | --- |
-| Home | Review upcoming classes and start a quick signup. |
-| Queues | Search by subject or instructor, filter queues, edit entries, and report partial completion. |
-| Schedule | View today, tomorrow, or the week with substitutions and working Saturdays. |
-| Grades | Review subjects, select work, and save grades and notes. |
-| Profile | Open exchanges, proposals, support, and role-specific tools. |
+| Home | See your place, the next class, open queues, lab progress and recent grades. In administrator mode: current queues and group management. |
+| Queue | Search and filter, join, edit entries, report completion, open history. Administrators pause, close and archive queues. |
+| Journal | Find a subject, see unfinished work, save grades and notes. |
+| Profile | Open the group, labs, exchanges, proposals, settings, help and the mode switch. |
 
-The administrator view includes queues, students, schedules, and management tools. The server checks each action. Telegram handles native polls. See [Administrator navigation](ADMIN_NAVIGATION.md).
+The schedule opens from Home.
+
+Without a connection the app keeps the last loaded data and shows its time. Private data is not stored on the device. The server checks each action. Telegram handles native polls. See [Administrator navigation](ADMIN_NAVIGATION.md).
 
 ## Verification
 

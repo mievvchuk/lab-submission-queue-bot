@@ -4,19 +4,28 @@ import psycopg
 
 from queue_bot.storage.database import Database, Row, transaction
 from queue_bot.services.admins import log_action, require_admin
-from queue_bot.services.errors import BotError
+from queue_bot.services.errors import BotError, Conflict, NotFound
 from queue_bot.services.restrictions import require_available
 from queue_bot.services.lab_estimates import validate_lab_count, validate_planned_minutes
 from queue_bot.services import coursework_priority, lab_catalog
 
 MAX_POSITION = 100
-UNFINISHED = ("open", "closed")
+JOIN_CLOSED = {
+    "paused": "Чергу призупинено. Записатися можна буде після відновлення.",
+    "closed": "Запис у цю чергу закрито.",
+}
+UNFINISHED = ("open", "paused", "closed")
 
 
 # ---------- Читання ----------
 
 def get_session(conn: Database, session_id: int):
     return conn.execute("SELECT * FROM queue_sessions WHERE id = ?", (session_id,)).fetchone()
+
+
+def is_paused(conn: Database, session_id: int) -> bool:
+    session = get_session(conn, session_id)
+    return session is not None and session['status'] == 'paused'
 
 
 def list_sessions(conn: Database, statuses: tuple[str, ...]) -> list[Row]:
@@ -34,6 +43,27 @@ def list_student_sessions(conn, telegram_id, *, mine=False):
     from queue_bot.services.subgroups import filter_sessions
     sessions = list_user_sessions(conn, telegram_id) if mine else list_sessions(conn, UNFINISHED)
     return filter_sessions(conn, telegram_id, sessions)
+
+
+HISTORY_LABELS = {'completed': 'Здано', 'left': 'Вихід із черги', 'removed': 'Прибрано адміністратором',
+                  'transferred': 'Перенесено в іншу чергу'}
+HISTORY_PAGE_SIZE = 20
+
+
+def student_history(conn, telegram_id, page=1):
+    """Завершені записи самого студента, новіші перші. Повертає (записи, чи є ще)."""
+    rows = conn.execute(
+        """SELECT e.id, e.status, e.created_at, e.completed_at, e.passed_labs,
+                  s.subject_id, s.teacher_id, s.queue_type, s.status AS session_status
+           FROM queue_entries e JOIN queue_sessions s ON s.id = e.session_id
+           JOIN users u ON u.id = e.user_id
+           WHERE u.telegram_id = ? AND u.deleted_at IS NULL AND e.status <> 'active'
+           ORDER BY COALESCE(e.completed_at, e.created_at) DESC, e.id DESC LIMIT ? OFFSET ?""",
+        (telegram_id, HISTORY_PAGE_SIZE + 1, (page - 1) * HISTORY_PAGE_SIZE),
+    ).fetchall()
+    items = [{**row, 'status_text': HISTORY_LABELS[row['status']],
+              'passed_labs': lab_catalog.read_numbers(row['passed_labs']) or []} for row in rows[:HISTORY_PAGE_SIZE]]
+    return items, len(rows) > HISTORY_PAGE_SIZE
 
 
 def entries_by_session(conn, session_ids):
@@ -93,7 +123,7 @@ def list_user_sessions(conn: Database, telegram_id: int) -> list[Row]:
         """SELECT s.* FROM queue_sessions s
            JOIN queue_entries e ON e.session_id = s.id AND e.status = 'active'
            JOIN users u ON u.id = e.user_id
-           WHERE u.telegram_id = ? AND s.status IN ('open', 'closed') ORDER BY s.id""",
+           WHERE u.telegram_id = ? AND s.status <> 'archived' ORDER BY s.id""",
         (telegram_id,),
     ).fetchall()
 
@@ -103,7 +133,7 @@ def list_user_sessions(conn: Database, telegram_id: int) -> list[Row]:
 def _require_session(conn, session_id: int, statuses=UNFINISHED):
     session = conn.execute('SELECT * FROM queue_sessions WHERE id = ? FOR UPDATE', (session_id,)).fetchone()
     if session is None:
-        raise BotError("Чергу не знайдено.")
+        raise NotFound("Чергу не знайдено.")
     if session["status"] not in statuses:
         raise BotError("Ця черга вже недоступна для цієї дії.")
     return session
@@ -112,11 +142,11 @@ def _require_session(conn, session_id: int, statuses=UNFINISHED):
 def _require_active_entry(conn, entry_id: int):
     entry = get_entry(conn, entry_id)
     if entry is None or entry["status"] != "active":
-        raise BotError("Запис не знайдено або він уже неактивний.")
+        raise NotFound("Запис не знайдено або він уже неактивний.")
     _require_session(conn, entry["session_id"])
     entry = get_entry(conn, entry_id)
     if entry is None or entry['status'] != 'active':
-        raise BotError('Запис уже змінився. Оновіть чергу.')
+        raise Conflict('Запис уже змінився. Оновіть чергу.')
     return entry
 
 
@@ -167,7 +197,9 @@ def join_queue(conn: Database, telegram_id: int, session_id: int,
             end_t = get_maintenance_end_time(conn)
             raise BotError(f"🛠 Зараз тривають технічні роботи (орієнтовно до {end_t}). Запис до черги закрито.")
 
-        session = _require_session(conn, session_id, statuses=("open", "closed"))
+        session = _require_session(conn, session_id)
+        if session["status"] != "open":
+            raise BotError(JOIN_CLOSED[session["status"]])
         from queue_bot.services.subgroups import require_queue_access
         require_queue_access(conn, telegram_id, session)
         if lab_numbers is not None:
@@ -181,6 +213,9 @@ def join_queue(conn: Database, telegram_id: int, session_id: int,
             raise BotError("Вас заблоковано адміністратором.")
         if get_user_position(conn, telegram_id, session_id) is not None:
             raise BotError("Ви вже записані в цю чергу.")
+
+        if session["capacity"] is not None and _occupied(conn, session_id) >= session["capacity"]:
+            raise BotError(f"У черзі вже {session['capacity']} учасників — це її ліміт.")
 
         if position is None and coursework_priority.applies(conn, session, user["id"]):
             _place_coursework_first(conn, session_id, user["id"])
@@ -196,6 +231,12 @@ def join_queue(conn: Database, telegram_id: int, session_id: int,
         )
     place = get_user_position(conn, telegram_id, session_id)
     return place, len(get_entries(conn, session_id))
+
+
+def _occupied(conn, session_id: int) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM queue_entries WHERE session_id = ? AND status = 'active' AND user_id IS NOT NULL",
+        (session_id,)).fetchone()[0]
 
 
 def _require_roster_user(conn, user_id):
@@ -348,7 +389,7 @@ def set_own_planned_minutes(conn, telegram_id: int, session_id: int, minutes: in
 def _check_revision(entry, expected_entry_id, expected_revision):
     if ((expected_entry_id is not None and entry['id'] != expected_entry_id) or
             (expected_revision is not None and entry['entry_revision'] != expected_revision)):
-        raise BotError('Запис уже змінився. Відкрийте дію ще раз.')
+        raise Conflict('Запис уже змінився. Відкрийте дію ще раз.')
 
 
 def set_own_lab_selection(conn, telegram_id, session_id, numbers, *, planned_minutes=None,
@@ -547,7 +588,7 @@ def add_student_by_admin(conn, actor_id: int, session_id: int, user_id: int, pos
     """Додає студента в чергу від імені старости."""
     with transaction(conn):
         require_admin(conn, actor_id)
-        session = _require_session(conn, session_id)
+        _require_session(conn, session_id)
         user = conn.execute("SELECT telegram_id FROM users WHERE id = ?", (user_id,)).fetchone()
         if user:
             require_available(conn, user['telegram_id'])
@@ -595,14 +636,14 @@ def add_students_by_admin(conn, actor_id: int, session_id: int, names: list[str]
 
 
 def find_active_session_by_subject_teacher(conn, subject_id: int, teacher_id: int, queue_type: str | None = None):
-    """Повертає активну сесію черги (open/closed) для вказаного предмета, викладача і типу або None."""
+    """Повертає активну сесію черги (не архівну) для вказаного предмета, викладача і типу або None."""
     if queue_type is not None:
         return conn.execute(
-            "SELECT * FROM queue_sessions WHERE subject_id = ? AND teacher_id = ? AND queue_type = ? AND status IN ('open', 'closed')",
+            "SELECT * FROM queue_sessions WHERE subject_id = ? AND teacher_id = ? AND queue_type = ? AND status <> 'archived'",
             (subject_id, teacher_id, queue_type),
         ).fetchone()
     return conn.execute(
-        "SELECT * FROM queue_sessions WHERE subject_id = ? AND teacher_id = ? AND status IN ('open', 'closed')",
+        "SELECT * FROM queue_sessions WHERE subject_id = ? AND teacher_id = ? AND status <> 'archived'",
         (subject_id, teacher_id),
     ).fetchone()
 
@@ -611,10 +652,10 @@ def _insert_session(conn, subject_id: int, teacher_id: int, lesson_title: str, q
     existing = find_active_session_by_subject_teacher(conn, subject_id, teacher_id, queue_type)
     if existing:
         type_label = "на консультацію" if queue_type == "consultation" else "на пару"
-        status_text = "відкрита для запису" if existing["status"] == "open" else "закрита для запису"
+        status_text = {"open": "відкрита для запису", "paused": "призупинена"}.get(existing["status"], "закрита для запису")
         raise BotError(
             f"⚠️ Черга {type_label} для цього предмета й викладача вже створена ({status_text})!\n"
-            "Ви можете переглянути її або записатися в меню «📋 Черги» → «Усі»."
+            "Ви можете переглянути її або записатися в меню «📋 Електронна черга» → «Усі»."
         )
 
     try:
@@ -627,7 +668,7 @@ def _insert_session(conn, subject_id: int, teacher_id: int, lesson_title: str, q
         type_label = "на консультацію" if queue_type == "consultation" else "на пару"
         raise BotError(
             f"⚠️ Черга {type_label} для цього предмета й викладача вже створена!\n"
-            "Ви можете знайти її в меню «📋 Черги» → «Усі»."
+            "Ви можете знайти її в меню «📋 Електронна черга» → «Усі»."
         )
 
 
@@ -665,6 +706,11 @@ def move_entry(conn, actor_id: int, entry_id: int, new_position: int) -> None:
 
 
 
+def move_to_end(conn, actor_id: int, entry_id: int) -> None:
+    entry = _current_entry(conn, entry_id)
+    move_entry(conn, actor_id, entry_id, len(get_entries(conn, entry["session_id"])))
+
+
 def move_up(conn, actor_id: int, entry_id: int) -> None:
     entry = _current_entry(conn, entry_id)
     move_entry(conn, actor_id, entry_id, max(1, entry["position"] - 1))
@@ -679,7 +725,7 @@ def move_down(conn, actor_id: int, entry_id: int) -> None:
 def _current_entry(conn, entry_id: int):
     entry = get_entry(conn, entry_id)
     if entry is None or entry["status"] != "active":
-        raise BotError("Запис не знайдено або він уже неактивний.")
+        raise NotFound("Запис не знайдено або він уже неактивний.")
     return entry
 
 
@@ -709,7 +755,7 @@ def delete_session(conn, actor_id: int, session_id: int) -> None:
     with transaction(conn):
         require_admin(conn, actor_id)
         _lock(conn, session_id)
-        session = _require_session(conn, session_id, ("open", "closed", "archived"))
+        session = _require_session(conn, session_id, (*UNFINISHED, "archived"))
         conn.execute("DELETE FROM swap_requests WHERE session_id = ?", (session_id,))
         conn.execute("DELETE FROM lesson_attendance WHERE run_id IN "
                      "(SELECT id FROM lesson_runs WHERE session_id = ?)", (session_id,))

@@ -41,7 +41,7 @@ async def register(request):
     user=users.register_user(ctx['conn'],uid,text(data.get('full_name'),'Прізвище та ім’я',maximum=100))
     from queue_bot.handlers.common import notify_admins_user_registered
     with suppress(Exception):
-        await notify_admins_user_registered(ctx['bot'],ctx['conn'],uid,user['full_name'])
+        await notify_admins_user_registered(ctx['bot'],ctx['conn'],user)
     return web.json_response({'message':'Реєстрацію завершено.'})
 
 

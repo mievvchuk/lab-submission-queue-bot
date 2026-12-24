@@ -4,7 +4,7 @@ from queue_bot.services.errors import BotError
 
 
 def test_queue_actions_blocked_during_maintenance(conn):
-    u = users.register_user(conn, 100, "Тестовий Студент")
+    users.register_user(conn, 100, "Тестовий Студент")
     sess_id = queues.create_queue(conn, 100, 1, 1, "Пара")
 
     # Turn on maintenance
