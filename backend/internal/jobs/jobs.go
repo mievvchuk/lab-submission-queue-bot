@@ -99,6 +99,9 @@ func (j *Jobs) lessons(ctx context.Context) error {
 	if err := j.Queues.StartPlanned(ctx); err != nil {
 		return err
 	}
+	if err := j.Queues.PromoteCoursework(ctx); err != nil {
+		return err
+	}
 	today, err := j.Schedule.Today(ctx)
 	if err != nil {
 		return err
