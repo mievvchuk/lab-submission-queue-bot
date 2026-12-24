@@ -29,6 +29,10 @@ services:
       BOT_MODE: ${BOT_MODE:-disabled}
       MINI_APP_URL: ${MINI_APP_URL:-}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      RECOGNITION_PROVIDER: ${RECOGNITION_PROVIDER:-auto}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      NVIDIA_MODEL: ${NVIDIA_MODEL:-}
     ports: ['8080:8080']
     depends_on:
       migrate: { condition: service_completed_successfully }

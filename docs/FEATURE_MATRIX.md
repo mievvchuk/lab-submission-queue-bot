@@ -15,6 +15,7 @@
 | Прогрес лабораторних | `services/lab_progress.py` | `internal/grades` | Здане в черзі одразу видно | `grades`, `app.spec.ts` |
 | Розклад із чергуванням тижнів і замінами | `services/schedule.py` | `internal/schedule` | Показує заміни, які є в базі | `schedule` |
 | Редагування розкладу, замін, екзаменів і робочих субот | `services/{schedule,replacements,working_days}.py` | `internal/schedule/edit.go`, `ScheduleEditPage.tsx` | Застарілий екран не перезаписує чужу зміну; група отримує повідомлення лише після кнопки | `schedule`, `api`, `app.spec.ts` |
+| Імпорт замін із каналу та з фото | `services/{channel_import,recognition,schedule_notes}.py` | `internal/imports`, `internal/recognition`, `ImportReview.tsx` | Без підтвердження людини розклад не змінюється; нечітка таблиця дає помилку, а не «замін немає» | `recognition`, `imports`, `api`, `bot`, `app.spec.ts` |
 | Сповіщення та їх вимкнення | розсилки в `services` | `internal/notifications`, `internal/jobs` | Кожне надходить один раз | `notifications`, `jobs` |
 | Студенти, координатори, блокування | `services/admins.py` | `internal/admin`, `AdminPage.tsx` | Власника не можна обмежити | `api` |
 | Лабораторні каталогу, звернення, журнал дій | `services` | `internal/admin` | Доступ лише координаторам | `api` |
@@ -24,7 +25,8 @@
 
 | Функція | Наслідок, якщо перейти зараз |
 | --- | --- |
-| Імпорт замін із каналу та розпізнавання фото | Заміни вносить координатор у Mini App |
+| Текстові оголошення про заміни («завтра 4 пара за розкладом…») | Заміни вносять у Mini App або з фото |
+| Завантаження фото таблиці з Mini App | Фото надсилають боту |
 | Завантаження розкладу файлом JSON | Кожну пару вносять у Mini App |
 | Пауза під час повітряної тривоги | Час на відповідь спливатиме |
 | Опитування | Недоступні |
