@@ -30,4 +30,4 @@ async def test_profile_holds_subgroup_help_and_bug_report(app):
     assert 'Профіль' in last(app).text
     await send(app, '🏠 Меню', uid=1)
     buttons = [b.text for row in last(app).reply_markup.keyboard for b in row]
-    assert buttons == ['📋 Електронна черга', '📓 Мої оцінки', '🧪 Мої лабораторні', '👥 Моя група', '📅 Розклад', '👤 Мій профіль', '❓ Допомога']
+    assert buttons == ['📋 Електронна черга', '🧪 Мої лабораторні', '📅 Розклад', '👥 Моя група', '👤 Мій профіль', '❓ Допомога']

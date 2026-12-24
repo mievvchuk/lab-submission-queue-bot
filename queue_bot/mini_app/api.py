@@ -14,7 +14,7 @@ from queue_bot import __version__, config
 from queue_bot.mini_app.auth import authenticate, AuthenticationError
 from queue_bot.mini_app.browser_auth import browser_identity
 from queue_bot.mini_app.payloads import names, queue_cards, queue_view, swap_views
-from queue_bot.services import admins, group, journal, lab_catalog, lab_progress, maintenance, preferences, queue_lifecycle, queues, restrictions, schedule, swap_requests, users, working_days
+from queue_bot.services import admins, group, lab_catalog, lab_progress, maintenance, preferences, queue_lifecycle, queues, restrictions, schedule, swap_requests, users, working_days
 from queue_bot.services.errors import BotError, Conflict, NotFound, PermissionDenied
 
 RATE_WINDOW = 60
@@ -212,11 +212,12 @@ async def bootstrap(request):
         schedule_data = {}
     pair_plans = schedule.read_queue_pair_plans(ctx['conn']) if sessions else {}
     return web.json_response({'me': {'name': request[REQ_USER]['full_name'], 'is_registered': True, 'is_admin': admins.is_admin(ctx['conn'], uid), 'is_owner': admins.is_owner(ctx['conn'], uid),
+               'admin_title': admins.get_title(ctx['conn'], uid),
                'settings': preferences.read(ctx['conn'], uid)},
         'queues': queue_cards(ctx['conn'], ctx['subjects'], sessions, uid, pair_plans),
         'swaps': swap_views(ctx['conn'], uid), 'outgoing_swaps': swap_views(ctx['conn'], uid, outgoing=True), 'today': today.isoformat(),
-        'next_lesson': next_lesson, 'today_slots': today_slots, 'recent_grades': journal.recent(ctx['conn'], uid),
-        'labs': lab_progress.view(ctx['conn'], uid, ctx['subjects'], schedule_data=schedule_data),
+        'next_lesson': next_lesson, 'today_slots': today_slots,
+        'labs': lab_progress.view(ctx['conn'], uid, ctx['subjects']),
         'group': config.STUDENT_GROUP, 'version': __version__})
 
 
@@ -501,8 +502,7 @@ async def admin_user(request):
 
 def setup(app):
     prefix = '/api/miniapp'
-    from . import student_api, admin_api, avatars, journal_api
-    journal_api.setup(app)
+    from . import student_api, admin_api, avatars
     student_api.setup(app)
     admin_api.setup(app)
     avatars.setup(app)

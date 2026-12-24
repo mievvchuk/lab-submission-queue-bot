@@ -19,10 +19,9 @@ window.createPI231Features = function (H) {
     proposals: "Пропозиції",
     bugs: "Повідомити про помилку",
     help: "Допомога",
-    journal: "Мої оцінки",
     history: "Історія черг",
     "admin-history": "Сесії та історія",
-    "admin-group": "Група",
+    "admin-group": "Студенти",
     "admin-subjects": "Предмети й викладачі",
     "admin-replacements": "Заміни",
     "admin-saturdays": "Робочі суботи",
@@ -1036,10 +1035,15 @@ window.createPI231Features = function (H) {
         const telegramId =
           typeof admin === "object" ? admin.telegram_id : admin;
         const name = typeof admin === "object" && (admin.full_name || admin.name);
+        const role = select([...Object.entries(data.roles || {}), ["", "Без посади"]], admin.role || "");
+        role.required = false;
         return card(
           el("strong", {}, name || "Профіль ще не зареєстрований"),
+          admin.title ? el("p", {}, admin.title) : null,
           small("Telegram ID: " + telegramId),
-          btn(
+          form([field("Роль у групі", role)], "Зберегти роль", (ctx) =>
+            send(path, { action: "role", telegram_id: telegramId, role: role.value }, ctx)),
+          admin.is_owner ? null : btn(
             "Зняти права",
             () =>
               confirm("Зняти права адміністратора?", (name ? name + " · " : "") + telegramId, path, {
@@ -1052,10 +1056,8 @@ window.createPI231Features = function (H) {
       }),
     ];
   }
-  const journal = window.createPI231Journal({H, S, accessError, api, badge, btn, card, closeSheet, current, el, field, form, input, list, open, rows, select, send, sheet, small, currentState: () => state, text, toast, updateBusy});
   function back() {
     if (S.busy) return;
-    if (state.key === "journal" && state.backToSubjects?.()) return;
     if (state.parent && allowed(state.parent)) return open(state.parent);
     if (state.key === "admin-history" && state.query && H.isAdmin()) {
       if (!state.returnQueue) return open("admin-history");
@@ -1070,15 +1072,13 @@ window.createPI231Features = function (H) {
 
   function page(key) {
     // Той самий заголовок, що й на головних екранах: назва зліва, «Назад» справа.
-    const personalJournal = key === 'journal' && !state.data?.group;
-    const title = key === 'journal' && state.data?.group ? 'Журнал групи' : titles[key] || "Розділ";
     const main = el(
       "main",
-      { class: "page feature-page" + (key==='journal'?(state.data?.group?' group-journal-page':' personal-journal-page'):'') },
+      { class: "page feature-page" },
       el("header", { class: "page-header" },
-        key === "journal" ? null : el("button", { type: "button", class: "icon-button", "aria-label": "Назад", onclick: back },
+        el("button", { type: "button", class: "icon-button", "aria-label": "Назад", onclick: back },
           el("i", { class: "bi bi-arrow-left", "aria-hidden": "true" })),
-        el("div", {}, el("h1", {}, title))),
+        el("div", {}, el("h1", {}, titles[key] || "Розділ"))),
     );
     if (!allowed(key)) {
       main.append(
@@ -1117,7 +1117,6 @@ window.createPI231Features = function (H) {
       create: createPage,
       proposals: proposalsPage,
       bugs: bugsPage,
-      journal: journal.journalPage,
       history: ownHistoryPage,
       "admin-history": historyPage,
       "admin-group": groupPage,

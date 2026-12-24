@@ -1,6 +1,6 @@
 "use strict";
-const CACHE = 'pi231-shell-v50';
-const SHELL = ['/app/', '/app/app.js', '/app/features.js', '/app/journal.js', '/app/optics.js', '/app/schedule.js', '/app/queue.js', '/app/help-videos.js', '/app/icons.js',
+const CACHE = 'pi231-shell-v52';
+const SHELL = ['/app/', '/app/app.js', '/app/features.js', '/app/optics.js', '/app/schedule.js', '/app/queue.js', '/app/help-videos.js', '/app/icons.js',
   '/app/design.js', '/app/home.js', '/app/join.js', '/app/help.js', '/app/bootstrap-icons.css', '/app/bootstrap-icons.woff2', '/app/manrope-400.ttf', '/app/manrope-500.ttf', '/app/manrope-600.ttf', '/app/manrope-700.ttf', '/app/manrope-800.ttf', '/app/pwa.js', '/app/app.css',
   '/app/manifest.webmanifest', '/app/icon-192.png', '/app/icon-512.png'];
 self.addEventListener('install', event => {

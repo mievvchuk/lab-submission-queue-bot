@@ -6,7 +6,7 @@ from queue_bot.handlers import ui
 from queue_bot.handlers.common import make_keyboard, show
 from queue_bot.services import admins, group, lab_progress
 
-ICONS = {'graded': '✅', 'partial': '🔸', 'passed': '☑️', 'missing': '▫️'}
+ICONS = {'done': '✅', 'missing': '▫️'}
 
 
 def _token(key):
@@ -20,8 +20,7 @@ def labs_content(conn, telegram_id, subjects, token=None):
     if subject:
         lines = [f"🧪 <b>{html.escape(subject['name'])}</b>", f"Здано {subject['done']} з {subject['total']}", '']
         for work in subject['works']:
-            grades = ' / '.join(f'{grade:g}'.replace('.', ',') for grade in work['grades'])
-            lines.append(f"{ICONS[work['status']]} {html.escape(work['title'])} — {grades or work['status_label'].lower()}")
+            lines.append(f"{ICONS[work['status']]} {html.escape(work['title'])} — {work['status_label'].lower()}")
         return '\n'.join(lines), make_keyboard([[(ui.BACK, 'labs:list')]])
     if not data['subjects']:
         return ('🧪 <b>Мої лабораторні</b>\n\nПерелік робіт ще не налаштовано. Його додає староста.', None)
@@ -38,7 +37,7 @@ def group_content(conn, telegram_id):
         members = [member for member in data['members'] if member['subgroup'] == subgroup]
         if members:
             lines.extend(['', f'<b>{title}</b>' + (' — ваша' if subgroup and subgroup == data['subgroup'] else '')])
-            lines.extend(f"{number}. {html.escape(member['name'])}" + (' — це ви' if member['is_me'] else '')
+            lines.extend(f"{number}. {html.escape(member['name'])}" + (f" — {member['role'].lower()}" if member['role'] else '') + (' — це ви' if member['is_me'] else '')
                          for number, member in enumerate(members, 1))
     markup = make_keyboard([[('🛡 Керувати чергами', 'aqlist:1')]]) if admins.is_admin(conn, telegram_id) else None
     return '\n'.join(lines), markup

@@ -110,7 +110,7 @@ async def test_expired_poll_auto_closes(conn, make_user):
 def test_new_grouped_keyboards(conn):
     student_kb = get_reply_menu(conn, 999)
     student_texts = [btn.text for row in student_kb.keyboard for btn in row]
-    assert student_texts == ['📋 Електронна черга', '📓 Мої оцінки', '🧪 Мої лабораторні', '👥 Моя група', '📅 Розклад', '👤 Мій профіль', '❓ Допомога']
+    assert student_texts == ['📋 Електронна черга', '🧪 Мої лабораторні', '📅 Розклад', '👥 Моя група', '👤 Мій профіль', '❓ Допомога']
     assert '🛡 Адмінка' in [b.text for r in get_reply_menu(conn, 100).keyboard for b in r]
     # Адмінські функції (опитування, заміни) не повинні бути в меню студента:
     assert "🗳 Опитування" not in student_texts
@@ -121,11 +121,11 @@ def test_new_grouped_keyboards(conn):
     assert admin_rows == [
         ['📋 Керування чергами', '📅 Розклад і заміни'],
         ['👥 Користувачі', '🗳 Опитування'],
-        ['📓 Мої оцінки', '⚙️ Налаштування'],
+        ['⚙️ Налаштування'],
         ['🏠 Меню'],
     ]
     non_owner_rows = [[btn.text for btn in row] for row in get_admin_reply_menu(is_owner=False).keyboard]
-    assert non_owner_rows == admin_rows[:2] + [['📓 Мої оцінки'], ['🏠 Меню']]
+    assert non_owner_rows == admin_rows[:2] + [['🏠 Меню']]
 
     polls_kb = get_admin_polls_menu()
     polls_texts = [btn.text for row in polls_kb.keyboard for btn in row]
