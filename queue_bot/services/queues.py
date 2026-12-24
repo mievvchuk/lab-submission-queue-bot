@@ -735,6 +735,11 @@ def mark_done(conn, actor_id: int, entry_id: int) -> None:
         entry = _require_active_entry(conn, entry_id)
         if entry["user_id"] is None:
             raise BotError("Це вільне місце, а не студент.")
+        # Адміністратор підтверджує всі обрані роботи, тож вони мають потрапити в прогрес студента.
+        selected = lab_catalog.read_numbers(entry['selected_labs']) or []
+        passed = sorted(set(lab_catalog.read_numbers(entry['passed_labs']) or []) | set(selected))
+        conn.execute('UPDATE queue_entries SET passed_labs = ?, labs_passed = labs_passed + ? WHERE id = ?',
+                     (json.dumps(passed), len(selected), entry['id']))
         _close_entry(conn, entry, "completed")
         log_action(conn, actor_id, "mark_done", str(entry_id))
 

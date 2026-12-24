@@ -385,7 +385,7 @@ UPGRADES = [
     'ALTER TABLE replacements ADD COLUMN IF NOT EXISTS exam_time TEXT;',
     # Посада адміністратора в групі; на права не впливає.
     'ALTER TABLE admins ADD COLUMN IF NOT EXISTS role TEXT;',
-    # Налаштування студента. Показ оцінок групі ввімкнено, студент може його вимкнути.
+    # Налаштування студента. share_journal і таблиці journal_* лишилися від вилученого журналу: дані зберігаємо.
     'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_schedule BOOLEAN NOT NULL DEFAULT TRUE;',
     'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_swaps BOOLEAN NOT NULL DEFAULT TRUE;',
     'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_labs BOOLEAN NOT NULL DEFAULT FALSE;',

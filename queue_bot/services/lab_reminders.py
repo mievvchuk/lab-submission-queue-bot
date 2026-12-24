@@ -37,13 +37,13 @@ async def send_due(bot, conn, subjects, *, now=None):
 def message(progress):
     lines = []
     for subject in progress['subjects']:
-        missing = [work['title'] for work in subject['works'] if work['status'] == 'missing']
+        missing = [f"ЛР {work['number']}" for work in subject['works'] if work['status'] == 'missing']
         if missing:
             lines.append(f"• <b>{html.escape(subject['name'])}</b>: {html.escape(', '.join(missing))}")
     if not lines:
         return ''
     return ('🧪 <b>Ще не здано</b>\n\n' + '\n'.join(lines) +
-            '\n\n<i>Вимкнути нагадування: «👤 Мій профіль» → «🔔 Сповіщення й приватність».</i>')
+            '\n\n<i>Вимкнути нагадування: «👤 Мій профіль» → «🔔 Сповіщення».</i>')
 
 
 def _claim(conn, telegram_id, week):

@@ -157,7 +157,7 @@ async def open_app(message, conn):
 async def retired_journal(message, state, conn):
     await _require_registered(conn, message.from_user.id)
     await state.clear()
-    await message.answer('Оцінок у чаті бота більше немає. Раніше записані збережено в Mini App.',
+    await message.answer('Журнал оцінок прибрано. Бот — для черг, лабораторних і розкладу.',
                          reply_markup=get_reply_menu(conn, message.from_user.id))
 
 
@@ -204,10 +204,8 @@ def profile_content(conn, telegram_id):
 def settings_content(conn, telegram_id):
     rows = [[(f"{'✅' if enabled else '⬜️'} {preferences.PREFERENCES[key]}", f'profile:set:{key}:{int(not enabled)}')]
             for key, enabled in preferences.read(conn, telegram_id).items()]
-    text = ('🔔 <b>Сповіщення й приватність</b>\n\n'
-            'Виклик до здачі, запити на обмін і заміни в розкладі приходять завжди.\n\n'
-            'Оцінки з Mini App бачать староста й адміністратори та можуть їх виправляти. '
-            'Щоб бачили лише ви, вимкніть показ. Примітки завжди приватні.')
+    text = ('🔔 <b>Сповіщення</b>\n\n'
+            'Виклик до здачі, запити на обмін і заміни в розкладі приходять завжди.')
     return text, make_keyboard([*rows, [(ui.BACK, 'profile:open')]])
 
 
@@ -258,7 +256,7 @@ HELP_SECTIONS = {
         'Щодня о 17:00 бот надсилає розклад на завтра. Нові заміни приходять одразу після підтвердження старостою.')),
     'labs': ('🧪 Лабораторні', (
         '🧪 <b>Мої лабораторні</b>\n\n'
-        '✅ здано · 🔸 здано частково · ▫️ не здано\n\n'
+        '✅ здано · ▫️ не здано. Роботу зараховано, коли її позначено зданою в черзі.\n\n'
         'Щотижневе нагадування про незакриті роботи вмикається в налаштуваннях профілю.')),
     'commands': ('⌨️ Команди', (
         '⌨️ <b>Команди</b>\n\n' + '\n'.join(f'/{name} — {text}' for name, text in COMMANDS) +

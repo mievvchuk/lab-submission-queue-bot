@@ -31,7 +31,7 @@
     avatarCheckedAt: 0,
   };
   // Екрани без власної вкладки: куди веде кнопка «Назад».
-  const PARENT_TAB = {swaps: 'profile', group: 'profile', schedule: 'home', labs: 'home'};
+  const PARENT_TAB = {swaps: 'profile', group: 'profile', schedule: 'home'};
   let design = null;
   const browserSession = { ready: !!initData, authenticated: false, csrf: null, enabled: false };
   function loginFailureMessage(reason) {
@@ -276,19 +276,6 @@
   }
   function openFeature(key, force=false, query="") {
     if (S.busy || !features) return;
-    if(typeof history!=='undefined'&&typeof location!=='undefined'&&typeof URL!=='undefined'){
-      const url=new URL(location.href);
-      if(key==='journal'){
-        const params=new URLSearchParams(query);
-        url.searchParams.set('page','journal');
-        for(const name of ['subject','period'])params.has(name)?url.searchParams.set(name,params.get(name)):url.searchParams.delete(name);
-        history.replaceState({},'',url);
-      }else if(url.searchParams.get('page')==='journal'){
-        for(const name of ['page','subject','period'])url.searchParams.delete(name);
-        history.replaceState({},'',url);
-      }
-    }
-    if(key==='journal'&&isAdmin()&&!new URLSearchParams(query).has('scope'))query+=(query?'&':'?')+'scope=group';
     return features.open(key,force,query);
   }
   // За замовчуванням тема як у Telegram (світла чи темна); вибір у «Оформленні» має пріоритет.
@@ -405,15 +392,11 @@
     }
   }
   function navigate(tab) {
-    if (tab === "help" || tab === "journal") {
+    if (tab === "help") {
       openFeature(tab);
       return;
     }
     if (S.busy || (S.loading && !S.scheduleLoading)) return;
-    if(typeof history!=='undefined'&&typeof location!=='undefined'){
-      const url=new URL(location.href);
-      if(url.searchParams.get('page')==='journal'){url.searchParams.delete('page');url.searchParams.delete('subject');url.searchParams.delete('period');history.replaceState({},'',url);}
-    }
     S.tab = tab;
     S.feature = null;
     S.queue = null;
@@ -772,20 +755,7 @@
   const queueScreen = window.createPI231Queue({S, badge, btn, closeSheet, confirmSheet, consultation, design, el, features,
     icon, isAdmin, labText, mutate, reference, sheet, small, tg, toast});
   window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change',()=>{if(presentation.theme==='system')theme();});
-  async function openInitialFeature() {
-    if (S.fatal || !S.data?.me.is_registered) return;
-    const params = new URLSearchParams(location.search);
-    if (params.get('page') === 'journal') {
-      await openFeature('journal',false,'?'+new URLSearchParams([...params].filter(([key])=>['subject','period'].includes(key))).toString());
-      return;
-    }
-  }
-  window.addEventListener?.('popstate',()=>{
-    if(!S.data?.me.is_registered||S.busy)return;
-    const params=new URLSearchParams(location.search);
-    if(params.get('page')==='journal')void openInitialFeature();
-    else navigate('home');
-  });
+  window.addEventListener?.('popstate',()=>{if(S.data?.me.is_registered&&!S.busy)navigate('home');});
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !S.busy) closeSheet();
   });
@@ -831,7 +801,7 @@
       browserSession.ready = true;
       render();
     }
-    if (initData || browserSession.authenticated) await load().then(openInitialFeature);
+    if (initData || browserSession.authenticated) await load();
   }
   void startApp();
 })();

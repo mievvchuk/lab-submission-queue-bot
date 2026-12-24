@@ -7,7 +7,7 @@ The interface uses native DOM components. The recurring motif is a line of marks
 - `join.js` is the signup wizard; `help.js` is the help page with video guides.
 - `queue.js` builds queue detail actions, lab/time forms and administrator entry actions.
 - `schedule.js` loads and renders the timetable; `optics.js` adds tab and press feedback.
-- `features.js` handles history, support and management screens; `journal.js` renders the gradebook.
+- `features.js` handles history, support and management screens.
 - `app.js` connects routing, Telegram controls, theme and API calls.
 - `app.css` is the single stylesheet. Colours, spacing, radii and type sizes are tokens at the top; use them instead of raw values. Theme follows Telegram by default; users can override it in «Профіль» → «Оформлення».
 

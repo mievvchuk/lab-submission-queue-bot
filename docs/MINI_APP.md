@@ -18,9 +18,9 @@ The browser flow uses an authorization code and PKCE. If confirmation succeeds b
 
 | Screen | Actions |
 | --- | --- |
-| Home | See your place, the next class, open queues, lab progress and recent grades. In administrator mode: current queues and group management. |
+| Home | See your place, the next class, open queues and lab progress. In administrator mode: current queues and group management. |
 | Queue | Search and filter, join, edit entries, report completion, open history. Administrators pause, close and archive queues. |
-| Journal | Find a subject, see unfinished work, save grades and notes. |
+| Labs | See which labs are passed and which remain. In administrator mode this tab opens the student list. |
 | Profile | Open the group, labs, exchanges, proposals, settings, help and the mode switch. |
 
 The schedule opens from Home.

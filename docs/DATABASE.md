@@ -7,12 +7,12 @@
 | Користувачі | `users`, `admins`, `browser_sessions`, `admin_log` |
 | Черги | `queue_sessions`, `queue_entries`, `swap_requests` |
 | Здача на парі | `lesson_runs`, `lesson_attendance`, `lesson_messages` |
-| Журнал | `journal_cells`, `journal_cell_events`, `journal_dates`, `journal_controls` |
+| Архів журналу | `journal_cells`, `journal_cell_events`, `journal_dates`, `journal_controls` |
 | Розклад | `schedule_lessons`, `schedule_teachers`, `replacements`, `working_saturdays`, `subject_pair_plans` |
 | Каталог | таблиці `catalog_*` |
 | Інше | `polls`, `poll_instances`, `poll_votes`, `bug_reports`, `bot_state` |
 
-`journal_records` і `journal_events` залишилися від старої версії журналу. Записи з них переносяться в `journal_cells` під час запуску.
+Журнал оцінок вилучено, нових записів немає. Таблиці збережено: оцінки за лабораторні зараховують роботу в прогресі студента. `journal_records` і `journal_events` залишилися від ще старішої версії. Записи з них переносяться в `journal_cells` під час запуску.
 
 ## Правила цілісності
 

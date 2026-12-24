@@ -8,6 +8,7 @@ import pytest
 from queue_bot.storage import database as db
 from queue_bot.services import admins, queues, restrictions, users
 from queue_bot.services import swap_requests
+from queue_bot.services.errors import BotError
 
 
 def test_postgres_administrator_lab_titles_persist_and_students_can_select_new_numbers(pg_conn):
@@ -83,50 +84,31 @@ def test_postgres_completion_survives_schema_restart_and_timetable_edit(pg_conn)
     assert (plan['remaining'], plan['exhausted_at']) == (0, int(last_pair.timestamp()))
 
 
-def test_postgres_grid_imports_v1_grades_and_keeps_independent_components(pg_conn):
-    from queue_bot.services import journal
-    conn=pg_conn
-    key='тестовиймодульепсилон'
-    subjects=[{'id':5,'name':'Тестовий модуль Епсилон','teachers':[]}]
-    uid=users.get_user(conn,1)['id']
-    old=conn.execute('''INSERT INTO journal_records(user_id,period,subject_key,subject_name,kind,number,grade,status)
-        VALUES (?,'2026-2027:1',?,'Тестовий модуль Епсилон','lab',1,4,'approved') RETURNING id''',(uid,key)).fetchone()['id']
-    conn.execute("INSERT INTO journal_events(record_id,actor_id,action,snapshot) VALUES (?,100,'approved','{}')",(old,))
+def test_postgres_saved_grades_survive_schema_restart(pg_conn):
+    conn = pg_conn
+    uid = users.get_user(conn, 1)['id']
+    old = conn.execute("""INSERT INTO journal_records(user_id,period,subject_key,subject_name,kind,number,grade,status)
+        VALUES (?,'2026-2027:1','програмування','Програмування','lab',1,4,'approved') RETURNING id""", (uid,)).fetchone()['id']
     conn.init_schema()
-    values={'period':'2026-2027:1','subject_key':key,'kind':'lab','number':1,'grade':5}
-    journal.submit(conn,1,subjects,{**values,'record_id':old,'revision':0})
-    journal.submit(conn,1,subjects,{**values,'part':2,'grade':2})
     conn.init_schema()
-    rows=journal.view(conn,1,subjects,period='2026-2027:1')['records']
-    assert [(r['part'],r['grade']) for r in rows] == [(1,5),(2,2)]
-    assert all('status' not in row for row in rows)
-    assert conn.execute('SELECT COUNT(*) FROM journal_cell_events').fetchone()[0] == 3
-    assert conn.execute('SELECT grade FROM journal_records WHERE id=?',(old,)).fetchone()[0] == 4
+    cells = conn.execute('SELECT id, user_id, grade FROM journal_cells').fetchall()
+    assert [tuple(row.values()) for row in cells] == [(f'legacy:{old}', uid, 4)]
 
 
-def test_postgres_free_slots_retirement_and_journal_survive_schema_restart(pg_conn):
-    from queue_bot.services import journal
+def test_postgres_free_slots_and_retirement_survive_schema_restart(pg_conn):
     conn = pg_conn
     sid = queues.create_session(conn,100,1,1)
     queues.join_queue(conn,1,sid,position=14)
     uid = users.get_user(conn,1)['id']
-    values = {'period':'2026-2027:1','subject_key':'програмування','kind':'lab','number':1,'grade':5}
-    subjects = [{'id':1,'name':'Програмування','teachers':[]}]
-    rid = journal.submit(conn,1,subjects,values)
-    journal.submit(conn,1,subjects,{**values,'record_id':rid,'revision':0,'grade':4.2})
-    journal.set_date(conn,100,subjects,{**values,'due_date':'2026-12-01'})
+    with pytest.raises(BotError):
+        users.admin_delete_user(conn,100,uid)
     queues.leave_queue(conn,1,sid)
     users.admin_delete_user(conn,100,uid)
     conn.init_schema()
     assert users.get_user(conn,1) is None
     assert queues.get_entries(conn,sid)[13]['user_id'] is None
     assert queue_fixtures.get_history(conn,sid)[0]['status'] == 'left'
-    assert conn.execute('SELECT COUNT(*) FROM journal_cell_events').fetchone()[0] == 2
-    users.register_user(conn,1,'Петренко Іван')
-    data = journal.view(conn,1,subjects,period='2026-2027:1')
-    assert 'status' not in data['records'][0]
-    assert data['records'][0]['grade'] == 4.2
-    assert data['dates'][0]['due_date'] == '2026-12-01'
+    assert users.register_user(conn,1,'Петренко Іван')['id'] == uid
     queues.join_queue(conn,1,sid,position=14)
     assert queues.get_user_position(conn,1,sid) == 14
 

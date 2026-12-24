@@ -16,17 +16,17 @@ window.createPI231Design = function (H) {
   const studentTabs = [
     ['home', 'Головна', 'house'],
     ['queues', 'Черга', 'people'],
-    ['journal', 'Журнал', 'journal-bookmark'],
+    ['labs', 'Лабораторні', 'code-slash'],
     ['profile', 'Профіль', 'person'],
   ];
   // Керування групою відкривається з «Головної» лише в режимі адміністратора.
-  const adminTabs = studentTabs.map(tab => tab[0] === 'queues' ? ['admin', 'Черга', 'people'] : tab);
-  const tabOf = page => ({'admin-history': 'admin', schedule: 'home', labs: 'home', owner: 'home'})[page]
+  const adminTabs = [studentTabs[0], ['admin', 'Черга', 'people'], ['admin-group', 'Студенти', 'person-lines-fill'], studentTabs[3]];
+  const tabOf = page => ({'admin-history': 'admin', schedule: 'home', owner: 'home'})[page]
     || (page.startsWith('admin-') ? 'home' : 'profile');
   const queueTab = () => isAdmin() ? 'admin' : 'queues';
   const go = key => {
     if (S.busy || (S.loading && !S.scheduleLoading)) return;
-    if (key === 'journal' || key === 'owner' || key === 'bugs' || key.startsWith('admin-')) return openFeature(key);
+    if (key === 'owner' || key === 'bugs' || key.startsWith('admin-')) return openFeature(key);
     navigate(key);
   };
   function switchMode() {
@@ -187,8 +187,7 @@ window.createPI231Design = function (H) {
     panel.append(el('div',{class:'preferences'},
       toggle('notify_labs','Нагадування про борги','Щонеділі о 18:00 — які роботи ще не здано'),
       toggle('notify_schedule','Розклад на завтра','Щовечора о 17:00 і нагадування про останні пари'),
-      toggle('notify_swaps','Підказки про обмін','Коли хтось поруч хоче помінятися місцями'),
-      toggle('share_journal','Показувати мої оцінки групі','Староста й адміністратори бачать їх у журналі групи та можуть виправляти. Примітки завжди приватні.')),
+      toggle('notify_swaps','Підказки про обмін','Коли хтось поруч хоче помінятися місцями')),
       el('div',{class:'modal-actions'},button('Готово',closeSheet)));
   }
   function waitCard(queue){
@@ -248,13 +247,12 @@ window.createPI231Design = function (H) {
           isAdmin()?badge('Режим адміністратора','accent'):null)),
       group('Навчання',
         row('people','Моя група','Склад і підгрупи',()=>go('group')),
-        row('code-slash','Мої лабораторні','Що здано і що лишилося',()=>go('labs')),
         row('arrow-left-right','Обміни місцями',S.data.swaps.length?'Нових запитів: '+S.data.swaps.length:null,()=>go('swaps')),
         row('clock-history','Історія черг',null,()=>openFeature('history')),
         row('journal-bookmark','Мої пропозиції','Предмети та викладачі',()=>openFeature('proposals'))),
       group('Налаштування',
         row('palette','Оформлення','Тема, колір і рух',appearance),
-        row('bell','Сповіщення й приватність','Що надсилати й хто бачить оцінки',preferences),
+        row('bell','Сповіщення','Що надсилати в Telegram',preferences),
         S.data.me.is_admin?row('shield-check',isAdmin()?'Режим студента':'Режим адміністратора',
           isAdmin()?'Повернутися до власних записів':'Керування чергами й групою',switchMode):null),
       group('Підтримка',row('question-circle','Допомога',null,()=>go('help')),
@@ -267,7 +265,7 @@ window.createPI231Design = function (H) {
       card('access-card',
         small('Навчальна група'),
         el('h1',{},'ПІ‑231'),
-        el('p',{},'Черги на здачу робіт, розклад, заміни та оцінки.'),
+        el('p',{},'Черги на здачу робіт, розклад і заміни.'),
         ...content));
   }
   function loginPage(){

@@ -1,4 +1,4 @@
-"""Склад групи для студентів: імена, підгрупи та посади, без Telegram ID й оцінок."""
+"""Склад групи для студентів: імена, підгрупи та посади, без Telegram ID."""
 from queue_bot import config
 from queue_bot.services import admins, users
 from queue_bot.services.errors import PermissionDenied
