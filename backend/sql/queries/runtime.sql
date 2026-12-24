@@ -34,8 +34,10 @@ INSERT INTO notifications (telegram_id, dedupe_key, body, buttons) VALUES ($1, $
 
 -- name: ClaimNotifications :many
 -- Відкладення send_after повертає повідомлення в роботу, якщо процес зупинився під час надсилання.
+-- Повідомлення, які пролежали пів доби (наприклад, бота було вимкнено), уже нікому не потрібні.
 UPDATE notifications SET attempts = attempts + 1, send_after = now() + interval '2 minutes'
 WHERE id IN (SELECT n.id FROM notifications n WHERE n.status = 'pending' AND n.send_after <= now()
+             AND n.created_at > now() - interval '12 hours'
              ORDER BY n.id LIMIT $1 FOR UPDATE SKIP LOCKED) RETURNING *;
 
 -- name: FinishNotification :exec

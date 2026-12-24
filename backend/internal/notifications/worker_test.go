@@ -116,3 +116,18 @@ func TestGivesUpAfterManyAttempts(t *testing.T) {
 		t.Errorf("got %s after %d attempts", state, attempts)
 	}
 }
+
+func TestOldMessagesAreNotSent(t *testing.T) {
+	base := testdb.New(t)
+	enqueue(t, base, 7)
+	if _, err := base.Pool.Exec(t.Context(), "UPDATE notifications SET created_at = now() - interval '13 hours'"); err != nil {
+		t.Fatal(err)
+	}
+	sender := &fakeSender{}
+	if err := NewWorker(base, sender).Deliver(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.sent) != 0 {
+		t.Error("a call from yesterday was delivered today")
+	}
+}

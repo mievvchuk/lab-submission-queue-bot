@@ -13,10 +13,12 @@ import (
 const claimNotifications = `-- name: ClaimNotifications :many
 UPDATE notifications SET attempts = attempts + 1, send_after = now() + interval '2 minutes'
 WHERE id IN (SELECT n.id FROM notifications n WHERE n.status = 'pending' AND n.send_after <= now()
+             AND n.created_at > now() - interval '12 hours'
              ORDER BY n.id LIMIT $1 FOR UPDATE SKIP LOCKED) RETURNING id, telegram_id, dedupe_key, body, buttons, status, attempts, send_after, created_at, sent_at
 `
 
 // Відкладення send_after повертає повідомлення в роботу, якщо процес зупинився під час надсилання.
+// Повідомлення, які пролежали пів доби (наприклад, бота було вимкнено), уже нікому не потрібні.
 func (q *Queries) ClaimNotifications(ctx context.Context, limit int32) ([]Notification, error) {
 	rows, err := q.db.Query(ctx, claimNotifications, limit)
 	if err != nil {
