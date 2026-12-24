@@ -26,6 +26,7 @@
 | Предмети й викладачі, архів предметів | `services/subjects.py` | `internal/catalog/edit.go`, `SubjectsEditor.tsx` | Після перейменування оцінки лишаються; архів закриває черги, але не чіпає журнал | `catalog`, `api`, `app.spec.ts` |
 | Пропозиції студентів | `services/subjects.py` | `internal/admin/subjects.go` | Рішення приймає лише власник | `api`, `bot` |
 | Скільки пар лишилося, `/remaining` | `services/schedule.py` | `internal/schedule/remaining.go` | Скасовані пари не рахуються | `schedule`, `app.spec.ts` |
+| Опитування, `/polls`, `/link_group` | `services/polls.py` | `internal/polls`, `PollsPage.tsx` | Кнопки бота замість вбудованих опитувань Telegram: голоси з бота, групи й Mini App потрапляють в один підсумок | `polls`, `bot`, `app.spec.ts` |
 
 ## Лишилося в Python
 
@@ -34,7 +35,6 @@
 | Текстові оголошення про заміни («завтра 4 пара за розкладом…») | Заміни вносять у Mini App або з фото |
 | Завантаження фото таблиці з Mini App | Фото надсилають боту |
 | Завантаження розкладу файлом JSON | Кожну пару вносять у Mini App |
-| Опитування | Недоступні |
 | Вхід із браузера без Telegram | Mini App працює лише в Telegram |
 | Фото у зверненнях | Лише текстові звернення |
 | Діагностика помилок для власника | Лише журнал сервера |

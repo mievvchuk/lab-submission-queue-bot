@@ -284,6 +284,26 @@ test('the coordinator enters how many lessons are left', async () => {
   await expect(olha.getByText(/3 пари, остання/)).toBeVisible();
 });
 
+test('a poll is created, answered and closed', async () => {
+  await boss.goto('/app/polls');
+  await boss.getByRole('button', { name: 'Створити' }).click();
+  await boss.getByLabel('Питання').fill('Коли зручна консультація?');
+  await boss.getByLabel('Варіанти').fill('Понеділок\nСереда\nП’ятниця');
+  await capture(boss, 'poll-form');
+  await boss.getByRole('button', { name: 'Надіслати' }).click();
+  await toast(boss, 'Опитування надіслано');
+  await olha.goto('/app/');
+  await olha.getByRole('button', { name: 'Середа' }).click();
+  await toast(olha, 'Голос прийнято');
+  await olha.goto('/app/polls');
+  await expect(olha.getByRole('button', { name: /Середа 100%/ })).toHaveAttribute('aria-pressed', 'true');
+  await capture(olha, 'poll');
+  await boss.getByRole('button', { name: 'Закрити опитування' }).click();
+  await boss.getByRole('button', { name: 'Закрити', exact: true }).last().click();
+  await toast(boss, 'Опитування закрито');
+  await expect(boss.getByText('1 голос, анонімне, закрито')).toBeVisible();
+});
+
 test('errors and lost connection can be retried', async ({ browser }) => {
   const stranger = await open(browser, 9, '', { data: '' });
   await expect(stranger.getByRole('alert')).toContainText('меню бота');

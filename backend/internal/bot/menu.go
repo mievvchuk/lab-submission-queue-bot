@@ -33,6 +33,7 @@ var commands = []struct{ name, text string }{
 	{"tomorrow", "Розклад на завтра"},
 	{"week", "Розклад на тиждень"},
 	{"remaining", "Скільки пар лишилося"},
+	{"polls", "Опитування групи"},
 	{"group", "Моя група"},
 	{"profile", "Профіль і підгрупа"},
 	{"app", "Відкрити Mini App"},
@@ -61,7 +62,7 @@ type handler func(ctx context.Context, r *request) error
 func (b *Bot) command(name string) handler {
 	return map[string]handler{
 		"start": b.home, "menu": b.home, "cancel": b.home, "queue": b.queueList, "queues": b.queueList, "grades": b.grades, "labs": b.labs,
-		"today": b.today, "tomorrow": b.tomorrow, "week": b.week, "remaining": b.remaining, "group": b.group, "profile": b.profile, "subgroup": b.askSubgroup,
+		"today": b.today, "tomorrow": b.tomorrow, "week": b.week, "remaining": b.remaining, "polls": b.pollList, "group": b.group, "profile": b.profile, "subgroup": b.askSubgroup,
 		"app": b.openApp, "help": b.help, "bug": b.askReport, "admin": b.openAdmin,
 	}[name]
 }
@@ -73,7 +74,7 @@ func (b *Bot) action(name string) handler {
 		"qs": b.savePlan, "qx": b.leave, "qd": b.pickPassed, "qc": b.complete, "qf": b.finish, "qw": b.wish, "qo": b.swapList,
 		"so": b.offerSwap, "sa": b.acceptSwap, "sd": b.declineSwap, "qa": b.turn, "ask": b.confirm,
 		"m": b.manage, "mn": b.next, "ml": b.lesson, "mt": b.state, "mr": b.restart, "me": b.managedEntry, "mc": b.manageEntry,
-		"iy": b.publishImport, "in": b.rejectImport, "cp": b.decideProposal, "sr": b.remaining,
+		"iy": b.publishImport, "in": b.rejectImport, "cp": b.decideProposal, "sr": b.remaining, "v": b.vote, "vl": b.pollList, "vo": b.pollCard,
 		"g": b.grades, "l": b.labs, "h": b.history, "s": b.week, "d": b.today, "d1": b.tomorrow,
 		"p": b.profile, "pn": b.askName, "pg": b.askSubgroup, "sg": b.saveSubgroup, "ps": b.settings, "pr": b.askReport, "help": b.help,
 	}[name]
@@ -91,6 +92,9 @@ func (b *Bot) route(ctx context.Context, r *request) error {
 		return next(ctx, r)
 	}
 
+	if r.groupID != 0 {
+		return b.linkGroup(ctx, r)
+	}
 	name := menuCommands[r.text]
 	if text, ok := strings.CutPrefix(r.text, "/"); ok {
 		// Команда може мати назву бота або параметр: /start@bot login.
@@ -208,7 +212,7 @@ func (b *Bot) openAdmin(ctx context.Context, r *request) error {
 	if err := r.student.RequireAdmin(); err != nil {
 		return err
 	}
-	return b.show(ctx, r, "🛡 <b>Керування</b>\nВиклик студентів — у картці черги. Студенти, предмети, лабораторні та звернення — у Mini App.\n\nФото таблиці замін надішліть просто в цей чат.",
+	return b.show(ctx, r, "🛡 <b>Керування</b>\nВиклик студентів — у картці черги. Студенти, предмети, лабораторні, звернення й опитування — у Mini App.\n\nФото таблиці замін надішліть просто в цей чат.",
 		buttons{{button("📋 Черги", "ql")}, {app("🛡 Відкрити керування", "admin")}})
 }
 

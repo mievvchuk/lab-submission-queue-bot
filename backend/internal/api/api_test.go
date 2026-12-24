@@ -32,6 +32,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/testdb"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/polls"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/recognition"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
@@ -103,7 +104,7 @@ func newApp(t *testing.T) *app {
 		Ready: base.Ready, Auth: auth.NewService(base, botToken), Students: roster, Queues: queues,
 		Grades: grades.NewService(base, store, time.UTC), Schedule: timetable,
 		Catalog: store, Admin: admin.NewService(base, roster, queues, store),
-		Imports: imports.NewService(base, store, timetable, recognition.New(recognition.Settings{Provider: recognition.Gemini}, "ТЕСТ-1"), "ТЕСТ-1", "test_channel", ownerID, time.UTC), Events: events, Origin: origin, Group: "ТЕСТ-1",
+		Imports: imports.NewService(base, store, timetable, recognition.New(recognition.Settings{Provider: recognition.Gemini}, "ТЕСТ-1"), "ТЕСТ-1", "test_channel", ownerID, time.UTC), Polls: polls.NewService(base, time.UTC, 0), Events: events, Origin: origin, Group: "ТЕСТ-1",
 		Web: fstest.MapFS{"index.html": {Data: []byte("<title>app</title>")}, "assets/a.js": {Data: []byte("1")}},
 	})}
 }
@@ -372,6 +373,26 @@ func TestSubjectsAndProposals(t *testing.T) {
 	}
 	student.refused(http.StatusForbidden, "DELETE", "/api/admin/subjects/1", nil)
 	student.refused(http.StatusForbidden, "DELETE", "/api/admin/subjects/1/teachers/1", nil)
+}
+
+func TestPolls(t *testing.T) {
+	a := newApp(t)
+	boss, student := a.register(ownerID, "Власник Бота"), a.register(7, "Коваль Ольга")
+	draft := object{"question": "Коли зручно?", "options": []string{"Зранку", "Ввечері"}, "anonymous": true, "multiple": false, "group": false, "minutes": 60}
+	student.refused(http.StatusForbidden, "POST", "/api/admin/polls", draft)
+	call[any](boss, "POST", "/api/admin/polls", draft)
+	list := call[[]polls.Poll](student, "GET", "/api/polls", nil)
+	if len(list) != 1 || !list[0].Active || list[0].Results || list[0].ClosesAt == nil {
+		t.Fatalf("unexpected polls: %+v", list)
+	}
+	path := fmt.Sprintf("/api/polls/%d/vote", list[0].ID)
+	if voted := call[polls.Poll](student, "POST", path, object{"option": 1}); !voted.Options[1].Mine || voted.Total != 1 {
+		t.Errorf("unexpected vote: %+v", voted)
+	}
+	student.refused(http.StatusBadRequest, "POST", path, object{"option": 2})
+	student.refused(http.StatusForbidden, "POST", fmt.Sprintf("/api/admin/polls/%d/close", list[0].ID), nil)
+	call[any](boss, "POST", fmt.Sprintf("/api/admin/polls/%d/close", list[0].ID), nil)
+	student.refused(http.StatusConflict, "POST", path, object{"option": 0})
 }
 
 func TestTimetableEditing(t *testing.T) {

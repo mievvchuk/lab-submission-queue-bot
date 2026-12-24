@@ -11,6 +11,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/catalog"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/polls"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
@@ -26,6 +27,7 @@ type Dependencies struct {
 	Catalog  *catalog.Store
 	Admin    *admin.Service
 	Imports  *imports.Service
+	Polls    *polls.Service
 	Events   *Hub
 	Origin   string       // Адреса Mini App: зміни з інших сайтів відхиляються.
 	Group    string       // Назва групи для показу.
@@ -110,6 +112,10 @@ func (s *server) routes() []route {
 
 		{"POST /api/reports", s.student(s.sendReport)},
 		{"POST /api/proposals", s.student(s.propose)},
+		{"GET /api/polls", s.student(s.polls)},
+		{"POST /api/polls/{id}/vote", s.student(s.vote)},
+		{"POST /api/admin/polls", s.student(s.createPoll)},
+		{"POST /api/admin/polls/{id}/close", s.student(s.closePoll)},
 		{"GET /api/events", http.HandlerFunc(s.events)},
 
 		{"GET /api/admin/students", s.student(s.people)},

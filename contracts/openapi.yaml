@@ -586,6 +586,52 @@ paths:
       responses:
         '204': { description: Збережено }
         default: { $ref: '#/components/responses/Error' }
+  /api/polls:
+    get:
+      operationId: listPolls
+      summary: Активні та останні закриті опитування
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Poll' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/polls/{id}/vote:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: vote
+      summary: Обрати варіант або скасувати вибір
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Vote' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Poll' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/polls:
+    post:
+      operationId: createPoll
+      summary: Створити опитування (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/PollDraft' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/polls/{id}/close:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: closePoll
+      summary: Закрити опитування достроково (координатор)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
   /api/proposals:
     post:
       operationId: propose
@@ -1075,6 +1121,47 @@ components:
       properties:
         name: { type: string }
         archived: { type: boolean }
+    PollOption:
+      type: object
+      additionalProperties: false
+      required: [text, votes, mine, voters]
+      properties:
+        text: { type: string }
+        votes: { type: integer }
+        mine: { type: boolean }
+        voters: { type: array, items: { type: string } }
+    Poll:
+      type: object
+      additionalProperties: false
+      required: [id, question, options, anonymous, multiple, group, active, closesAt, results, total]
+      properties:
+        id: { type: integer }
+        question: { type: string }
+        options: { type: array, items: { $ref: '#/components/schemas/PollOption' } }
+        anonymous: { type: boolean }
+        multiple: { type: boolean }
+        group: { type: boolean, description: Опитування надіслано в чат групи. }
+        active: { type: boolean }
+        closesAt: { type: string, format: date-time, nullable: true }
+        results: { type: boolean, description: Підсумки видно після голосування або закриття. }
+        total: { type: integer, description: Скільки людей проголосувало. }
+    PollDraft:
+      type: object
+      additionalProperties: false
+      required: [question, options, anonymous, multiple, group, minutes]
+      properties:
+        question: { type: string }
+        options: { type: array, items: { type: string } }
+        anonymous: { type: boolean }
+        multiple: { type: boolean }
+        group: { type: boolean }
+        minutes: { type: integer, description: 0 — без терміну. }
+    Vote:
+      type: object
+      additionalProperties: false
+      required: [option]
+      properties:
+        option: { type: integer }
     Lesson:
       type: object
       additionalProperties: false

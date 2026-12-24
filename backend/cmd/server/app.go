@@ -22,6 +22,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/jobs"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/notifications"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/polls"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/recognition"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
@@ -52,8 +53,9 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	drafts := imports.NewService(base, store, timetable, recognition.New(cfg.Recognition, cfg.StudentGroup),
 		cfg.StudentGroup, cfg.Channel, cfg.OwnerID, cfg.Location)
 	office := admin.NewService(base, roster, queues, store)
+	surveys := polls.NewService(base, cfg.Location, cfg.GroupChatID)
 	telegram, err := bot.New(bot.Dependencies{
-		Base: base, Students: roster, Queues: queues, Grades: journal, Schedule: timetable, Catalog: store, Admin: office, Imports: drafts,
+		Base: base, Students: roster, Queues: queues, Grades: journal, Schedule: timetable, Catalog: store, Admin: office, Imports: drafts, Polls: surveys,
 		Token: cfg.BotToken, Secret: cfg.WebhookSecret, MiniAppURL: cfg.MiniAppURL, Group: cfg.StudentGroup, Location: cfg.Location, ServerURL: cfg.TelegramURL,
 	})
 	if err != nil {
@@ -61,7 +63,7 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	}
 	deps := api.Dependencies{
 		Ready: base.Ready, Auth: auth.NewService(base, cfg.BotToken), Students: roster, Queues: queues, Grades: journal,
-		Schedule: timetable, Catalog: store, Admin: office, Imports: drafts, Events: events, Origin: cfg.PublicOrigin(), Group: cfg.StudentGroup,
+		Schedule: timetable, Catalog: store, Admin: office, Imports: drafts, Polls: surveys, Events: events, Origin: cfg.PublicOrigin(), Group: cfg.StudentGroup,
 		Web: webFiles(cfg.WebDir),
 	}
 	if cfg.BotMode == config.BotWebhook {
@@ -75,7 +77,7 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	}
 	return &application{handler: api.NewRouter(deps), events: events, bot: telegram, jobs: &jobs.Jobs{
 		Base: base, Queues: queues, Schedule: timetable, Grades: journal, Worker: notifications.NewWorker(base, telegram),
-		Sender: telegram, Location: cfg.Location, Imports: drafts, Files: telegram, ChannelInterval: channelInterval(cfg), Alerts: alarm,
+		Sender: telegram, Location: cfg.Location, Imports: drafts, Files: telegram, ChannelInterval: channelInterval(cfg), Alerts: alarm, Polls: surveys,
 	}}, nil
 }
 
