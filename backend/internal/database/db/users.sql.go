@@ -155,6 +155,44 @@ func (q *Queries) GetUserByID(ctx context.Context, id int32) (User, error) {
 	return i, err
 }
 
+const getViewer = `-- name: GetViewer :one
+SELECT u.id, u.telegram_id, u.full_name, u.is_blocked, u.created_at, u.deleted_at, u.subgroup, u.subgroup_prompted, u.banned_until, u.notify_schedule, u.notify_swaps, u.notify_labs, u.share_journal, (a.telegram_id IS NOT NULL)::boolean AS is_admin, a.role,
+       (EXISTS (SELECT 1 FROM bot_state b WHERE b.key = 'maintenance_mode' AND b.value = '1'))::boolean AS maintenance
+FROM users u LEFT JOIN admins a ON a.telegram_id = u.telegram_id WHERE u.telegram_id = $1
+`
+
+type GetViewerRow struct {
+	User        User
+	IsAdmin     bool
+	Role        *string
+	Maintenance bool
+}
+
+// Усе потрібне для перевірки доступу одним запитом: база може бути в іншому регіоні.
+func (q *Queries) GetViewer(ctx context.Context, telegramID int64) (GetViewerRow, error) {
+	row := q.db.QueryRow(ctx, getViewer, telegramID)
+	var i GetViewerRow
+	err := row.Scan(
+		&i.User.ID,
+		&i.User.TelegramID,
+		&i.User.FullName,
+		&i.User.IsBlocked,
+		&i.User.CreatedAt,
+		&i.User.DeletedAt,
+		&i.User.Subgroup,
+		&i.User.SubgroupPrompted,
+		&i.User.BannedUntil,
+		&i.User.NotifySchedule,
+		&i.User.NotifySwaps,
+		&i.User.NotifyLabs,
+		&i.User.ShareJournal,
+		&i.IsAdmin,
+		&i.Role,
+		&i.Maintenance,
+	)
+	return i, err
+}
+
 const insertPlaceholder = `-- name: InsertPlaceholder :one
 INSERT INTO users (telegram_id, full_name)
 SELECT LEAST(COALESCE(MIN(telegram_id), 0), 0) - 1, $1::text FROM users

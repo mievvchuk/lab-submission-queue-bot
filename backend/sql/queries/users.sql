@@ -67,3 +67,9 @@ WHERE id = sqlc.arg(id) AND banned_until = sqlc.arg(banned_until)::text AND is_b
 -- name: ListActiveEntriesOfUser :many
 SELECT e.id, e.session_id FROM queue_entries e JOIN queue_sessions s ON s.id = e.session_id
 WHERE e.user_id = sqlc.arg(user_id)::int AND e.status = 'active' AND s.status <> 'archived' ORDER BY e.session_id;
+
+-- name: GetViewer :one
+-- Усе потрібне для перевірки доступу одним запитом: база може бути в іншому регіоні.
+SELECT sqlc.embed(u), (a.telegram_id IS NOT NULL)::boolean AS is_admin, a.role,
+       (EXISTS (SELECT 1 FROM bot_state b WHERE b.key = 'maintenance_mode' AND b.value = '1'))::boolean AS maintenance
+FROM users u LEFT JOIN admins a ON a.telegram_id = u.telegram_id WHERE u.telegram_id = $1;
