@@ -3,6 +3,8 @@ package students
 
 import (
 	"context"
+	"fmt"
+	"html"
 	"regexp"
 	"strings"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/apperr"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/db"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/notifications"
 )
 
 // CodeRegistration підказує Mini App показати форму реєстрації.
@@ -121,13 +124,36 @@ func (s *Service) Register(ctx context.Context, telegramID int64, fullName strin
 		if err := q.LockRoster(ctx); err != nil {
 			return err
 		}
-		user, err = s.register(ctx, q, telegramID, name)
-		return err
+		if user, err = s.register(ctx, q, telegramID, name); err != nil {
+			return err
+		}
+		return s.announce(ctx, q, user)
 	})
 	if err != nil {
 		return Student{}, err
 	}
 	return s.Viewer(ctx, user.TelegramID)
+}
+
+// announce повідомляє координаторів: вони можуть помітити чужу людину або помилку в імені.
+func (s *Service) announce(ctx context.Context, q *db.Queries, user db.User) error {
+	admins, err := q.ListAdmins(ctx)
+	if err != nil {
+		return err
+	}
+	for _, admin := range admins {
+		if admin.TelegramID == user.TelegramID {
+			continue
+		}
+		err := notifications.Queue(ctx, q, notifications.Message{
+			TelegramID: admin.TelegramID, Key: fmt.Sprintf("registered:%d:%d", user.ID, admin.TelegramID),
+			Body: "🆕 Новий студент: <b>" + html.EscapeString(user.FullName) + "</b>",
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) register(ctx context.Context, q *db.Queries, telegramID int64, name string) (db.User, error) {
