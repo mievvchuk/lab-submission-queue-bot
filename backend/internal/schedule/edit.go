@@ -278,7 +278,7 @@ func (s *Service) readChanges(ctx context.Context, q *db.Queries, day time.Time)
 	return result, nil
 }
 
-// SaveChanges замінює весь перелік замін дня. Вилучені заміни лишаються в базі як архівні.
+// SaveChanges замінює весь перелік замін дня.
 func (s *Service) SaveChanges(ctx context.Context, actor students.Student, date, known string, changes []Replacement) error {
 	day, err := s.parse(date)
 	if err != nil {
@@ -300,7 +300,7 @@ func (s *Service) SaveChanges(ctx context.Context, actor students.Student, date,
 }
 
 func (s *Service) writeChanges(ctx context.Context, q *db.Queries, current Changes, changes []Replacement) error {
-	if err := q.ArchiveReplacements(ctx, db.ArchiveReplacementsParams{GroupName: s.group, Date: current.Date}); err != nil {
+	if err := q.DeleteReplacements(ctx, db.DeleteReplacementsParams{GroupName: s.group, Date: current.Date}); err != nil {
 		return err
 	}
 	for _, change := range changes {

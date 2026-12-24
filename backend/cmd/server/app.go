@@ -48,6 +48,7 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	}
 	journal := grades.NewService(base, store, cfg.Location)
 	timetable := schedule.NewService(base, store, cfg.StudentGroup, cfg.Location)
+	timetable.SemesterEnd = cfg.SemesterEnd
 	drafts := imports.NewService(base, store, timetable, recognition.New(cfg.Recognition, cfg.StudentGroup),
 		cfg.StudentGroup, cfg.Channel, cfg.OwnerID, cfg.Location)
 	office := admin.NewService(base, roster, queues, store)

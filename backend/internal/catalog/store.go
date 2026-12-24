@@ -5,7 +5,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/apperr"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/db"
 )
@@ -41,35 +40,6 @@ func (s *Store) Invalidate() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cached = nil
-}
-
-// SaveLab додає або змінює лабораторну. Права перевіряє викликач.
-func SaveLab(ctx context.Context, q *db.Queries, current *Catalog, subjectID int32, lab Lab) error {
-	if _, ok := current.Subject(subjectID); !ok {
-		return apperr.New(apperr.NotFound, "Предмет не знайдено.")
-	}
-	if lab.Number < 1 || lab.Number > 100 || len([]rune(lab.Title)) > 100 {
-		return apperr.New(apperr.Invalid, "Номер лабораторної — від 1 до 100, назва — до 100 символів.")
-	}
-	if lab.MaxMinutes < MinMinutes || lab.MaxMinutes > 600 || lab.MinMinutes != 0 && (lab.MinMinutes < MinMinutes || lab.MinMinutes > lab.MaxMinutes) {
-		return apperr.New(apperr.Invalid, "Час на лабораторну — від %d до 600 хвилин.", MinMinutes)
-	}
-	isNew := true
-	for _, existing := range current.Labs(subjectID) {
-		isNew = isNew && existing.Number != lab.Number
-	}
-	if isNew && len(current.Labs(subjectID)) >= maxLabs {
-		return apperr.New(apperr.Invalid, "У предметі може бути не більше %d лабораторних.", maxLabs)
-	}
-	params := db.SaveLabParams{SubjectID: subjectID, Number: int32(lab.Number), MaxMinutes: int32(lab.MaxMinutes)}
-	if lab.Title != "" {
-		params.Title = &lab.Title
-	}
-	if lab.MinMinutes != 0 {
-		low := int32(lab.MinMinutes)
-		params.MinMinutes = &low
-	}
-	return q.SaveLab(ctx, params)
 }
 
 func load(ctx context.Context, q *db.Queries) (*Catalog, error) {
@@ -114,7 +84,7 @@ func (c *Catalog) loadSubjects(ctx context.Context, q *db.Queries) error {
 	rows, err := q.ListSubjectTeachers(ctx)
 	for _, row := range rows {
 		if last := len(c.Subjects) - 1; last < 0 || c.Subjects[last].ID != row.SubjectID {
-			c.Subjects = append(c.Subjects, Subject{ID: row.SubjectID, Name: row.Subject})
+			c.Subjects = append(c.Subjects, Subject{ID: row.SubjectID, Name: row.Subject, Archived: row.IsArchived})
 		}
 		current := &c.Subjects[len(c.Subjects)-1]
 		current.Teachers = append(current.Teachers, Teacher{ID: row.TeacherID, Name: row.Teacher})

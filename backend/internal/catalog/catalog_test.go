@@ -120,15 +120,14 @@ func TestCourseworkFirstOnlyInsideWindow(t *testing.T) {
 }
 
 func TestSaveLabValidatesAndInvalidates(t *testing.T) {
-	store, c := loaded(t)
+	store, _ := loaded(t)
 	ctx := t.Context()
 	save := func(subject int32, lab Lab) error {
-		return store.base.Tx(ctx, func(q *db.Queries) error { return SaveLab(ctx, q, c, subject, lab) })
+		return edit(t, store, func(e *Editor) error { return e.SaveLab(ctx, subject, lab) })
 	}
 	if err := save(3, Lab{Number: 1, Title: "Нова", MaxMinutes: 30}); err != nil {
 		t.Fatal(err)
 	}
-	store.Invalidate()
 	updated, err := store.Get(ctx)
 	if err != nil || len(updated.Labs(3)) != 1 {
 		t.Fatalf("the new lab is not visible: %v, %v", updated.Labs(3), err)
@@ -143,5 +142,84 @@ func TestSaveLabValidatesAndInvalidates(t *testing.T) {
 	}
 	if save(404, Lab{Number: 1, MaxMinutes: 30}) == nil {
 		t.Error("an unknown subject must be rejected")
+	}
+}
+
+func edit(t *testing.T, store *Store, act func(e *Editor) error) error {
+	t.Helper()
+	defer store.Invalidate()
+	return store.base.Tx(t.Context(), func(q *db.Queries) error {
+		editor, err := Edit(t.Context(), q)
+		if err != nil {
+			return err
+		}
+		return act(editor)
+	})
+}
+
+func TestSubjectChanges(t *testing.T) {
+	store, before := loaded(t)
+	ctx := t.Context()
+	must := func(act func(e *Editor) error) *Catalog {
+		t.Helper()
+		if err := edit(t, store, act); err != nil {
+			t.Fatal(err)
+		}
+		c, err := store.Get(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	first := before.Subjects[0]
+	c := must(func(e *Editor) error { return e.AddSubject(ctx, " Новий предмет ", first.Teachers[0].Name) })
+	added := c.Subjects[len(c.Subjects)-1]
+	if added.Name != "Новий предмет" || added.Teachers[0].ID != first.Teachers[0].ID {
+		t.Fatalf("unexpected subject: %+v", added)
+	}
+	c = must(func(e *Editor) error { return e.AddTeacher(ctx, added.ID, "Вигаданий А.Б.") })
+	if added, _ = c.Subject(added.ID); len(added.Teachers) != 2 {
+		t.Fatalf("unexpected teachers: %+v", added.Teachers)
+	}
+
+	key := before.Key(first.Name)
+	c = must(func(e *Editor) error { return e.RenameSubject(ctx, first.ID, "Інша назва") })
+	if c.Key("Інша назва") != key || c.Key(first.Name) != key {
+		t.Error("grades and the timetable lost the renamed subject")
+	}
+	if len(c.GradeSubject("Інша назва").Works) != len(before.GradeSubject(first.Name).Works) {
+		t.Error("the journal layout was lost")
+	}
+	c = must(func(e *Editor) error { return e.RenameSubject(ctx, first.ID, first.Name) })
+	if c.Key(first.Name) != key {
+		t.Error("the old name does not work any more")
+	}
+
+	for name, act := range map[string]func(e *Editor) error{
+		"same name": func(e *Editor) error {
+			return e.AddSubject(ctx, "новий ПРЕДМЕТ", "Вигаданий А.Б.")
+		},
+		"taken name":          func(e *Editor) error { return e.RenameSubject(ctx, added.ID, first.Name) },
+		"short name":          func(e *Editor) error { return e.AddSubject(ctx, "А", "Вигаданий А.Б.") },
+		"no teacher":          func(e *Editor) error { return e.AddSubject(ctx, "Ще один", " ") },
+		"same teacher":        func(e *Editor) error { return e.AddTeacher(ctx, added.ID, "вигаданий а.б.") },
+		"unknown subject":     func(e *Editor) error { return e.AddTeacher(ctx, 404, "Вигаданий А.Б.") },
+		"delete not archived": func(e *Editor) error { return e.DeleteSubject(ctx, added.ID) },
+	} {
+		if edit(t, store, act) == nil {
+			t.Errorf("%s must be rejected", name)
+		}
+	}
+	must(func(e *Editor) error { return e.RemoveTeacher(ctx, added.ID, added.Teachers[0].ID) })
+	if edit(t, store, func(e *Editor) error { return e.RemoveTeacher(ctx, added.ID, added.Teachers[1].ID) }) == nil {
+		t.Error("the last teacher was removed")
+	}
+	c = must(func(e *Editor) error { return e.SetArchived(ctx, added.ID, true) })
+	if len(c.Active()) != len(c.Subjects)-1 {
+		t.Error("an archived subject is still active")
+	}
+	c = must(func(e *Editor) error { return e.DeleteSubject(ctx, added.ID) })
+	if _, ok := c.Subject(added.ID); ok {
+		t.Error("the subject was not deleted")
 	}
 }

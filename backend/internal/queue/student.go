@@ -27,6 +27,9 @@ func (s *Service) Create(ctx context.Context, student students.Student, subjectI
 	if !known || !assigned {
 		return 0, apperr.New(apperr.NotFound, "Такого предмета або викладача немає в переліку.")
 	}
+	if subject.Archived {
+		return 0, apperr.New(apperr.Conflict, "Предмет «%s» в архіві: нові черги для нього не створюють.", subject.Name)
+	}
 	if snapshot.IsCoursework(subjectID) {
 		kind = catalog.Consultation
 	}

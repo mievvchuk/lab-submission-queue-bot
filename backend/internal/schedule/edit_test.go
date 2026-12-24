@@ -102,7 +102,7 @@ func TestSaveSlotRejectsBadInput(t *testing.T) {
 }
 
 func TestSaveChanges(t *testing.T) {
-	s, base := newEditor(t)
+	s, _ := newEditor(t)
 	start := s.must(t, monday)
 	if len(start.Planned) != 1 || len(start.Replacements) != 0 {
 		t.Fatalf("unexpected day: %+v", start)
@@ -125,14 +125,6 @@ func TestSaveChanges(t *testing.T) {
 	}
 	if left := save(Replacement{Pair: 2, Subject: "Заміна"}); len(left.Replacements) != 1 || left.Replacements[0].Room != "" {
 		t.Errorf("unexpected replacements: %+v", left.Replacements)
-	}
-	var archived int
-	var old string
-	if err := base.Pool.QueryRow(t.Context(), "SELECT count(*), min(old_subject) FROM replacements WHERE date = $1 AND is_archived", monday).Scan(&archived, &old); err != nil {
-		t.Fatal(err)
-	}
-	if archived != 2 || old != "Тестовий модуль Гама" {
-		t.Errorf("removed changes must stay archived: %d, %q", archived, old)
 	}
 	if other := s.must(t, "2027-01-04"); len(other.Replacements) != 0 {
 		t.Error("another day was changed")

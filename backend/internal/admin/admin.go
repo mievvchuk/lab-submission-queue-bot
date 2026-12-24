@@ -193,34 +193,6 @@ func (s *Service) DeletePerson(ctx context.Context, actor students.Student, user
 	})
 }
 
-// SaveLab додає або змінює лабораторну предмета.
-func (s *Service) SaveLab(ctx context.Context, actor students.Student, subjectID int32, lab catalog.Lab) error {
-	return s.changeLab(ctx, actor, "save_lab", subjectID, lab.Number, func(q *db.Queries, current *catalog.Catalog) error {
-		lab.Title = strings.TrimSpace(lab.Title)
-		return catalog.SaveLab(ctx, q, current, subjectID, lab)
-	})
-}
-
-func (s *Service) DeleteLab(ctx context.Context, actor students.Student, subjectID int32, number int) error {
-	return s.changeLab(ctx, actor, "delete_lab", subjectID, number, func(q *db.Queries, _ *catalog.Catalog) error {
-		deleted, err := q.DeleteLab(ctx, db.DeleteLabParams{SubjectID: subjectID, Number: int32(number)})
-		if err == nil && deleted == 0 {
-			err = apperr.New(apperr.NotFound, "Лабораторну не знайдено.")
-		}
-		return err
-	})
-}
-
-func (s *Service) changeLab(ctx context.Context, actor students.Student, action string, subjectID int32, number int, act func(*db.Queries, *catalog.Catalog) error) error {
-	current, err := s.catalog.Get(ctx)
-	if err != nil {
-		return err
-	}
-	err = s.change(ctx, actor, action, fmt.Sprintf("%d: %d", subjectID, number), func(q *db.Queries) error { return act(q, current) })
-	s.catalog.Invalidate()
-	return err
-}
-
 // Maintenance закриває доступ студентам на час технічних робіт. Місця в чергах зберігаються.
 func (s *Service) Maintenance(ctx context.Context, actor students.Student, enabled bool) error {
 	if err := actor.RequireOwner(); err != nil {

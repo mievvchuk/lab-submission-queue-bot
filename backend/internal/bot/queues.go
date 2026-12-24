@@ -49,7 +49,19 @@ func (b *Bot) showQueue(ctx context.Context, r *request, id int32) error {
 	if err != nil {
 		return err
 	}
-	return b.show(ctx, r, b.queueText(item), queueButtons(item, r.student.Admin))
+	text := b.queueText(item)
+	if item.Type == catalog.Lesson {
+		rows, err := b.Schedule.Remaining(ctx)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if row.SubjectID == item.SubjectID && row.Count != nil && *row.Count > 0 {
+				text += "\n\n🔢 Пар лишилося: " + left(row)
+			}
+		}
+	}
+	return b.show(ctx, r, text, queueButtons(item, r.student.Admin))
 }
 
 func (b *Bot) queueText(item queue.Queue) string {
@@ -169,7 +181,7 @@ func (b *Bot) newQueue(ctx context.Context, r *request) error {
 	switch {
 	case !chosen:
 		text += "Оберіть предмет:"
-		for _, item := range snapshot.Subjects {
+		for _, item := range snapshot.Active() {
 			rows = append(rows, []Button{button(item.Name, "qn", item.ID)})
 		}
 	case r.id(2) == 0 && len(subject.Teachers) > 1:

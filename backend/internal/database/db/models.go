@@ -132,9 +132,10 @@ type CatalogSubgroup struct {
 }
 
 type CatalogSubject struct {
-	ID      int32
-	Name    string
-	Ordinal int32
+	ID         int32
+	Name       string
+	Ordinal    int32
+	IsArchived bool
 }
 
 type CatalogSupervisee struct {

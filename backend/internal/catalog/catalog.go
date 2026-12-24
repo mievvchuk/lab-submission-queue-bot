@@ -34,6 +34,7 @@ type Teacher struct {
 type Subject struct {
 	ID       int32
 	Name     string
+	Archived bool // Нових черг немає, журнал та історія лишаються.
 	Teachers []Teacher
 }
 
@@ -89,6 +90,11 @@ func (c *Catalog) Subject(id int32) (Subject, bool) {
 		return Subject{}, false
 	}
 	return c.Subjects[index], true
+}
+
+// Active — предмети, для яких можна створювати черги.
+func (c *Catalog) Active() []Subject {
+	return slices.DeleteFunc(slices.Clone(c.Subjects), func(s Subject) bool { return s.Archived })
 }
 
 func (s Subject) Teacher(id int32) (Teacher, bool) {

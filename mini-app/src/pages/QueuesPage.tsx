@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { api, read, type Schema } from '../api/client';
 import { loadQueues, loadSubjects } from '../api/requests';
-import { Button, Dialog, Empty, Loaded, Page, Row, Sheet } from '../components/ui';
+import { Button, Dialog, Empty, LinkButton, Loaded, Page, Row, Sheet } from '../components/ui';
 import { useSession } from '../hooks/profile';
 import { navigate } from '../hooks/router';
 import { useAction } from '../hooks/useAction';
 import { useLive } from '../hooks/useLive';
 import { useResource } from '../hooks/useResource';
 import { plural } from '../utils/format';
+import { ProposalForm } from './ProposalForm';
 
 export function QueuesPage() {
   const { profile } = useSession();
@@ -67,14 +68,44 @@ function CreateQueue() {
   const subjects = useResource('subjects', loadSubjects);
   const [subject, setSubject] = useState<Schema['Subject']>();
   const [teacherID, setTeacherID] = useState<number>();
+  const [proposing, setProposing] = useState(false);
   const { busy, run } = useAction();
   const create = (type: Schema['QueueType']) => {
     if (!subject || !teacherID) return;
     void run(async () => {
-      const queue = await read(api.POST('/api/queues', { body: { subjectId: subject.id, teacherId: teacherID, type } }));
+      const queue = await read(
+        api.POST('/api/queues', {
+          body: { subjectId: subject.id, teacherId: teacherID, type },
+        }),
+      );
       navigate(`queues/${queue.id}`);
     }, 'Чергу відкрито');
   };
+  if (proposing) {
+    return (
+      <>
+        <p className="mb-4 text-muted">Власник бота перевірить пропозицію. Відповідь прийде в Telegram.</p>
+        <ProposalForm
+          subject={subject?.name}
+          action="Запропонувати"
+          busy={busy}
+          onSave={async (name, teacher) => {
+            const body = {
+              subjectId: subject?.id ?? 0,
+              subject: name,
+              teacher,
+            };
+            if (await run(async () => void (await read(api.POST('/api/proposals', { body }))), 'Пропозицію надіслано')) setProposing(false);
+          }}
+        />
+      </>
+    );
+  }
+  const propose = (text: string) => (
+    <div className="mt-3">
+      <LinkButton onClick={() => setProposing(true)}>{text}</LinkButton>
+    </div>
+  );
   if (subject && teacherID) {
     return (
       <>
@@ -87,6 +118,7 @@ function CreateQueue() {
             На консультації
           </Button>
         </div>
+        {propose('Приймає інший викладач?')}
       </>
     );
   }
@@ -99,25 +131,31 @@ function CreateQueue() {
             <Row key={teacher.id} title={teacher.name} note={teacher.subgroup > 0 && `${teacher.subgroup} підгрупа`} onClick={() => setTeacherID(teacher.id)} />
           ))}
         </Sheet>
+        {propose('Немає викладача?')}
       </>
     );
   }
   return (
-    <Loaded resource={subjects}>
-      {(list) => (
-        <Sheet>
-          {list.map((item) => (
-            <Row
-              key={item.id}
-              title={item.name}
-              onClick={() => {
-                setSubject(item);
-                setTeacherID(item.teachers.length === 1 ? item.teachers[0]?.id : undefined);
-              }}
-            />
-          ))}
-        </Sheet>
-      )}
-    </Loaded>
+    <>
+      <Loaded resource={subjects}>
+        {(list) => (
+          <Sheet>
+            {list
+              .filter((item) => !item.archived)
+              .map((item) => (
+                <Row
+                  key={item.id}
+                  title={item.name}
+                  onClick={() => {
+                    setSubject(item);
+                    setTeacherID(item.teachers.length === 1 ? item.teachers[0]?.id : undefined);
+                  }}
+                />
+              ))}
+          </Sheet>
+        )}
+      </Loaded>
+      {propose('Немає предмета?')}
+    </>
   );
 }

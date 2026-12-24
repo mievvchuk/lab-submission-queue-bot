@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { api, read, type Schema } from '../api/client';
+import { loadRemaining } from '../api/requests';
 import { PlanDialog, type Plan } from '../components/PlanDialog';
 import { Ticket } from '../components/Ticket';
 import { TurnActions } from '../components/TurnActions';
@@ -8,7 +9,7 @@ import { useSession } from '../hooks/profile';
 import { useAction } from '../hooks/useAction';
 import { useLive } from '../hooks/useLive';
 import { useResource } from '../hooks/useResource';
-import { formatDate, formatLabs, formatTime } from '../utils/format';
+import { formatDate, formatLabs, formatRemaining, formatTime } from '../utils/format';
 import { QueueControls } from './QueueControls';
 
 type Queue = Schema['Queue'];
@@ -72,6 +73,8 @@ export function QueuePage({ id }: { id: number }) {
 }
 
 function Details({ queue }: { queue: Queue }) {
+  const remaining = useResource('remaining', loadRemaining);
+  const left = queue.type === 'lesson' ? remaining.data?.find((item) => item.subjectId === queue.subjectId) : undefined;
   return (
     <div className="mb-4 text-muted">
       {!queue.mine && (
@@ -80,6 +83,7 @@ function Details({ queue }: { queue: Queue }) {
       <p>
         {queue.type === 'consultation' ? 'Консультація' : 'На парі'}. {queue.stateLabel}.
       </p>
+      {left && left.count !== null && left.count > 0 && <p>Пар лишилося: {formatRemaining(left.count, left.lastDate)}</p>}
       {queue.planned && (
         <p className="font-semibold text-content">
           Початок {formatDate(queue.planned.startsAt)} о {formatTime(queue.planned.startsAt)}, {queue.planned.minutes} хв

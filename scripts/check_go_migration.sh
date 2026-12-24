@@ -37,7 +37,11 @@ PY
 
 (cd backend && go build -o "$work/migrate" ./cmd/migrate)
 migrate() { DATABASE_URL="$(with_database "$1")" "$work/migrate" "$2"; }
-dump_data() { pg_dump "$(with_database "$legacy")" --data-only --inserts --exclude-table='goose_db_version*' | grep '^INSERT' | sort; }
+# Нову колонку catalog_subjects.is_archived прибираємо з порівняння: решта рядка має лишитися тією самою.
+dump_data() {
+  pg_dump "$(with_database "$legacy")" --data-only --inserts --exclude-table='goose_db_version*' | grep '^INSERT' |
+    sed -E '/^INSERT INTO public.catalog_subjects /s/, false\);$/);/' | sort
+}
 dump_schema() { pg_dump "$(with_database "$1")" --schema-only --no-owner | grep -Ev '^(--|\\|$)'; }
 # Порядок колонок залежить від віку бази й на роботу не впливає, тому рядки сортуються.
 normalize() { sed 's/,$//' | sort; }

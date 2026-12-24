@@ -52,6 +52,8 @@ type Day struct {
 }
 
 type Service struct {
+	SemesterEnd time.Time // Останній день занять; нульовий — без обмеження.
+
 	base     *database.DB
 	catalog  *catalog.Store
 	group    string

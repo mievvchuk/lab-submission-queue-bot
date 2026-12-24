@@ -57,7 +57,10 @@ func (d *DB) Close() { d.Pool.Close() }
 // Ready перевіряє з'єднання і те, що міграції Go-версії застосовано.
 func (d *DB) Ready(ctx context.Context) error {
 	var migrated bool
-	if err := d.Pool.QueryRow(ctx, "SELECT to_regclass('notifications') IS NOT NULL").Scan(&migrated); err != nil {
+	// Остання колонка, без якої запити не працюють.
+	const check = `SELECT to_regclass('notifications') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'catalog_subjects' AND column_name = 'is_archived')`
+	if err := d.Pool.QueryRow(ctx, check).Scan(&migrated); err != nil {
 		return err
 	}
 	if !migrated {

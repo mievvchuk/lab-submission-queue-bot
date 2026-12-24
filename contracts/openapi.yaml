@@ -135,6 +135,16 @@ paths:
           content:
             application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Day' } } }
         default: { $ref: '#/components/responses/Error' }
+  /api/schedule/remaining:
+    get:
+      operationId: listRemaining
+      summary: Скільки пар лишилося з кожного предмета
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Remaining' } } }
+        default: { $ref: '#/components/responses/Error' }
   /api/labs:
     get:
       operationId: getProgress
@@ -576,6 +586,104 @@ paths:
       responses:
         '204': { description: Збережено }
         default: { $ref: '#/components/responses/Error' }
+  /api/proposals:
+    post:
+      operationId: propose
+      summary: Запропонувати предмет або викладача
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ProposalCreate' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/proposals:
+    get:
+      operationId: listProposals
+      summary: Пропозиції студентів (власник)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Proposal' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/proposals/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: decideProposal
+      summary: Прийняти або відхилити пропозицію (власник)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ProposalDecision' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/remaining:
+    put:
+      operationId: saveRemaining
+      summary: Ввести кількість пар до кінця предмета (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/RemainingChange' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/subjects:
+    post:
+      operationId: addSubject
+      summary: Додати предмет (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SubjectCreate' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/subjects/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    patch:
+      operationId: updateSubject
+      summary: Перейменувати предмет (власник), перенести в архів або повернути (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SubjectChange' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteSubject
+      summary: Видалити архівний предмет (власник)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/subjects/{id}/teachers:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: addTeacher
+      summary: Додати викладача до предмета (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/NameRequest' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/subjects/{id}/teachers/{teacher}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+      - { name: teacher, in: path, required: true, schema: { type: integer } }
+    delete:
+      operationId: removeTeacher
+      summary: Відкріпити викладача від предмета (власник)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
   /api/admin/labs:
     put:
       operationId: saveLab
@@ -906,13 +1014,67 @@ components:
     Subject:
       type: object
       additionalProperties: false
-      required: [id, name, coursework, teachers, labs]
+      required: [id, name, coursework, archived, teachers, labs]
       properties:
         id: { type: integer }
         name: { type: string }
         coursework: { type: boolean }
+        archived: { type: boolean, description: Нових черг для предмета не створюють. }
         teachers: { type: array, items: { $ref: '#/components/schemas/SubjectTeacher' } }
         labs: { type: array, items: { $ref: '#/components/schemas/SubjectLab' } }
+    Remaining:
+      type: object
+      additionalProperties: false
+      required: [subject, subjectId, count, lastDate]
+      properties:
+        subject: { type: string }
+        subjectId: { type: integer }
+        count: { type: integer, nullable: true, description: null — число ще не введено. }
+        lastDate: { type: string, description: Дата останньої пари або порожній рядок. }
+    RemainingChange:
+      type: object
+      additionalProperties: false
+      required: [subject, count]
+      properties:
+        subject: { type: string }
+        count: { type: integer, nullable: true }
+    Proposal:
+      type: object
+      additionalProperties: false
+      required: [id, name, subjectId, subject, teacher]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        subjectId: { type: integer }
+        subject: { type: string }
+        teacher: { type: string }
+    ProposalCreate:
+      type: object
+      additionalProperties: false
+      required: [subjectId, subject, teacher]
+      properties:
+        subjectId: { type: integer, description: 0 — новий предмет. }
+        subject: { type: string }
+        teacher: { type: string }
+    ProposalDecision:
+      type: object
+      additionalProperties: false
+      required: [approve]
+      properties:
+        approve: { type: boolean }
+    SubjectCreate:
+      type: object
+      additionalProperties: false
+      required: [name, teacher]
+      properties:
+        name: { type: string }
+        teacher: { type: string }
+    SubjectChange:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        archived: { type: boolean }
     Lesson:
       type: object
       additionalProperties: false
