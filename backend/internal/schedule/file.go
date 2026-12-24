@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/apperr"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/db"
@@ -96,8 +98,8 @@ func readFile(days map[string]json.RawMessage) ([]BaseLesson, error) {
 		if err != nil {
 			return nil, wrong
 		}
-		for list, lessons := range lists {
-			for _, item := range lessons {
+		for _, list := range slices.Sorted(maps.Keys(lists)) { // Порядок паралельних занять не має бути випадковим.
+			for _, item := range lists[list] {
 				week := item.Week
 				if list != "" && list != "regular" {
 					week = list

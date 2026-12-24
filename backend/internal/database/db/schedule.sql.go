@@ -232,9 +232,10 @@ func (q *Queries) ListLessonTeachers(ctx context.Context) ([]ScheduleTeacher, er
 }
 
 const listLessons = `-- name: ListLessons :many
-SELECT id, day_key, week_type, pair, position, subject, teacher, room, lessons, start_time, end_time, note FROM schedule_lessons ORDER BY pair, position
+SELECT id, day_key, week_type, pair, position, subject, teacher, room, lessons, start_time, end_time, note FROM schedule_lessons ORDER BY pair, position, day_key, week_type, id
 `
 
+// Повний порядок потрібен для Revision: однакові дані мають давати однаковий відбиток.
 func (q *Queries) ListLessons(ctx context.Context) ([]ScheduleLesson, error) {
 	rows, err := q.db.Query(ctx, listLessons)
 	if err != nil {
