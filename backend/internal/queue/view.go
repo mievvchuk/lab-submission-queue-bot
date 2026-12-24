@@ -12,6 +12,8 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
 )
 
+const placesAfterEnd = 5 // Скільки місць пропонувати після останнього зайнятого.
+
 // Queue — черга очима конкретного студента. Бот і Mini App показують ті самі дані.
 type Queue struct {
 	ID           int32   `json:"id"`
@@ -32,7 +34,9 @@ type Queue struct {
 	Labs         []Lab   `json:"labs"`
 	Suggested    *Intent `json:"suggested"`
 	Lesson       *Lesson `json:"lesson"`
+	Planned      *Start  `json:"planned"`
 	Entries      []Entry `json:"entries"`
+	FreePlaces   []int   `json:"freePlaces"` // Місця, які можна обрати під час запису.
 }
 
 // Entry — місце в черзі. Порожнє ім'я означає вільне місце.
@@ -72,6 +76,12 @@ type Lesson struct {
 	TurnLabel  string     `json:"turnLabel"`
 	Deadline   *time.Time `json:"deadline"`
 	TurnEnds   *time.Time `json:"turnEnds"`
+}
+
+// Start — призначений початок консультації.
+type Start struct {
+	StartsAt time.Time `json:"startsAt"`
+	Minutes  int       `json:"minutes"`
 }
 
 // List повертає всі незавершені черги. Спершу ті, де студент уже записаний.
@@ -156,6 +166,10 @@ func (s *Service) views(ctx context.Context, student students.Student, sessions 
 			turns[row.SessionID] = append(turns[row.SessionID], row)
 		}
 	}
+	plans, err := s.planned(ctx, sessions)
+	if err != nil {
+		return nil, err
+	}
 	queues := make([]Queue, len(sessions))
 	for i, session := range sessions {
 		queue := describe(snapshot, session, student, done[session.SubjectID])
@@ -163,6 +177,7 @@ func (s *Service) views(ctx context.Context, student students.Student, sessions 
 		if run := lessons[session.ID]; run != nil {
 			queue.addLesson(run, turns[session.ID], student.ID, now)
 		}
+		queue.Planned = plans[session.ID]
 		queues[i] = queue
 	}
 	return queues, nil
@@ -174,7 +189,7 @@ func describe(snapshot *catalog.Catalog, session db.QueueSession, student studen
 	queue := Queue{
 		ID: session.ID, SubjectID: session.SubjectID, Subject: subject, ShortSubject: snapshot.ShortName(subject), Teacher: teacher,
 		Type: session.QueueType, State: state, StateLabel: state.Label(), Description: session.Description, Capacity: session.Capacity,
-		Subgroup: snapshot.Subgroup(session.SubjectID, session.TeacherID), Labs: []Lab{}, Entries: []Entry{},
+		Subgroup: snapshot.Subgroup(session.SubjectID, session.TeacherID), Labs: []Lab{}, Entries: []Entry{}, FreePlaces: []int{},
 	}
 	queue.Available = queue.Subgroup == 0 || queue.Subgroup == student.Subgroup
 	for _, lab := range snapshot.Labs(session.SubjectID) {
@@ -203,6 +218,9 @@ func (q *Queue) addEntries(rows []db.ListEntriesRow, turns []db.ListTurnsRow, st
 			entry.Name, entry.Status = *row.FullName, StatusOf(row.Status, turn)
 			entry.StatusLabel = entry.Status.Label()
 		}
+		if row.UserID == nil {
+			q.FreePlaces = append(q.FreePlaces, entry.Position)
+		}
 		if row.SwapWish != nil {
 			entry.Wish = *row.SwapWish
 		}
@@ -211,6 +229,9 @@ func (q *Queue) addEntries(rows []db.ListEntriesRow, turns []db.ListTurnsRow, st
 			q.Mine = &entry
 			q.Ahead = q.Count - 1
 		}
+	}
+	for place := len(rows) + 1; place <= min(len(rows)+placesAfterEnd, MaxPosition); place++ {
+		q.FreePlaces = append(q.FreePlaces, place)
 	}
 }
 

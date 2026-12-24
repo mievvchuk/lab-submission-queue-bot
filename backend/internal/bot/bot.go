@@ -49,6 +49,7 @@ type Dependencies struct {
 	Secret     string // Секрет вебхука.
 	MiniAppURL string // Закінчується на /app/; порожня, якщо Mini App ще не опубліковано.
 	Group      string
+	Location   *time.Location
 	ServerURL  string // Інша адреса Telegram API: потрібна тестам.
 }
 

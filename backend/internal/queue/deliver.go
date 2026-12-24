@@ -34,6 +34,9 @@ func (s *Service) DeliverTurns(ctx context.Context, sender notifications.Sender)
 		return err
 	}
 	for _, item := range due {
+		if s.alarm() {
+			return nil
+		}
 		if err := s.deliverTurn(ctx, sender, item.ID); err != nil {
 			return err
 		}

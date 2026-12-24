@@ -301,7 +301,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Почати здачу (координатор) */
+        /** Почати здачу або призначити початок консультації (координатор) */
         post: operations["startLesson"];
         /** Завершити здачу (координатор) */
         delete: operations["stopLesson"];
@@ -1191,7 +1191,14 @@ export interface components {
             labs: components["schemas"]["QueueLab"][];
             suggested: components["schemas"]["Intent"] | null;
             lesson: components["schemas"]["QueueLesson"] | null;
+            planned: components["schemas"]["PlannedStart"] | null;
             entries: components["schemas"]["QueueEntry"][];
+            freePlaces: number[];
+        };
+        PlannedStart: {
+            /** Format: date-time */
+            startsAt: string;
+            minutes: number;
         };
         QueueCreate: {
             subjectId: number;
@@ -1208,6 +1215,11 @@ export interface components {
         };
         LessonStart: {
             minutes: number;
+            /**
+             * Format: date-time
+             * @description Лише для консультації. Без поля здача починається одразу.
+             */
+            startsAt?: string;
         };
         Join: {
             labs: number[];

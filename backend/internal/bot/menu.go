@@ -68,7 +68,7 @@ func (b *Bot) command(name string) handler {
 // action знаходить обробник кнопки за першою частиною її даних.
 func (b *Bot) action(name string) handler {
 	return map[string]handler{
-		"menu": b.home, "ql": b.queueList, "q": b.queueCard, "qn": b.newQueue, "qj": b.join, "qp": b.pickLabs, "qm": b.pickMinutes,
+		"menu": b.home, "ql": b.queueList, "q": b.queueCard, "qn": b.newQueue, "qj": b.join, "qv": b.pickPlace, "qp": b.pickLabs, "qm": b.pickMinutes,
 		"qs": b.savePlan, "qx": b.leave, "qd": b.pickPassed, "qc": b.complete, "qf": b.finish, "qw": b.wish, "qo": b.swapList,
 		"so": b.offerSwap, "sa": b.acceptSwap, "sd": b.declineSwap, "qa": b.turn, "ask": b.confirm,
 		"m": b.manage, "mn": b.next, "ml": b.lesson, "mt": b.state, "mr": b.restart, "me": b.managedEntry, "mc": b.manageEntry,

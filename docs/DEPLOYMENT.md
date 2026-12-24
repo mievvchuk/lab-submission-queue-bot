@@ -55,6 +55,7 @@ docker compose up --build
 | `MINI_APP_URL` | `https://<новий сервіс>/app/` |
 | `WEBHOOK_SECRET` | Щонайменше 32 випадкові символи |
 | `RECOGNITION_PROVIDER`, `GEMINI_API_KEY` або `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_API_URL` | Ті самі, що в Python. Без ключа канал і фото вимкнено |
+| `ALERTS_API_TOKEN` | Ключ alerts.in.ua. Без нього здача не зупиняється під час тривоги |
 | `REPLACEMENTS_CHANNEL`, `CHANNEL_POLL_SECONDS` | Необов'язкові: публічний канал і період перевірки, від 60 секунд |
 
 **Повернення до Python:** задайте Go `BOT_MODE=disabled` і перезапустіть, вилучіть webhook командою нижче й запустіть Python. Без цього Telegram не віддаватиме оновлення через polling. Поверніть адресу Mini App у BotFather. Базу відновлювати не треба. Ніколи не запускайте обидві версії з ботом одночасно.

@@ -19,6 +19,7 @@ const labels: Record<string, string> = {
   archive_session: 'Архівовано чергу',
   restart_session: 'Почато чергу заново',
   start_lesson: 'Розпочато здачу',
+  schedule_consultation: 'Призначено час консультації',
   stop_lesson: 'Завершено здачу',
   create_placeholder: 'Додано студента',
   rename_user: 'Перейменовано студента',

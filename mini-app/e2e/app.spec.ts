@@ -218,6 +218,31 @@ test('a student leaves the queue', async () => {
   await expect(olha.getByRole('button', { name: /Записатися/ })).toBeVisible();
 });
 
+test('a consultation starts at the planned time and places can be chosen', async () => {
+  await tab(boss, 'Черга');
+  await boss.getByRole('button', { name: 'Створити' }).click();
+  await boss.getByRole('button', { name: 'Чисельні методи' }).click();
+  await boss.getByRole('button', { name: 'На консультації' }).click();
+  await boss.getByRole('button', { name: 'Керувати' }).click();
+  await boss.getByRole('button', { name: 'Призначити час початку' }).click();
+  const start = new Date(Date.now() + 3 * 24 * 3600_000);
+  const pad = (part: number) => String(part).padStart(2, '0');
+  await boss.getByLabel('Початок консультації').fill(`${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}T14:30`);
+  await capture(boss, 'consultation');
+  await boss.getByRole('button', { name: 'Призначити', exact: true }).click();
+  await toast(boss, 'Час призначено');
+  await expect(boss.getByText(/Початок .* о 14:30, 90 хв/)).toBeVisible();
+  await tab(olha, 'Черга');
+  await olha.getByRole('button', { name: /Чисельні методи/ }).click();
+  await expect(olha.getByText(/Початок .* о 14:30, 90 хв/)).toBeVisible();
+  await olha.getByRole('button', { name: 'Обрати місце' }).click();
+  await olha.getByRole('dialog').getByRole('button', { name: '3', exact: true }).click();
+  await toast(olha, 'Ви в черзі');
+  await expect(olha.getByText('Коваль Ольга (ви)')).toBeVisible();
+  await expect(olha.getByRole('dialog')).toHaveCount(0);
+  await capture(olha, 'place');
+});
+
 test('errors and lost connection can be retried', async ({ browser }) => {
   const stranger = await open(browser, 9, '', { data: '' });
   await expect(stranger.getByRole('alert')).toContainText('меню бота');

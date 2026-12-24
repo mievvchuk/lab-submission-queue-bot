@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/apperr"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/catalog"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 )
 
@@ -26,6 +27,11 @@ func (b *Bot) showManage(ctx context.Context, r *request, id int32) error {
 	rows := buttons{{button("🔔 Викликати наступного", "mn", id)}}
 	if item.Lesson == nil {
 		rows = append(rows, []Button{button("▶️ Почати здачу", "ml", id, lessonMinutes)})
+		if item.Planned != nil {
+			rows = append(rows, []Button{button("❌ Скасувати призначений час", "ml", id, 0)})
+		} else if item.Type == catalog.Consultation {
+			rows = append(rows, []Button{app("🕒 Призначити час", fmt.Sprintf("queues/%d", id))})
+		}
 	} else {
 		rows = append(rows, []Button{button("⏹ Завершити здачу", "ml", id, 0)})
 	}
@@ -43,7 +49,7 @@ func (b *Bot) showManage(ctx context.Context, r *request, id int32) error {
 	}
 	rows = append(rows, []Button{button("🔄 Нова черга", "ask", "mr", id), button("🗄 Архів", "ask", "mt", id, queue.Archive)},
 		[]Button{button("⬅️ До черги", "q", id)})
-	return b.show(ctx, r, "🛡 <b>Керування чергою</b>\n"+queueText(item), rows)
+	return b.show(ctx, r, "🛡 <b>Керування чергою</b>\n"+b.queueText(item), rows)
 }
 
 func (b *Bot) managed(ctx context.Context, r *request, err error, done string) error {

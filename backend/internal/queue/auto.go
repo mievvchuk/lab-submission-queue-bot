@@ -18,6 +18,9 @@ const startDelay = 5 * time.Minute
 // StartScheduled запускає здачу через п'ять хвилин після початку пари з розкладу.
 // Для кожної пари це робиться один раз: зупинену координатором здачу повторно не починаємо.
 func (s *Service) StartScheduled(ctx context.Context, lessons []schedule.Lesson) error {
+	if s.alarm() {
+		return nil
+	}
 	now := s.now()
 	var current []schedule.Lesson
 	for _, lesson := range lessons {

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/alerts"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/db"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
@@ -39,6 +40,7 @@ type Jobs struct {
 	Files    imports.Files
 	// ChannelInterval — як часто перевіряти канал замін; 0 — не перевіряти.
 	ChannelInterval time.Duration
+	Alerts          *alerts.Service // nil — тривогу не перевіряти.
 }
 
 // Run працює до скасування контексту й чекає, доки завершаться всі розпочаті кроки.
@@ -59,6 +61,9 @@ func (j *Jobs) Run(ctx context.Context) {
 	}
 	if j.ChannelInterval > 0 {
 		steps = append(steps, step{"channel", j.ChannelInterval, j.Imports.Watch})
+	}
+	if j.Alerts != nil {
+		steps = append(steps, step{"alerts", 5 * time.Second, j.Alerts.Watch})
 	}
 	for _, job := range steps {
 		group.Go(func() {
@@ -87,6 +92,9 @@ func (j *Jobs) turns(ctx context.Context) error {
 }
 
 func (j *Jobs) lessons(ctx context.Context) error {
+	if err := j.Queues.StartPlanned(ctx); err != nil {
+		return err
+	}
 	today, err := j.Schedule.Today(ctx)
 	if err != nil {
 		return err

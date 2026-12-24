@@ -16,7 +16,9 @@ afterEach(cleanup);
 const entry: Schema['QueueEntry'] = { id: 5, revision: 1, position: 3, name: 'Коваль Ольга', mine: true, status: 'waiting', statusLabel: 'Очікує', labs: [1], minutes: 40, wish: '' };
 const queue: Schema['Queue'] = {
   id: 1, subjectId: 1, subject: 'Тестовий модуль', shortSubject: 'ТМ', teacher: 'Макетний В.С.', type: 'lesson', state: 'open', stateLabel: 'Запис відкрито',
-  description: '', capacity: null, subgroup: 0, available: true, count: 3, mine: entry, ahead: 2, suggested: null, lesson: null, entries: [entry],
+  description: '', capacity: null, subgroup: 0, available: true, count: 3, mine: entry, ahead: 2, suggested: null, lesson: null,
+  planned: null,
+  freePlaces: [], entries: [entry],
   labs: [
     { number: 1, title: '', maxMinutes: 40, done: false },
     { number: 2, title: '', maxMinutes: 15, done: false },

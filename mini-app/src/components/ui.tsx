@@ -140,7 +140,7 @@ export function Choice<T extends string | number>({ label, options, value, onCha
   );
 }
 
-export function Field({ label, value, onChange, hint, multiline, inputMode, type = 'text', list }: { label: string; value: string; onChange: (value: string) => void; hint?: string; multiline?: boolean; inputMode?: 'numeric'; type?: 'text' | 'date' | 'time'; list?: string }) {
+export function Field({ label, value, onChange, hint, multiline, inputMode, type = 'text', list }: { label: string; value: string; onChange: (value: string) => void; hint?: string; multiline?: boolean; inputMode?: 'numeric'; type?: 'text' | 'date' | 'time' | 'datetime-local'; list?: string }) {
   const id = useId();
   const style = 'mt-1 w-full rounded-xl border border-muted bg-sheet px-3 py-2.5 text-base';
   return (

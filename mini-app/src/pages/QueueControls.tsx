@@ -5,6 +5,7 @@ import { Button, Field, Loaded, Row, Section, Sheet } from '../components/ui';
 import { navigate } from '../hooks/router';
 import { useAction } from '../hooks/useAction';
 import { useResource } from '../hooks/useResource';
+import { formatDate, formatTime } from '../utils/format';
 
 type Queue = Schema['Queue'];
 type Command = Schema['EntryCommand']['command'];
@@ -25,7 +26,7 @@ export function QueueControls({ queue, chosen, onChange, onReload, onClose }: Co
 
 function WholeQueue({ queue, onChange, onReload, onClose }: ControlsProps) {
   const { busy, run } = useAction();
-  const [mode, setMode] = useState<'main' | 'add' | 'settings' | 'archive' | 'restart'>('main');
+  const [mode, setMode] = useState<'main' | 'add' | 'settings' | 'schedule' | 'archive' | 'restart'>('main');
   const params = { path: { id: queue.id } };
   const change = (act: () => Promise<Queue>, done: string) => run(async () => onChange(await act()), done);
   const setState = (action: Schema['StateChange']['action'], done: string) =>
@@ -36,6 +37,7 @@ function WholeQueue({ queue, onChange, onReload, onClose }: ControlsProps) {
     }, done);
 
   if (mode === 'add') return <AddStudent queue={queue} onChange={onChange} onClose={onClose} />;
+  if (mode === 'schedule') return <Schedule queue={queue} onChange={onChange} onClose={onClose} />;
   if (mode === 'settings') return <Settings queue={queue} onChange={onChange} onClose={onClose} />;
   if (mode === 'archive' || mode === 'restart') {
     return (
@@ -80,6 +82,11 @@ function WholeQueue({ queue, onChange, onReload, onClose }: ControlsProps) {
       ) : (
         <Button className="col-span-2" tone="plain" disabled={busy} onClick={() => void change(() => read(api.POST('/api/queues/{id}/lesson', { params, body: { minutes: 90 } })), 'Здачу розпочато')}>
           Почати здачу на 90 хв
+        </Button>
+      )}
+      {!queue.lesson && queue.type === 'consultation' && (
+        <Button className="col-span-2" tone="plain" onClick={() => setMode('schedule')}>
+          {queue.planned ? `Початок ${formatDate(queue.planned.startsAt)} о ${formatTime(queue.planned.startsAt)}` : 'Призначити час початку'}
         </Button>
       )}
       {queue.state === 'open' ? (
@@ -180,6 +187,37 @@ function AddStudent({ queue, onChange, onClose }: Pick<ControlsProps, 'queue' | 
         </Sheet>
       )}
     </Loaded>
+  );
+}
+
+/** Консультації немає в розкладі, тому здача починається в час, який призначив координатор. */
+function Schedule({ queue, onChange, onClose }: Pick<ControlsProps, 'queue' | 'onChange' | 'onClose'>) {
+  const [start, setStart] = useState('');
+  const [minutes, setMinutes] = useState(String(queue.planned?.minutes ?? 90));
+  const { busy, run } = useAction();
+  const params = { path: { id: queue.id } };
+  const finish = async (act: () => Promise<Queue>, done: string) => {
+    if (await run(async () => onChange(await act()), done)) onClose();
+  };
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const body = { minutes: Number(minutes), startsAt: new Date(start).toISOString() };
+        void finish(() => read(api.POST('/api/queues/{id}/lesson', { params, body })), 'Час призначено');
+      }}
+    >
+      <Field label="Початок консультації" type="datetime-local" value={start} onChange={setStart} hint="У цей час бот сам запитає студентів, чи вони на місці." />
+      <Field label="Тривалість, хвилин" value={minutes} onChange={setMinutes} inputMode="numeric" hint="Від 10 до 240." />
+      <Button type="submit" className="w-full" disabled={busy || !start || !/^\d{2,3}$/.test(minutes)}>
+        Призначити
+      </Button>
+      {queue.planned && (
+        <Button tone="danger" className="mt-2 w-full" disabled={busy} onClick={() => void finish(() => read(api.DELETE('/api/queues/{id}/lesson', { params })), 'Призначений час скасовано')}>
+          Скасувати призначений час
+        </Button>
+      )}
+    </form>
   );
 }
 

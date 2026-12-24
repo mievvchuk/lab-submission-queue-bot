@@ -271,7 +271,7 @@ paths:
       - { name: id, in: path, required: true, schema: { type: integer } }
     post:
       operationId: startLesson
-      summary: Почати здачу (координатор)
+      summary: Почати здачу або призначити початок консультації (координатор)
       requestBody:
         required: true
         content:
@@ -1106,7 +1106,7 @@ components:
     Queue:
       type: object
       additionalProperties: false
-      required: [id, subjectId, subject, shortSubject, teacher, type, state, stateLabel, description, capacity, subgroup, available, count, mine, ahead, labs, suggested, lesson, entries]
+      required: [id, subjectId, subject, shortSubject, teacher, type, state, stateLabel, description, capacity, subgroup, available, count, mine, ahead, labs, suggested, lesson, planned, entries, freePlaces]
       properties:
         id: { type: integer }
         subjectId: { type: integer }
@@ -1126,7 +1126,16 @@ components:
         labs: { type: array, items: { $ref: '#/components/schemas/QueueLab' } }
         suggested: { nullable: true, allOf: [{ $ref: '#/components/schemas/Intent' }] }
         lesson: { nullable: true, allOf: [{ $ref: '#/components/schemas/QueueLesson' }] }
+        planned: { nullable: true, allOf: [{ $ref: '#/components/schemas/PlannedStart' }] }
         entries: { type: array, items: { $ref: '#/components/schemas/QueueEntry' } }
+        freePlaces: { type: array, items: { type: integer } }
+    PlannedStart:
+      type: object
+      additionalProperties: false
+      required: [startsAt, minutes]
+      properties:
+        startsAt: { type: string, format: date-time }
+        minutes: { type: integer }
     QueueCreate:
       type: object
       additionalProperties: false
@@ -1154,6 +1163,7 @@ components:
       required: [minutes]
       properties:
         minutes: { type: integer }
+        startsAt: { type: string, format: date-time, description: Лише для консультації. Без поля здача починається одразу. }
     Join:
       type: object
       additionalProperties: false
