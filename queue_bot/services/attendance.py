@@ -72,7 +72,7 @@ def _sync(conn, run):
 
 
 def _advance(conn, run, now):
-    if air_alerts.blocked(conn, now):
+    if air_alerts.blocked(conn, now) or queues.is_paused(conn, run['session_id']):
         return
     _sync(conn, run)
     for row in members(conn, run['id']):
@@ -151,6 +151,8 @@ def start(conn, actor, sid, *, minutes=90, now=None):
 
 def _start_locked(conn, actor, sid, *, minutes, now, ends_at=None):
     """The caller owns the session lock and transaction and has checked permissions."""
+    if queues.is_paused(conn, sid):
+        raise BotError('Чергу призупинено. Спочатку відновіть її.')
     if active_run(conn, sid, now=now):
         raise BotError('Режим здачі вже запущено для цієї черги.')
     conn.execute('UPDATE lesson_runs SET active = 0 WHERE session_id = ? AND active = 1', (sid,))
@@ -241,6 +243,8 @@ def respond(conn, uid, token, action, *, minutes=None, now=None):
         if not row:
             raise BotError('Ця кнопка застаріла. Оновіть чергу.')
         _lock(conn, row['session_id'])
+        if queues.is_paused(conn, row['session_id']):
+            raise BotError('Чергу призупинено. Відповісти можна буде після відновлення.')
         run = active_run(conn, row['session_id'], now=now)
         row = next((r for r in members(conn, run['id']) if r['token'] == token and r['telegram_id'] == uid), None) if run else None
         if not row:
@@ -324,6 +328,8 @@ def correct(conn, actor, entry_id, action, *, run_id=None):
         row = next((r for r in members(conn, run['id']) if r['entry_id'] == entry_id), None) if run else None
         if not row or (run_id is not None and run['id'] != run_id):
             raise BotError('На цій парі запис неактивний. Оновіть чергу.')
+        if queues.is_paused(conn, entry['session_id']):
+            raise BotError('Чергу призупинено. Спочатку відновіть її.')
         if action == 'finish':
             if row['state'] != 'serving':
                 raise BotError('Студент зараз не здає.')
@@ -333,6 +339,12 @@ def correct(conn, actor, entry_id, action, *, run_id=None):
             ids.append(entry_id)
             queues._set_order(conn, entry['session_id'], ids)
             conn.execute('UPDATE queue_entries SET entry_revision = entry_revision + 1 WHERE id = ?', (entry_id,))
+        elif action == 'call':
+            # Ручний або повторний виклик: одночасно викликати можна лише одного студента.
+            busy = next((r for r in members(conn, run['id']) if r['state'] in ('called', 'serving')), None)
+            if busy and (busy['entry_id'] != entry_id or busy['state'] == 'serving'):
+                raise BotError(f"Зараз черга студента {busy['full_name']}. Спочатку завершіть або пропустіть його підхід.")
+            _event(conn, _change(conn, row, 'called'), 'call')
         elif action in ('present', 'skipped', 'absent'):
             if row['state'] == 'serving':
                 raise BotError('Спочатку завершіть підхід студента.')

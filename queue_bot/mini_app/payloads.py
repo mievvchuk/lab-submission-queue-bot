@@ -55,8 +55,9 @@ def queue_view(conn, subjects, session, uid, *, detail=False, admin=False, pair_
         rows = queues.get_entries(conn, session['id'])
     own = next((r for r in rows if r['telegram_id'] == uid), None)
     subject, teacher = names(subjects, session)
-    result = dict(id=session['id'], subject=subject, teacher=teacher, status='archived' if session['status'] == 'archived' else 'open',
-                  type=session['queue_type'], title=session['lesson_title'], count=sum(r['user_id'] is not None for r in rows),
+    result = dict(id=session['id'], subject=subject, teacher=teacher, status=session['status'],
+                  type=session['queue_type'], title=session['lesson_title'],
+                  description=session['description'], capacity=session['capacity'], count=sum(r['user_id'] is not None for r in rows),
                   my_position=own['position'] if own else None)
     from queue_bot.services import attendance
     lesson = attendance.view(conn, session['id'], uid) if lessons is None else lessons.get(session['id'])
@@ -101,7 +102,7 @@ def swap_views(conn, uid, *, outgoing=False):
         JOIN queue_entries b ON b.id = r.target_entry_id AND b.status = 'active'
             AND b.user_id = r.target_user_id AND b.entry_revision = r.target_revision
         JOIN queue_sessions s ON s.id = r.session_id
-        WHERE {actor}.telegram_id = ? AND s.status IN ('open', 'closed')
+        WHERE {actor}.telegram_id = ? AND s.status <> 'archived'
         AND r.status = 'pending' AND r.expires_at > ?
         ORDER BY r.id DESC LIMIT 30''', (uid, datetime.now(timezone.utc).isoformat())).fetchall()
     return [dict(row) for row in rows]

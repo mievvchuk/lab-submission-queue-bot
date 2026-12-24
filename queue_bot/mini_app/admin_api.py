@@ -129,7 +129,7 @@ async def manage(request):
             sessions = []
             from .payloads import names
             pair_plans = schedule.read_queue_pair_plans(conn)
-            for row in queues.list_sessions(conn, ('open',)):
+            for row in queues.list_sessions(conn, queues.UNFINISHED):
                 subject, teacher = names(catalog, row)
                 sessions.append({'id': row['id'], 'subject_id': row['subject_id'], 'teacher_id': row['teacher_id'], 'subject': subject, 'teacher': teacher, 'status': row['status'],
                                  'date': str(row['created_at']), 'type': row['queue_type'],
@@ -142,7 +142,7 @@ async def manage(request):
                 except ValueError:
                     raise BotError('Некоректна черга.')
                 session = queues.get_session(conn, sid)
-                if not session or session['status'] != 'open':
+                if not session or session['status'] == 'archived':
                     raise BotError('Активну чергу не знайдено.')
                 entries = conn.execute('''SELECT e.id, e.user_id, e.position, e.status, e.created_at,
                     e.completed_at, e.lab_count, e.planned_minutes, e.labs_passed, e.selected_labs,

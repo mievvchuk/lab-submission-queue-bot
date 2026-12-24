@@ -69,7 +69,7 @@ def set_restriction(conn, actor_id: int, user_id: int, days=None, now=None) -> s
         from queue_bot.services import queues
         entries = conn.execute(
             "SELECT e.* FROM queue_entries e JOIN queue_sessions s ON s.id = e.session_id "
-            "WHERE e.user_id = ? AND e.status = 'active' AND s.status IN ('open', 'closed')",
+            "WHERE e.user_id = ? AND e.status = 'active' AND s.status <> 'archived'",
             (user_id,),
         ).fetchall()
         for entry in entries:

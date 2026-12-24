@@ -10,7 +10,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from queue_bot.handlers import ui
 from queue_bot.handlers.common import format_queue, format_queue_pair_plan, session_names
-from queue_bot.services import admins, attendance, lab_catalog, queues, schedule
+from queue_bot.services import admins, attendance, lab_catalog, queue_lifecycle, queues, schedule
 
 LEGEND = '⬆️ хоче вище · ⬇️ хоче нижче · 🔁 готовий до обміну · 📑 курсова (пріоритет)'
 SWAP_PAGE_SIZE = 8
@@ -126,8 +126,12 @@ def card_text(conn, subjects, session, uid, *, details=False, note=''):
     lines.append(f'{icon} <b>{html.escape(subject)}</b> · {html.escape(teacher)}')
     if _value(session, 'lesson_title'):
         lines.append('Заняття: ' + html.escape(session['lesson_title']))
+    if _value(session, 'description'):
+        lines.append('<i>' + html.escape(session['description']) + '</i>')
     if session['status'] == 'archived':
-        lines.append('🔒 Черга в архіві')
+        lines.append('📦 Черга в архіві')
+    elif session['status'] in queue_lifecycle.NOTES:
+        lines.append(queue_lifecycle.NOTES[session['status']])
     lines.append(_status_line(entries, mine, lesson))
     if summary := format_queue_pair_plan(session, subject, schedule.read_queue_pair_plans(conn)):
         lines.append(summary)
@@ -168,7 +172,7 @@ def main_keyboard(conn, session, uid, *, details=False):
         lesson = attendance.view(conn, sid, uid)
         mine = own_entry(conn, sid, uid)
         labs = bool(lab_catalog.labs_for_session(session, conn=conn))
-        if lesson and lesson['own']:
+        if lesson and lesson['own'] and session['status'] != 'paused':
             from queue_bot.services.lesson_notifier import keyboard
             rows.extend(keyboard(lesson['own'], session_id=sid).inline_keyboard)
         elif mine:
@@ -176,7 +180,7 @@ def main_keyboard(conn, session, uid, *, details=False):
                 rows.append([_button('✅ Завершити консультацію', sid, 'endc')])
             else:
                 rows.append([_button('✅ Позначити здані роботи', sid, 'complete')])
-        else:
+        elif session['status'] == 'open':
             rows.append([_button('➕ Стати в чергу', sid, 'join'), _button('🔢 Обрати місце', sid, 'pick')])
         if mine:
             rows.append(([_button('🧪 Роботи і час', sid, 'labs')] if labs else []) + [_button('🔁 Обмін', sid, 'swap')])

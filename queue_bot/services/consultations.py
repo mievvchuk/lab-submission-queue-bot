@@ -78,6 +78,8 @@ def tick(conn, *, now=None):
                 plan['status'] = 'cancelled'
             elif end <= now:
                 plan['status'] = 'expired'
+            elif session['status'] == 'paused':
+                continue
             elif attendance.active_run(conn, sid, now=now):
                 plan['status'] = 'cancelled'
             else:

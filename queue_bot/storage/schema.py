@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS queue_sessions (
     lesson_title TEXT NOT NULL DEFAULT '',
     queue_type TEXT NOT NULL DEFAULT 'lesson',
     status TEXT NOT NULL DEFAULT 'open'
-        CHECK (status IN ('open', 'closed', 'archived')),
+        CHECK (status IN ('open', 'paused', 'closed', 'archived')),
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     closed_at TIMESTAMP WITH TIME ZONE
 );
@@ -397,13 +397,27 @@ UPGRADES = [
                 CHECK (kind IN ('lab', 'attestation', 'semester', 'exam', 'credit'));
         END IF;
     END $$;""",
-    # Стара версія індексу не враховувала тип черги. Перебудовуємо лише її, а не на кожному старті.
+    'ALTER TABLE queue_sessions ADD COLUMN IF NOT EXISTS paused_at BIGINT;',
+    "ALTER TABLE queue_sessions ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';",
+    'ALTER TABLE queue_sessions ADD COLUMN IF NOT EXISTS capacity INTEGER CHECK (capacity BETWEEN 1 AND 100);',
+    # Досі «closed» не обмежував запис, тому наявні такі черги один раз стають відкритими.
+    """DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'queue_sessions'::regclass
+                       AND conname = 'queue_sessions_status_check'
+                       AND pg_get_constraintdef(oid) LIKE '%paused%') THEN
+            ALTER TABLE queue_sessions DROP CONSTRAINT IF EXISTS queue_sessions_status_check;
+            UPDATE queue_sessions SET status = 'open' WHERE status = 'closed';
+            ALTER TABLE queue_sessions ADD CONSTRAINT queue_sessions_status_check
+                CHECK (status IN ('open', 'paused', 'closed', 'archived'));
+        END IF;
+    END $$;""",
+    # Стара версія індексу не враховувала тип черги та призупинені черги. Перебудовуємо лише її, а не на кожному старті.
     """DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'ux_one_unfinished_session'
-                       AND indexdef LIKE '%queue_type%') THEN
+                       AND indexdef LIKE '%queue_type%' AND indexdef LIKE '%archived%') THEN
             DROP INDEX IF EXISTS ux_one_unfinished_session;
             CREATE UNIQUE INDEX ux_one_unfinished_session ON queue_sessions (subject_id, teacher_id, queue_type)
-                WHERE status IN ('open', 'closed');
+                WHERE status <> 'archived';
         END IF;
     END $$;""",
 ]
