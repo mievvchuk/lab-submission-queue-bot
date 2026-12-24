@@ -1,5 +1,6 @@
 -- name: ListLessons :many
-SELECT * FROM schedule_lessons ORDER BY pair, position;
+-- Повний порядок потрібен для Revision: однакові дані мають давати однаковий відбиток.
+SELECT * FROM schedule_lessons ORDER BY pair, position, day_key, week_type, id;
 
 -- name: ListLessonTeachers :many
 SELECT * FROM schedule_teachers ORDER BY lesson_id, position;
