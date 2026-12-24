@@ -504,6 +504,20 @@ func (q *Queries) QueueTurnMessage(ctx context.Context, arg QueueTurnMessagePara
 	return err
 }
 
+const setRunEnd = `-- name: SetRunEnd :exec
+UPDATE lesson_runs SET ends_at = $2 WHERE id = $1
+`
+
+type SetRunEndParams struct {
+	ID     int32
+	EndsAt int64
+}
+
+func (q *Queries) SetRunEnd(ctx context.Context, arg SetRunEndParams) error {
+	_, err := q.db.Exec(ctx, setRunEnd, arg.ID, arg.EndsAt)
+	return err
+}
+
 const shiftRun = `-- name: ShiftRun :exec
 UPDATE lesson_runs SET started_at = started_at + $1::bigint WHERE id = $2
 `
