@@ -306,3 +306,25 @@ func (s *Service) Restart(ctx context.Context, actor students.Student, queueID i
 	}
 	return created.ID, err
 }
+
+// RemoveUser вилучає студента з усіх черг, наприклад після блокування.
+func (s *Service) RemoveUser(ctx context.Context, actor students.Student, userID int32) error {
+	entries, err := s.base.ListActiveEntriesOfUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	for _, item := range entries {
+		err := s.manage(ctx, actor, item.SessionID, "remove_entry", fmt.Sprint(item.ID), func(c *change) error {
+			for _, entry := range c.entries {
+				if value(entry.UserID) == userID {
+					return c.remove(ctx, entry)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
