@@ -140,7 +140,7 @@ export function Choice<T extends string | number>({ label, options, value, onCha
   );
 }
 
-export function Field({ label, value, onChange, hint, multiline, inputMode }: { label: string; value: string; onChange: (value: string) => void; hint?: string; multiline?: boolean; inputMode?: 'numeric' }) {
+export function Field({ label, value, onChange, hint, multiline, inputMode, type = 'text', list }: { label: string; value: string; onChange: (value: string) => void; hint?: string; multiline?: boolean; inputMode?: 'numeric'; type?: 'text' | 'date' | 'time'; list?: string }) {
   const id = useId();
   const style = 'mt-1 w-full rounded-xl border border-muted bg-sheet px-3 py-2.5 text-base';
   return (
@@ -151,7 +151,7 @@ export function Field({ label, value, onChange, hint, multiline, inputMode }: { 
       {multiline ? (
         <textarea id={id} rows={5} value={value} onChange={(event) => onChange(event.target.value)} className={style} />
       ) : (
-        <input id={id} value={value} inputMode={inputMode} onChange={(event) => onChange(event.target.value)} className={style} />
+        <input id={id} type={type} list={list} value={value} inputMode={inputMode} onChange={(event) => onChange(event.target.value)} className={style} />
       )}
       {hint && <p className="mt-1 text-sm text-muted">{hint}</p>}
     </div>

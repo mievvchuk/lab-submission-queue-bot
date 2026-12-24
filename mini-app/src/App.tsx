@@ -12,6 +12,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { QueuePage } from './pages/QueuePage';
 import { QueuesPage } from './pages/QueuesPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { ScheduleEditPage } from './pages/ScheduleEditPage';
 import { SchedulePage } from './pages/SchedulePage';
 
 export function App() {
@@ -88,7 +89,7 @@ function Screen() {
     case 'schedule':
       return (
         <>
-          <SchedulePage />
+          {id === 'edit' ? <ScheduleEditPage /> : <SchedulePage />}
           <TabBar current="" />
         </>
       );
