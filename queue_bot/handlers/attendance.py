@@ -96,7 +96,7 @@ async def attendance_answer(callback, state, conn, subjects):
                     note='Стан черги змінився. Показую актуальні дії; попередню дію не виконано.', telegram_id=callback.from_user.id)
                 await callback.answer('Показано актуальний стан')
             else:
-                await callback.answer('Це старе повідомлення. Відкрийте свою чергу через «📋 Черги».')
+                await callback.answer('Це старе повідомлення. Відкрийте свою чергу через «📋 Електронна черга».')
             return
         await select_queue(state, sid)
         if action in ('ready', 'extend', 'review', 'done'):

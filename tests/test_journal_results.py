@@ -99,7 +99,7 @@ async def test_result_saved_in_bot_is_visible_to_the_mini_app(app, conn):
     async def choose(label):
         await click(app, next(data for text, data in inline(app).items() if label in text), 1)
 
-    await send(app, '📓 Журнал', 1)
+    await send(app, '📓 Мої оцінки', 1)
     for label in ('Змінити оцінки', 'Предмет', 'Підсумкові результати', 'Атестація 1 · фактично', '5'):
         await choose(label)
     assert 'збережено' in last(app).text

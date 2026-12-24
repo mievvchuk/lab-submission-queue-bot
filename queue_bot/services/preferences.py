@@ -6,6 +6,7 @@ from queue_bot.services.errors import BotError, PermissionDenied
 PREFERENCES = {
     'notify_schedule': 'Розклад на завтра й залишок пар',
     'notify_swaps': 'Підказки про можливий обмін',
+    'notify_labs': 'Нагадування про незакриті роботи щонеділі',
     'share_journal': 'Показувати мої оцінки в журналі групи',
 }
 

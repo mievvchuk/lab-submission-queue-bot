@@ -22,13 +22,13 @@ async def test_telegram_all_queues_show_own_subgroup_and_shared(conn, app):
     first = queues.create_session(conn, 100, 5, 3)
     second = queues.create_session(conn, 100, 5, 2)
     common = queues.create_session(conn, 100, 1, 1)
-    await send(app, '📋 Черги', uid=1)
+    await send(app, '📋 Електронна черга', uid=1)
     buttons = app[1].call_args.args[0].reply_markup.inline_keyboard
     links = {b.callback_data for row in buttons for b in row}
     assert {f'findq:{first}', f'findq:{common}'} <= links
     assert f'findq:{second}' not in links
     users.set_subgroup(conn, 1, 2)
-    await send(app, '📋 Черги', uid=1)
+    await send(app, '📋 Електронна черга', uid=1)
     buttons = app[1].call_args.args[0].reply_markup.inline_keyboard
     links = {b.callback_data for row in buttons for b in row}
     assert {f'findq:{second}', f'findq:{common}'} <= links

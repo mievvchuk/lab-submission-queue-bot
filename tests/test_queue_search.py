@@ -8,7 +8,7 @@ from tests.test_queue_navigation import app, click, last, send, state
 async def test_search_has_five_results_and_restores_query_after_view(conn, app):
     for n in range(2, 9):
         queues.create_session(conn, 100, n, 1)
-    await send(app, '📋 Черги')
+    await send(app, '📋 Електронна черга')
     await send(app, 'Предмет')
     markup = last(app).reply_markup
     assert len([r for r in markup.inline_keyboard if r[0].callback_data.startswith('findq:')]) == 5
@@ -78,7 +78,7 @@ async def test_remaining_pairs_appear_in_telegram_queue_search_and_details(conn,
     })
     expected = "Залишилось пар: <b>2</b> · остання пара 03.12.2026"
 
-    await send(app, "📋 Черги")
+    await send(app, "📋 Електронна черга")
     assert expected in last(app).text
     await _click_search(app, f"findq:{sid}")
     assert expected in last(app).text
@@ -90,7 +90,7 @@ async def test_queue_home_shows_results_and_mine_filter_survives_return(conn, ap
     other = queues.create_session(conn, 100, 2, 1)
     queues.join_queue(conn, 1, sid)
 
-    await send(app, '📋 Черги')
+    await send(app, '📋 Електронна черга')
     action = last(app)
     assert 'Мої черги' in action.text
     assert f'findq:{sid}' in str(action.reply_markup) and f'findq:{other}' not in str(action.reply_markup)

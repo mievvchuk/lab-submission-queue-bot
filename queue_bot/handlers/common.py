@@ -55,7 +55,9 @@ def journal_web_app() -> WebAppInfo | None:
 
 def get_reply_menu(conn, telegram_id: int) -> ReplyKeyboardMarkup:
     """Постійне головне меню. Усі інші дії — інлайн-кнопками під повідомленнями."""
-    rows = [[ui.QUEUES, ui.SCHEDULE], [ui.JOURNAL, ui.PROFILE]]
+    from queue_bot import config
+    rows = [[ui.QUEUES, ui.JOURNAL], [ui.LABS, ui.GROUP], [ui.SCHEDULE, ui.PROFILE],
+            [ui.APP, ui.HELP] if config.MINI_APP_URL else [ui.HELP]]
     if admins.is_admin(conn, telegram_id):
         rows.append([ui.ADMIN])
     return make_reply_keyboard(rows)

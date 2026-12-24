@@ -99,7 +99,7 @@ async def open_queue_screen(message: Message, conn, subjects, session_id: int, n
 # ---------- Список черг ----------
 
 async def view_all_queues(message: Message, state: FSMContext, conn, subjects, *, callback=None):
-    """«📋 Черги»: спершу власні черги, якщо вони є, інакше всі доступні."""
+    """«📋 Електронна черга»: спершу власні черги, якщо вони є, інакше всі доступні."""
     uid = callback.from_user.id if callback else message.from_user.id
     await state.clear()
     scope = 'mine' if queues.list_student_sessions(conn, uid, mine=True) else 'all'

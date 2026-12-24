@@ -386,6 +386,7 @@ UPGRADES = [
     # Налаштування студента. Оцінки групі показуємо лише за явною згодою.
     'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_schedule BOOLEAN NOT NULL DEFAULT TRUE;',
     'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_swaps BOOLEAN NOT NULL DEFAULT TRUE;',
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_labs BOOLEAN NOT NULL DEFAULT FALSE;',
     'ALTER TABLE users ADD COLUMN IF NOT EXISTS share_journal BOOLEAN NOT NULL DEFAULT FALSE;',
     # Фактичні результати (семестр, екзамен, залік) зберігаються поруч з оцінками за роботи.
     """DO $$ BEGIN
