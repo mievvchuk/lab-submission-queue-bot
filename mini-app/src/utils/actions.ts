@@ -32,6 +32,9 @@ const labels: Record<string, string> = {
   save_replacements: 'Змінено заміни',
   save_saturday: 'Змінено суботу',
   announce_schedule: 'Повідомлено про зміни в розкладі',
+  edit_import: 'Виправлено розпізнані заміни',
+  publish_import: 'Опубліковано розпізнані заміни',
+  reject_import: 'Відхилено розпізнані заміни',
   maintenance: 'Технічні роботи',
   journal_control: 'Змінено тип контролю',
 };
