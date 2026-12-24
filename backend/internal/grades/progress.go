@@ -53,7 +53,7 @@ func (s *Service) Progress(ctx context.Context, student students.Student) (Progr
 		_ = json.Unmarshal([]byte(row.PassedLabs), &labs)
 		done[row.SubjectID] = append(done[row.SubjectID], labs...)
 	}
-	subjects := slices.Clone(snapshot.Subjects)
+	subjects := snapshot.Active()
 	slices.SortFunc(subjects, func(a, b catalog.Subject) int { return catalog.CompareUkrainian(a.Name, b.Name) })
 	for _, subject := range subjects {
 		labs := snapshot.Labs(subject.ID)

@@ -14,3 +14,5 @@ export const loadTimetable = () => read(api.GET('/api/admin/timetable'));
 export const loadChangedDays = () => read(api.GET('/api/admin/replacements'));
 export const loadSaturdays = () => read(api.GET('/api/admin/saturdays'));
 export const loadImports = () => read(api.GET('/api/admin/imports'));
+export const loadProposals = () => read(api.GET('/api/admin/proposals'));
+export const loadRemaining = () => read(api.GET('/api/schedule/remaining'));

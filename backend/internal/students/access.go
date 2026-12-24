@@ -13,6 +13,9 @@ import (
 // Roles — посади студентів. Права в усіх координаторів однакові, власника визначає лише OWNER_ID.
 var Roles = map[string]string{"headman": "Староста", "deputy": "Заступник старости", "organizer": "Профорг"}
 
+// Owner — Telegram ID власника з конфігурації.
+func (s *Service) Owner() int64 { return s.ownerID }
+
 func (s *Service) IsOwner(telegramID int64) bool { return s.ownerID > 0 && telegramID == s.ownerID }
 
 func roleTitle(role *string, owner bool) string {

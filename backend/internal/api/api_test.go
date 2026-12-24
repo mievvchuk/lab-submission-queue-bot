@@ -324,6 +324,56 @@ func TestAdminActions(t *testing.T) {
 	}
 }
 
+func TestSubjectsAndProposals(t *testing.T) {
+	a := newApp(t)
+	boss, student := a.register(ownerID, "Власник Бота"), a.register(7, "Коваль Ольга")
+	queued := call[queue.Queue](boss, "POST", "/api/queues", object{"subjectId": 1, "teacherId": 1, "type": "lesson"})
+	call[any](student, "POST", "/api/proposals", object{"subjectId": 0, "subject": "Новий предмет", "teacher": "Вигаданий А.Б."})
+	call[any](student, "POST", "/api/proposals", object{"subjectId": 1, "subject": "", "teacher": "Вигаданий А.Б."})
+	student.refused(http.StatusBadRequest, "POST", "/api/proposals", object{"subjectId": 0, "subject": "", "teacher": "Вигаданий А.Б."})
+	student.refused(http.StatusForbidden, "GET", "/api/admin/proposals", nil)
+	proposals := call[[]admin.Proposal](boss, "GET", "/api/admin/proposals", nil)
+	if len(proposals) != 2 {
+		t.Fatalf("unexpected proposals: %+v", proposals)
+	}
+	for _, proposal := range proposals {
+		student.refused(http.StatusForbidden, "POST", "/api/admin/proposals/"+proposal.ID, object{"approve": true})
+		call[any](boss, "POST", "/api/admin/proposals/"+proposal.ID, object{"approve": true})
+		boss.refused(http.StatusConflict, "POST", "/api/admin/proposals/"+proposal.ID, object{"approve": false})
+	}
+	subjects := call[[]subject](student, "GET", "/api/subjects", nil)
+	if last := subjects[len(subjects)-1]; last.Name != "Новий предмет" || subjects[0].Teachers[len(subjects[0].Teachers)-1].Name != "Вигаданий А.Б." {
+		t.Fatalf("proposals were not applied: %+v", subjects)
+	}
+
+	call[any](boss, "POST", "/api/admin/subjects", object{"name": "Ще предмет", "teacher": "Макетний В.С."})
+	call[any](boss, "POST", "/api/admin/subjects/1/teachers", nameRequest{"Новий В.Г."})
+	call[any](boss, "PATCH", "/api/admin/subjects/1", nameRequest{"Інша назва"})
+	boss.refused(http.StatusConflict, "DELETE", "/api/admin/subjects/1/teachers/1", nil) // До викладача відкрито чергу.
+	boss.refused(http.StatusConflict, "DELETE", "/api/admin/subjects/1", nil)
+	call[any](boss, "PATCH", "/api/admin/subjects/1", object{"archived": true})
+	student.refused(http.StatusNotFound, "GET", fmt.Sprintf("/api/queues/%d", queued.ID), nil)
+	student.refused(http.StatusConflict, "POST", "/api/queues", object{"subjectId": 1, "teacherId": 1, "type": "lesson"})
+	call[any](boss, "PATCH", "/api/admin/subjects/1", object{"archived": false})
+	call[queue.Queue](student, "POST", "/api/queues", object{"subjectId": 1, "teacherId": 1, "type": "lesson"})
+	call[any](boss, "PATCH", "/api/admin/subjects/2", object{"archived": true})
+	call[any](boss, "DELETE", "/api/admin/subjects/2", nil)
+	call[any](boss, "PUT", "/api/admin/remaining", object{"subject": "Інша назва", "count": 5})
+	if rows := call[[]schedule.Remaining](student, "GET", "/api/schedule/remaining", nil); len(rows) != 1 || *rows[0].Count != 5 {
+		t.Errorf("unexpected lessons: %+v", rows)
+	}
+	student.refused(http.StatusForbidden, "PUT", "/api/admin/remaining", object{"subject": "Інша назва", "count": 5})
+	for _, request := range [][2]string{{"POST", "/api/admin/subjects"}, {"POST", "/api/admin/subjects/1/teachers"}, {"PATCH", "/api/admin/subjects/1"}} {
+		body := object{"name": "Предмет"}
+		if request[1] == "/api/admin/subjects" {
+			body["teacher"] = "Макетний В.С."
+		}
+		student.refused(http.StatusForbidden, request[0], request[1], body)
+	}
+	student.refused(http.StatusForbidden, "DELETE", "/api/admin/subjects/1", nil)
+	student.refused(http.StatusForbidden, "DELETE", "/api/admin/subjects/1/teachers/1", nil)
+}
+
 func TestTimetableEditing(t *testing.T) {
 	a := newApp(t)
 	boss, student := a.register(ownerID, "Власник Бота"), a.register(7, "Коваль Ольга")

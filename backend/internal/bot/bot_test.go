@@ -243,7 +243,7 @@ func TestRegistration(t *testing.T) {
 	if screen, _ := w.press(7, "sg:2"); !strings.Contains(screen.Text, "Коваль Ольга") || !strings.Contains(screen.Text, "Підгрупа: 2") {
 		t.Errorf("unexpected profile: %s", screen.Text)
 	}
-	for _, text := range []string{"/", "/unknown", "щось", "/start", "/menu", "/queue", "/grades", "/labs", "/today", "/tomorrow", "/week",
+	for _, text := range []string{"/", "/unknown", "щось", "/start", "/menu", "/queue", "/grades", "/labs", "/today", "/tomorrow", "/week", "/remaining",
 		"/group", "/profile", "/app", "/help", "📓 Мої оцінки", "👤 Профіль"} {
 		if answer := w.say(7, text); answer.Text == "" || strings.Contains(answer.Text, genericFailed) {
 			t.Errorf("%s: %q", text, answer.Text)
@@ -452,5 +452,32 @@ func TestSendErrors(t *testing.T) {
 	}
 	if err := offline.Send(context.Background(), message); err == nil || strings.Contains(err.Error(), "SYNTHETIC") {
 		t.Errorf("the token leaked into an error: %v", err)
+	}
+}
+
+func TestProposalButtons(t *testing.T) {
+	w := newWorld(t)
+	w.register(ownerID, "Власник Бота")
+	w.register(7, "Коваль Ольга")
+	ctx := t.Context()
+	student, err := w.bot.Students.Viewer(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.bot.Admin.Propose(ctx, student, 0, "Новий предмет", "Вигаданий А.Б."); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := w.bot.Base.ListProposals(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("unexpected proposals: %v, %v", rows, err)
+	}
+	if _, toast := w.press(7, "cp:"+rows[0].ID+":1"); !strings.Contains(toast, "⚠️") {
+		t.Errorf("a student decided on a proposal: %q", toast)
+	}
+	if screen, _ := w.press(ownerID, "cp:"+rows[0].ID+":1"); !strings.Contains(screen.Text, "Додано") {
+		t.Errorf("not approved: %q", screen.Text)
+	}
+	if screen, _ := w.press(7, "qn"); !strings.Contains(screen.Markup, "Новий предмет") {
+		t.Errorf("the new subject is not offered: %+v", screen)
 	}
 }

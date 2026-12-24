@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, read, type Schema } from '../api/client';
-import { loadLog, loadPeople, loadReports, loadSubjects } from '../api/requests';
+import { loadLog, loadPeople, loadReports } from '../api/requests';
 import { Button, Choice, Confirm, Dialog, Empty, Field, Loaded, Page, Problem, Row, Section, Sheet, Toggle } from '../components/ui';
 import { useSession } from '../hooks/profile';
 import { navigate } from '../hooks/router';
@@ -9,8 +9,9 @@ import { useResource, type Resource } from '../hooks/useResource';
 import { formatDate, formatTime } from '../utils/format';
 import { actionLabel } from '../utils/actions';
 import { TextForm } from './ProfilePage';
+import { SubjectsEditor } from './SubjectsEditor';
 
-type Tab = 'people' | 'labs' | 'reports' | 'log';
+type Tab = 'people' | 'subjects' | 'reports' | 'log';
 
 export function AdminPage() {
   const { profile } = useSession();
@@ -38,14 +39,14 @@ export function AdminPage() {
         onChange={setTab}
         options={[
           { value: 'people', label: 'Студенти' },
-          { value: 'labs', label: 'Роботи' },
+          { value: 'subjects', label: 'Предмети' },
           { value: 'reports', label: 'Звернення' },
-          { value: 'log', label: 'Журнал дій' },
+          { value: 'log', label: 'Дії' },
         ]}
       />
       <div className="mt-4">
         {tab === 'people' && <People />}
-        {tab === 'labs' && <Labs />}
+        {tab === 'subjects' && <SubjectsEditor />}
         {tab === 'reports' && <Reports />}
         {tab === 'log' && <Log />}
       </div>
@@ -206,83 +207,6 @@ function Maintenance() {
         </Button>
       </div>
     </Section>
-  );
-}
-
-function Labs() {
-  const subjects = useResource('subjects', loadSubjects);
-  const [editing, setEditing] = useState<{ subject: Schema['Subject']; lab?: Schema['SubjectLab'] }>();
-  return (
-    <>
-      <Loaded resource={subjects}>
-        {(list) =>
-          list.map((subject) => (
-            <Section
-              key={subject.id}
-              title={subject.name}
-              action={
-                <Button tone="plain" onClick={() => setEditing({ subject })}>
-                  Додати
-                </Button>
-              }
-            >
-              {subject.labs.length ? (
-                <Sheet>
-                  {subject.labs.map((lab) => (
-                    <Row key={lab.number} title={`ЛР ${lab.number}`} note={`${lab.title ? `${lab.title}, ` : ''}до ${lab.maxMinutes} хв`} onClick={() => setEditing({ subject, lab })} />
-                  ))}
-                </Sheet>
-              ) : (
-                <Empty>Робіт ще немає.</Empty>
-              )}
-            </Section>
-          ))
-        }
-      </Loaded>
-      <Dialog title={editing?.lab ? `Лабораторна ${editing.lab.number}` : 'Нова лабораторна'} open={editing !== undefined} onClose={() => setEditing(undefined)}>
-        {editing && <LabForm subject={editing.subject} lab={editing.lab} onReload={subjects.reload} onClose={() => setEditing(undefined)} />}
-      </Dialog>
-    </>
-  );
-}
-
-function LabForm({ subject, lab, onReload, onClose }: { subject: Schema['Subject']; lab?: Schema['SubjectLab']; onReload: () => Promise<void>; onClose: () => void }) {
-  const [number, setNumber] = useState(String(lab?.number ?? Math.max(0, ...subject.labs.map((item) => item.number)) + 1));
-  const [title, setTitle] = useState(lab?.title ?? '');
-  const [minutes, setMinutes] = useState(String(lab?.maxMinutes ?? 20));
-  const { busy, run } = useAction();
-  const finish = async (act: () => Promise<unknown>, done: string) => {
-    const saved = await run(async () => {
-      await act();
-      await onReload();
-    }, done);
-    if (saved) onClose();
-  };
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        const body = { subjectId: subject.id, number: Number(number), title, minMinutes: lab?.minMinutes ?? 0, maxMinutes: Number(minutes) };
-        void finish(() => read(api.PUT('/api/admin/labs', { body })), 'Збережено');
-      }}
-    >
-      {!lab && <Field label="Номер" value={number} onChange={setNumber} inputMode="numeric" />}
-      <Field label="Назва" value={title} onChange={setTitle} />
-      <Field label="Найбільше хвилин на здачу" value={minutes} onChange={setMinutes} inputMode="numeric" />
-      <Button type="submit" className="w-full" disabled={busy || !/^\d{1,3}$/.test(number) || !/^\d{1,3}$/.test(minutes)}>
-        Зберегти
-      </Button>
-      {lab && (
-        <Button
-          tone="danger"
-          className="mt-2 w-full"
-          disabled={busy}
-          onClick={() => void finish(() => read(api.DELETE('/api/admin/labs/{subject}/{number}', { params: { path: { subject: subject.id, number: lab.number } } })), 'Лабораторну вилучено')}
-        >
-          Вилучити
-        </Button>
-      )}
-    </form>
   );
 }
 

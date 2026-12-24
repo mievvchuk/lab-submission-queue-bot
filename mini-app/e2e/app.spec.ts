@@ -27,8 +27,7 @@ const toast = (page: Page, text: string) => expect(page.locator('[popover]')).to
 
 /** Знімок для перегляду людиною. Анімації завершено, сповіщення сховано. */
 async function capture(page: Page, name: string) {
-  await expect(page.locator('[popover] p')).toHaveCount(0, { timeout: 8000 });
-  await page.screenshot({ path: `test-results/screens/${name}.png`, animations: 'disabled' });
+  await page.screenshot({ path: `test-results/screens/${name}.png`, animations: 'disabled', style: '[popover] { visibility: hidden; }' });
 }
 
 test('new students register', async () => {
@@ -243,9 +242,54 @@ test('a consultation starts at the planned time and places can be chosen', async
   await capture(olha, 'place');
 });
 
+test('a proposed subject is approved, used and archived', async () => {
+  await tab(olha, 'Черга');
+  await olha.getByRole('button', { name: 'Створити' }).click();
+  await olha.getByRole('button', { name: 'Немає предмета?' }).click();
+  await olha.getByLabel('Назва предмета').fill('Комп’ютерна графіка');
+  await olha.getByLabel('Викладач').fill('Вигаданий А.Б.');
+  await olha.getByRole('button', { name: 'Запропонувати' }).click();
+  await toast(olha, 'Пропозицію надіслано');
+  await boss.goto('/app/admin');
+  await boss.getByText('Предмети', { exact: true }).click();
+  await expect(boss.getByText('Комп’ютерна графіка: Вигаданий А.Б.')).toBeVisible();
+  await capture(boss, 'subjects');
+  await boss.getByRole('button', { name: 'Прийняти' }).click();
+  await toast(boss, 'Додано');
+  await boss.locator('section', { hasText: 'Комп’ютерна графіка' }).getByRole('button', { name: 'Налаштувати' }).click();
+  await boss.getByLabel('Новий викладач').fill('Зразковий Д.С.');
+  await boss.getByRole('button', { name: 'Додати викладача' }).click();
+  await toast(boss, 'Викладача додано');
+  await capture(boss, 'subject');
+  await boss.getByRole('button', { name: 'Перенести в архів' }).click();
+  await boss.getByRole('button', { name: 'Перенести', exact: true }).click();
+  await toast(boss, 'Предмет в архіві');
+  await expect(boss.getByText('В архіві: нових черг немає')).toBeVisible();
+  await olha.reload();
+  await olha.getByRole('button', { name: 'Створити' }).click();
+  await expect(olha.getByRole('dialog').getByRole('button', { name: 'Бази даних' })).toBeVisible();
+  await expect(olha.getByRole('dialog').getByRole('button', { name: 'Комп’ютерна графіка' })).toHaveCount(0);
+});
+
+test('the coordinator enters how many lessons are left', async () => {
+  await boss.goto('/app/schedule');
+  await boss.getByRole('button', { name: /Чисельні методи Не вказано/ }).click();
+  await boss.getByLabel('Скільки пар ще буде').fill('3');
+  await boss.getByRole('button', { name: 'Зберегти' }).click();
+  await toast(boss, 'Збережено');
+  await expect(boss.getByText(/3 пари, остання/)).toBeVisible();
+  await boss.getByText(/3 пари, остання/).scrollIntoViewIfNeeded();
+  await capture(boss, 'remaining');
+  await olha.goto('/app/schedule');
+  await expect(olha.getByText(/3 пари, остання/)).toBeVisible();
+});
+
 test('errors and lost connection can be retried', async ({ browser }) => {
   const stranger = await open(browser, 9, '', { data: '' });
   await expect(stranger.getByRole('alert')).toContainText('меню бота');
+  await tab(olha, 'Черга');
+  await expect(olha.getByRole('button', { name: /Чисельні методи/ })).toBeVisible();
+  await tab(olha, 'Головна');
   await olha.context().setOffline(true);
   await tab(olha, 'Черга');
   await expect(olha.getByText('Не вдалося оновити.', { exact: false })).toBeVisible();

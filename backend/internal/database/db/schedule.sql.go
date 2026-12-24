@@ -9,17 +9,25 @@ import (
 	"context"
 )
 
-const archiveReplacements = `-- name: ArchiveReplacements :exec
-UPDATE replacements SET is_archived = TRUE WHERE group_name = $1 AND date = $2 AND NOT is_archived
+const completePairPlan = `-- name: CompletePairPlan :exec
+UPDATE subject_pair_plans SET completed_at = $4 WHERE subject_key = $1 AND saved_at = $2 AND base_count = $3 AND completed_at IS NULL
 `
 
-type ArchiveReplacementsParams struct {
-	GroupName string
-	Date      string
+type CompletePairPlanParams struct {
+	SubjectKey  string
+	SavedAt     int64
+	BaseCount   int32
+	CompletedAt *int64
 }
 
-func (q *Queries) ArchiveReplacements(ctx context.Context, arg ArchiveReplacementsParams) error {
-	_, err := q.db.Exec(ctx, archiveReplacements, arg.GroupName, arg.Date)
+// Якщо координатор щойно ввів нове число, старий підрахунок його не перекриє.
+func (q *Queries) CompletePairPlan(ctx context.Context, arg CompletePairPlanParams) error {
+	_, err := q.db.Exec(ctx, completePairPlan,
+		arg.SubjectKey,
+		arg.SavedAt,
+		arg.BaseCount,
+		arg.CompletedAt,
+	)
 	return err
 }
 
@@ -35,6 +43,29 @@ type DeleteLessonsParams struct {
 
 func (q *Queries) DeleteLessons(ctx context.Context, arg DeleteLessonsParams) error {
 	_, err := q.db.Exec(ctx, deleteLessons, arg.DayKey, arg.WeekType, arg.Pair)
+	return err
+}
+
+const deletePairPlan = `-- name: DeletePairPlan :exec
+DELETE FROM subject_pair_plans WHERE subject_key = $1
+`
+
+func (q *Queries) DeletePairPlan(ctx context.Context, subjectKey string) error {
+	_, err := q.db.Exec(ctx, deletePairPlan, subjectKey)
+	return err
+}
+
+const deleteReplacements = `-- name: DeleteReplacements :exec
+DELETE FROM replacements WHERE group_name = $1 AND date = $2
+`
+
+type DeleteReplacementsParams struct {
+	GroupName string
+	Date      string
+}
+
+func (q *Queries) DeleteReplacements(ctx context.Context, arg DeleteReplacementsParams) error {
+	_, err := q.db.Exec(ctx, deleteReplacements, arg.GroupName, arg.Date)
 	return err
 }
 
@@ -228,6 +259,83 @@ func (q *Queries) ListLessons(ctx context.Context) ([]ScheduleLesson, error) {
 	return items, nil
 }
 
+const listPairPlans = `-- name: ListPairPlans :many
+SELECT subject_key, subject_name, base_count, end_date, saved_at, completed_at FROM subject_pair_plans ORDER BY subject_name
+`
+
+func (q *Queries) ListPairPlans(ctx context.Context) ([]SubjectPairPlan, error) {
+	rows, err := q.db.Query(ctx, listPairPlans)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SubjectPairPlan{}
+	for rows.Next() {
+		var i SubjectPairPlan
+		if err := rows.Scan(
+			&i.SubjectKey,
+			&i.SubjectName,
+			&i.BaseCount,
+			&i.EndDate,
+			&i.SavedAt,
+			&i.CompletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPastReplacements = `-- name: ListPastReplacements :many
+SELECT r.id, r.date, r.group_name, r.lesson_number, r.old_subject, r.new_subject, r.teacher, r.room, r.is_archived, r.created_at, r.source_note, r.exam_time FROM replacements r WHERE r.group_name = $1 AND r.date >= $2::text
+AND NOT (r.is_archived AND EXISTS (SELECT 1 FROM replacements a WHERE a.group_name = r.group_name AND a.date = r.date
+    AND a.lesson_number = r.lesson_number AND NOT a.is_archived))
+ORDER BY r.date, r.lesson_number, r.id
+`
+
+type ListPastReplacementsParams struct {
+	GroupName string
+	First     string
+}
+
+// Python-версія архівувала заміни минулих днів. Чинна заміна тієї самої пари важливіша за архівну.
+func (q *Queries) ListPastReplacements(ctx context.Context, arg ListPastReplacementsParams) ([]Replacement, error) {
+	rows, err := q.db.Query(ctx, listPastReplacements, arg.GroupName, arg.First)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Replacement{}
+	for rows.Next() {
+		var i Replacement
+		if err := rows.Scan(
+			&i.ID,
+			&i.Date,
+			&i.GroupName,
+			&i.LessonNumber,
+			&i.OldSubject,
+			&i.NewSubject,
+			&i.Teacher,
+			&i.Room,
+			&i.IsArchived,
+			&i.CreatedAt,
+			&i.SourceNote,
+			&i.ExamTime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReplacements = `-- name: ListReplacements :many
 SELECT id, date, group_name, lesson_number, old_subject, new_subject, teacher, room, is_archived, created_at, source_note, exam_time FROM replacements WHERE group_name = $1 AND date BETWEEN $2::text AND $3::text AND NOT is_archived
 ORDER BY date, lesson_number, id
@@ -316,6 +424,29 @@ ON CONFLICT (key) DO UPDATE SET value = bot_state.value
 // Зміни розкладу виконуються по черзі. Python блокує цей самий рядок і за ним знає, що розклад уже в базі.
 func (q *Queries) LockTimetable(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockTimetable)
+	return err
+}
+
+const savePairPlan = `-- name: SavePairPlan :exec
+INSERT INTO subject_pair_plans (subject_key, subject_name, base_count, end_date, saved_at) VALUES ($1, $2, $3, '', $4)
+ON CONFLICT (subject_key) DO UPDATE SET subject_name = excluded.subject_name, base_count = excluded.base_count,
+    end_date = '', saved_at = excluded.saved_at, completed_at = NULL
+`
+
+type SavePairPlanParams struct {
+	SubjectKey  string
+	SubjectName string
+	BaseCount   int32
+	SavedAt     int64
+}
+
+func (q *Queries) SavePairPlan(ctx context.Context, arg SavePairPlanParams) error {
+	_, err := q.db.Exec(ctx, savePairPlan,
+		arg.SubjectKey,
+		arg.SubjectName,
+		arg.BaseCount,
+		arg.SavedAt,
+	)
 	return err
 }
 

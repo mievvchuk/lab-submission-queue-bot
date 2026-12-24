@@ -26,3 +26,10 @@ export function isoDate(date = new Date()) {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
+
+/** «5 пар, остання 11 січня». Нуль означає, що предмет завершено. */
+export function formatRemaining(count: number | null, lastDate: string) {
+  if (count === null) return 'Не вказано';
+  if (count === 0) return 'Завершено';
+  return plural(count, 'пара', 'пари', 'пар') + (lastDate && `, остання ${formatDate(lastDate)}`);
+}

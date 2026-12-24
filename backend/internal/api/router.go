@@ -77,6 +77,7 @@ func (s *server) routes() []route {
 
 		{"GET /api/subjects", s.student(s.subjects)},
 		{"GET /api/schedule", s.student(s.schedule)},
+		{"GET /api/schedule/remaining", s.student(s.remaining)},
 		{"GET /api/labs", s.student(s.labs)},
 
 		{"GET /api/grades", s.student(s.journal)},
@@ -108,6 +109,7 @@ func (s *server) routes() []route {
 		{"POST /api/swaps/{token}", s.student(s.answerSwap)},
 
 		{"POST /api/reports", s.student(s.sendReport)},
+		{"POST /api/proposals", s.student(s.propose)},
 		{"GET /api/events", http.HandlerFunc(s.events)},
 
 		{"GET /api/admin/students", s.student(s.people)},
@@ -119,6 +121,14 @@ func (s *server) routes() []route {
 		{"PUT /api/admin/coordinators/{id}", s.student(s.setCoordinator)},
 		{"PUT /api/admin/labs", s.student(s.saveLab)},
 		{"DELETE /api/admin/labs/{subject}/{number}", s.student(s.deleteLab)},
+		{"POST /api/admin/subjects", s.student(s.addSubject)},
+		{"PATCH /api/admin/subjects/{id}", s.student(s.updateSubject)},
+		{"DELETE /api/admin/subjects/{id}", s.student(s.deleteSubject)},
+		{"POST /api/admin/subjects/{id}/teachers", s.student(s.addTeacher)},
+		{"DELETE /api/admin/subjects/{id}/teachers/{teacher}", s.student(s.removeTeacher)},
+		{"GET /api/admin/proposals", s.student(s.proposals)},
+		{"POST /api/admin/proposals/{id}", s.student(s.decideProposal)},
+		{"PUT /api/admin/remaining", s.student(s.saveRemaining)},
 		{"GET /api/admin/timetable", s.student(s.timetable)},
 		{"PUT /api/admin/timetable", s.student(s.saveSlot)},
 		{"GET /api/admin/replacements", s.student(s.changedDays)},

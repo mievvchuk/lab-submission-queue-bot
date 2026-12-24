@@ -32,8 +32,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id;
 -- name: InsertLessonTeacher :exec
 INSERT INTO schedule_teachers (lesson_id, position, name, room) VALUES ($1, $2, $3, $4);
 
--- name: ArchiveReplacements :exec
-UPDATE replacements SET is_archived = TRUE WHERE group_name = $1 AND date = $2 AND NOT is_archived;
+-- name: DeleteReplacements :exec
+DELETE FROM replacements WHERE group_name = $1 AND date = $2;
 
 -- name: SaveReplacement :exec
 INSERT INTO replacements (date, group_name, lesson_number, old_subject, new_subject, teacher, room, source_note, exam_time, is_archived)
@@ -49,3 +49,25 @@ SET replaces_day = excluded.replaces_day, week_type = excluded.week_type, pairs_
 
 -- name: DeleteWorkingSaturday :execrows
 DELETE FROM working_saturdays WHERE date = $1;
+
+-- name: ListPastReplacements :many
+-- Python-версія архівувала заміни минулих днів. Чинна заміна тієї самої пари важливіша за архівну.
+SELECT r.* FROM replacements r WHERE r.group_name = $1 AND r.date >= sqlc.arg(first)::text
+AND NOT (r.is_archived AND EXISTS (SELECT 1 FROM replacements a WHERE a.group_name = r.group_name AND a.date = r.date
+    AND a.lesson_number = r.lesson_number AND NOT a.is_archived))
+ORDER BY r.date, r.lesson_number, r.id;
+
+-- name: ListPairPlans :many
+SELECT * FROM subject_pair_plans ORDER BY subject_name;
+
+-- name: SavePairPlan :exec
+INSERT INTO subject_pair_plans (subject_key, subject_name, base_count, end_date, saved_at) VALUES ($1, $2, $3, '', $4)
+ON CONFLICT (subject_key) DO UPDATE SET subject_name = excluded.subject_name, base_count = excluded.base_count,
+    end_date = '', saved_at = excluded.saved_at, completed_at = NULL;
+
+-- name: DeletePairPlan :exec
+DELETE FROM subject_pair_plans WHERE subject_key = $1;
+
+-- name: CompletePairPlan :exec
+-- Якщо координатор щойно ввів нове число, старий підрахунок його не перекриє.
+UPDATE subject_pair_plans SET completed_at = $4 WHERE subject_key = $1 AND saved_at = $2 AND base_count = $3 AND completed_at IS NULL;

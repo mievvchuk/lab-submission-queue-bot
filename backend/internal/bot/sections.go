@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
 )
 
@@ -132,7 +134,7 @@ func (b *Bot) group(ctx context.Context, r *request) error {
 	return b.show(ctx, r, text, nil)
 }
 
-var scheduleButtons = buttons{{button("Сьогодні", "d"), button("Завтра", "d1"), button("Тиждень", "s")}}
+var scheduleButtons = buttons{{button("Сьогодні", "d"), button("Завтра", "d1"), button("Тиждень", "s")}, {button("🔢 Скільки пар лишилося", "sr")}}
 
 func (b *Bot) today(ctx context.Context, r *request) error    { return b.day(ctx, r, 0) }
 func (b *Bot) tomorrow(ctx context.Context, r *request) error { return b.day(ctx, r, 1) }
@@ -160,6 +162,48 @@ func (b *Bot) week(ctx context.Context, r *request) error {
 		parts = append(parts, "Пар немає.")
 	}
 	return b.show(ctx, r, strings.Join(parts, "\n\n"), scheduleButtons)
+}
+
+func (b *Bot) remaining(ctx context.Context, r *request) error {
+	rows, err := b.Schedule.Remaining(ctx)
+	if err != nil {
+		return err
+	}
+	text := "🔢 <b>Скільки пар лишилося</b>\n"
+	known := false
+	for _, row := range rows {
+		if row.Count != nil {
+			known = true
+			text += "\n• " + escape(row.Subject) + " — " + left(row)
+		}
+	}
+	if !known {
+		text += "\nКоординатор ще не вніс кількість пар."
+	}
+	return b.show(ctx, r, text, scheduleButtons)
+}
+
+func left(row schedule.Remaining) string {
+	if *row.Count == 0 {
+		return "завершено"
+	}
+	text := fmt.Sprintf("<b>%d</b>", *row.Count)
+	if date, err := time.Parse(time.DateOnly, row.LastDate); err == nil {
+		text += ", остання " + date.Format("02.01")
+	}
+	return text
+}
+
+func (b *Bot) decideProposal(ctx context.Context, r *request) error {
+	approve := r.arg(2) == "1"
+	if err := b.Admin.Decide(ctx, r.student, r.arg(1), approve); err != nil {
+		return err
+	}
+	text := "❌ Пропозицію відхилено. Автор отримає повідомлення."
+	if approve {
+		text = "✅ Додано. Автор отримає повідомлення."
+	}
+	return b.show(ctx, r, text, nil)
 }
 
 func (b *Bot) profile(ctx context.Context, r *request) error {

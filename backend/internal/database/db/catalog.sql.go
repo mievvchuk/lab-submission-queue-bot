@@ -25,6 +25,42 @@ func (q *Queries) AssignTeacher(ctx context.Context, arg AssignTeacherParams) er
 	return err
 }
 
+const countProposals = `-- name: CountProposals :one
+SELECT count(*) FROM catalog_requests WHERE user_telegram_id = $1 AND status = 'pending'
+`
+
+func (q *Queries) CountProposals(ctx context.Context, userTelegramID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countProposals, userTelegramID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const decideProposal = `-- name: DecideProposal :one
+UPDATE catalog_requests SET status = $2 WHERE id = $1 AND status = 'pending' RETURNING id, user_telegram_id, user_name, type, subject_id, subject_name, teacher_name, status
+`
+
+type DecideProposalParams struct {
+	ID     string
+	Status string
+}
+
+func (q *Queries) DecideProposal(ctx context.Context, arg DecideProposalParams) (CatalogRequest, error) {
+	row := q.db.QueryRow(ctx, decideProposal, arg.ID, arg.Status)
+	var i CatalogRequest
+	err := row.Scan(
+		&i.ID,
+		&i.UserTelegramID,
+		&i.UserName,
+		&i.Type,
+		&i.SubjectID,
+		&i.SubjectName,
+		&i.TeacherName,
+		&i.Status,
+	)
+	return i, err
+}
+
 const deleteLab = `-- name: DeleteLab :execrows
 DELETE FROM catalog_labs WHERE subject_id = $1 AND number = $2
 `
@@ -42,6 +78,36 @@ func (q *Queries) DeleteLab(ctx context.Context, arg DeleteLabParams) (int64, er
 	return result.RowsAffected(), nil
 }
 
+const deleteSubject = `-- name: DeleteSubject :exec
+DELETE FROM catalog_subjects WHERE id = $1
+`
+
+// Викладачі предмета від'єднуються каскадно. Черги та оцінки не мають зовнішнього ключа й лишаються.
+func (q *Queries) DeleteSubject(ctx context.Context, id int32) error {
+	_, err := q.db.Exec(ctx, deleteSubject, id)
+	return err
+}
+
+const deleteSubjectLabs = `-- name: DeleteSubjectLabs :exec
+DELETE FROM catalog_labs WHERE subject_id = $1
+`
+
+func (q *Queries) DeleteSubjectLabs(ctx context.Context, subjectID int32) error {
+	_, err := q.db.Exec(ctx, deleteSubjectLabs, subjectID)
+	return err
+}
+
+const findTeacher = `-- name: FindTeacher :one
+SELECT id FROM catalog_teachers WHERE lower(name) = lower($1::text) ORDER BY id LIMIT 1
+`
+
+func (q *Queries) FindTeacher(ctx context.Context, name string) (int32, error) {
+	row := q.db.QueryRow(ctx, findTeacher, name)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getPriorityWindow = `-- name: GetPriorityWindow :one
 SELECT starts, ends FROM catalog_priority_window WHERE id = 1
 `
@@ -56,6 +122,34 @@ func (q *Queries) GetPriorityWindow(ctx context.Context) (GetPriorityWindowRow, 
 	var i GetPriorityWindowRow
 	err := row.Scan(&i.Starts, &i.Ends)
 	return i, err
+}
+
+const insertProposal = `-- name: InsertProposal :exec
+INSERT INTO catalog_requests (id, user_telegram_id, user_name, type, subject_id, subject_name, teacher_name, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+`
+
+type InsertProposalParams struct {
+	ID             string
+	UserTelegramID int64
+	UserName       string
+	Type           string
+	SubjectID      *int32
+	SubjectName    string
+	TeacherName    string
+}
+
+func (q *Queries) InsertProposal(ctx context.Context, arg InsertProposalParams) error {
+	_, err := q.db.Exec(ctx, insertProposal,
+		arg.ID,
+		arg.UserTelegramID,
+		arg.UserName,
+		arg.Type,
+		arg.SubjectID,
+		arg.SubjectName,
+		arg.TeacherName,
+	)
+	return err
 }
 
 const insertSubject = `-- name: InsertSubject :one
@@ -244,6 +338,39 @@ func (q *Queries) ListPriorityExclusions(ctx context.Context) ([]int32, error) {
 	return items, nil
 }
 
+const listProposals = `-- name: ListProposals :many
+SELECT id, user_telegram_id, user_name, type, subject_id, subject_name, teacher_name, status FROM catalog_requests WHERE status = 'pending' ORDER BY id
+`
+
+func (q *Queries) ListProposals(ctx context.Context) ([]CatalogRequest, error) {
+	rows, err := q.db.Query(ctx, listProposals)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogRequest{}
+	for rows.Next() {
+		var i CatalogRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserTelegramID,
+			&i.UserName,
+			&i.Type,
+			&i.SubjectID,
+			&i.SubjectName,
+			&i.TeacherName,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSubgroupRules = `-- name: ListSubgroupRules :many
 SELECT subject_id, teacher_id, subgroup FROM catalog_subgroups
 `
@@ -269,16 +396,17 @@ func (q *Queries) ListSubgroupRules(ctx context.Context) ([]CatalogSubgroup, err
 }
 
 const listSubjectTeachers = `-- name: ListSubjectTeachers :many
-SELECT s.id AS subject_id, s.name AS subject, t.id AS teacher_id, t.name AS teacher
+SELECT s.id AS subject_id, s.name AS subject, s.is_archived, t.id AS teacher_id, t.name AS teacher
 FROM catalog_subjects s JOIN catalog_assignments a ON a.subject_id = s.id
 JOIN catalog_teachers t ON t.id = a.teacher_id ORDER BY s.ordinal, a.ordinal
 `
 
 type ListSubjectTeachersRow struct {
-	SubjectID int32
-	Subject   string
-	TeacherID int32
-	Teacher   string
+	SubjectID  int32
+	Subject    string
+	IsArchived bool
+	TeacherID  int32
+	Teacher    string
 }
 
 func (q *Queries) ListSubjectTeachers(ctx context.Context) ([]ListSubjectTeachersRow, error) {
@@ -293,6 +421,7 @@ func (q *Queries) ListSubjectTeachers(ctx context.Context) ([]ListSubjectTeacher
 		if err := rows.Scan(
 			&i.SubjectID,
 			&i.Subject,
+			&i.IsArchived,
 			&i.TeacherID,
 			&i.Teacher,
 		); err != nil {
@@ -359,6 +488,22 @@ func (q *Queries) RenameSubject(ctx context.Context, arg RenameSubjectParams) er
 	return err
 }
 
+const saveAlias = `-- name: SaveAlias :exec
+INSERT INTO catalog_mappings (kind, source, target, ordinal)
+SELECT 'aliases', $1::text, $2::text, COALESCE(MAX(ordinal), -1) + 1 FROM catalog_mappings WHERE kind = 'aliases'
+ON CONFLICT (kind, source) DO UPDATE SET target = excluded.target
+`
+
+type SaveAliasParams struct {
+	Source string
+	Target string
+}
+
+func (q *Queries) SaveAlias(ctx context.Context, arg SaveAliasParams) error {
+	_, err := q.db.Exec(ctx, saveAlias, arg.Source, arg.Target)
+	return err
+}
+
 const saveLab = `-- name: SaveLab :exec
 INSERT INTO catalog_labs (subject_id, number, title, min_minutes, max_minutes) VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (subject_id, number) DO UPDATE
@@ -381,5 +526,33 @@ func (q *Queries) SaveLab(ctx context.Context, arg SaveLabParams) error {
 		arg.MinMinutes,
 		arg.MaxMinutes,
 	)
+	return err
+}
+
+const setSubjectArchived = `-- name: SetSubjectArchived :exec
+UPDATE catalog_subjects SET is_archived = $2 WHERE id = $1
+`
+
+type SetSubjectArchivedParams struct {
+	ID         int32
+	IsArchived bool
+}
+
+func (q *Queries) SetSubjectArchived(ctx context.Context, arg SetSubjectArchivedParams) error {
+	_, err := q.db.Exec(ctx, setSubjectArchived, arg.ID, arg.IsArchived)
+	return err
+}
+
+const unassignTeacher = `-- name: UnassignTeacher :exec
+DELETE FROM catalog_assignments WHERE subject_id = $1 AND teacher_id = $2
+`
+
+type UnassignTeacherParams struct {
+	SubjectID int32
+	TeacherID int32
+}
+
+func (q *Queries) UnassignTeacher(ctx context.Context, arg UnassignTeacherParams) error {
+	_, err := q.db.Exec(ctx, unassignTeacher, arg.SubjectID, arg.TeacherID)
 	return err
 }

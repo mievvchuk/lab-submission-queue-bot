@@ -57,6 +57,7 @@ func (j *Jobs) Run(ctx context.Context) {
 		{"lessons", 30 * time.Second, j.lessons},
 		{"reminders", 10 * time.Minute, func(ctx context.Context) error { return j.Remind(ctx, time.Now()) }},
 		{"cleanup", 6 * time.Hour, func(ctx context.Context) error { return errors.Join(j.Worker.Clean(ctx), j.Imports.Clean(ctx)) }},
+		{"remaining lessons", 5 * time.Minute, j.Schedule.NoticeRemaining},
 		{"photos", 2 * time.Second, func(ctx context.Context) error { return j.Imports.ReadPhotos(ctx, j.Files) }},
 	}
 	if j.ChannelInterval > 0 {

@@ -328,3 +328,20 @@ func (s *Service) RemoveUser(ctx context.Context, actor students.Student, userID
 	}
 	return nil
 }
+
+// ArchiveSubject архівує всі відкриті черги предмета.
+func (s *Service) ArchiveSubject(ctx context.Context, actor students.Student, subjectID int32) error {
+	sessions, err := s.base.ListSessions(ctx)
+	if err != nil {
+		return err
+	}
+	for _, session := range sessions {
+		if session.SubjectID != subjectID {
+			continue
+		}
+		if err := s.SetState(ctx, actor, session.ID, Archive); err != nil {
+			return err
+		}
+	}
+	return nil
+}

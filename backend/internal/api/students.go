@@ -126,6 +126,7 @@ type subject struct {
 	ID         int32            `json:"id"`
 	Name       string           `json:"name"`
 	Coursework bool             `json:"coursework"`
+	Archived   bool             `json:"archived"`
 	Teachers   []subjectTeacher `json:"teachers"`
 	Labs       []subjectLab     `json:"labs"`
 }
@@ -137,7 +138,7 @@ func (s *server) subjects(r *http.Request, _ students.Student) (any, error) {
 	}
 	response := make([]subject, len(snapshot.Subjects))
 	for i, item := range snapshot.Subjects {
-		row := subject{ID: item.ID, Name: item.Name, Coursework: snapshot.IsCoursework(item.ID), Teachers: []subjectTeacher{}, Labs: []subjectLab{}}
+		row := subject{ID: item.ID, Name: item.Name, Archived: item.Archived, Coursework: snapshot.IsCoursework(item.ID), Teachers: []subjectTeacher{}, Labs: []subjectLab{}}
 		for _, teacher := range item.Teachers {
 			row.Teachers = append(row.Teachers, subjectTeacher{teacher.ID, teacher.Name, snapshot.Subgroup(item.ID, teacher.ID)})
 		}

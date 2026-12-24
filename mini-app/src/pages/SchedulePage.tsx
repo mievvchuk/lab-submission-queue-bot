@@ -1,11 +1,12 @@
 import { useCallback, useState } from 'react';
-import type { Schema } from '../api/client';
-import { loadWeek } from '../api/requests';
-import { Button, Choice, Empty, Loaded, Page, Row, Section, Sheet } from '../components/ui';
+import { api, read, type Schema } from '../api/client';
+import { loadRemaining, loadWeek } from '../api/requests';
+import { Button, Choice, Dialog, Empty, Field, Loaded, Page, Row, Section, Sheet } from '../components/ui';
 import { useSession } from '../hooks/profile';
 import { navigate } from '../hooks/router';
+import { useAction } from '../hooks/useAction';
 import { useResource } from '../hooks/useResource';
-import { formatDate } from '../utils/format';
+import { formatDate, formatRemaining } from '../utils/format';
 
 export function LessonRow({ lesson, onClick }: { lesson: Schema['Lesson']; onClick?: () => void }) {
   const place = [lesson.room, lesson.teacher].filter(Boolean).join(', ');
@@ -55,6 +56,68 @@ export function SchedulePage() {
           ))
         }
       </Loaded>
+      <RemainingLessons admin={profile.admin} />
     </Page>
+  );
+}
+
+/** Координатор вводить число один раз, а далі воно зменшується за розкладом. */
+function RemainingLessons({ admin }: { admin: boolean }) {
+  const remaining = useResource('remaining', loadRemaining);
+  const [chosen, setChosen] = useState<Schema['Remaining']>();
+  const [count, setCount] = useState('');
+  const { busy, run } = useAction();
+  const rows = remaining.data?.filter((item) => admin || item.count !== null) ?? [];
+  if (rows.length === 0) return null;
+  const save = async (value: number | null) => {
+    if (!chosen) return;
+    const act = async () => {
+      await read(
+        api.PUT('/api/admin/remaining', {
+          body: { subject: chosen.subject, count: value },
+        }),
+      );
+      await remaining.reload();
+    };
+    if (await run(act, 'Збережено')) setChosen(undefined);
+  };
+  return (
+    <Section title="Скільки пар лишилося">
+      <Sheet>
+        {rows.map((item) => (
+          <Row
+            key={item.subject}
+            title={item.subject}
+            note={formatRemaining(item.count, item.lastDate)}
+            onClick={
+              admin
+                ? () => {
+                    setCount(item.count ? String(item.count) : '');
+                    setChosen(item);
+                  }
+                : undefined
+            }
+          />
+        ))}
+      </Sheet>
+      <Dialog title={chosen?.subject ?? ''} open={chosen !== undefined} onClose={() => setChosen(undefined)}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save(Number(count));
+          }}
+        >
+          <Field label="Скільки пар ще буде" value={count} onChange={setCount} inputMode="numeric" hint="Рахуємо від цієї миті. Скасовані пари та екзамени не враховуються." />
+          <Button type="submit" className="w-full" disabled={busy || !/^[1-9]\d{0,2}$/.test(count)}>
+            Зберегти
+          </Button>
+          {chosen?.count !== null && (
+            <Button tone="plain" className="mt-2 w-full" disabled={busy} onClick={() => void save(null)}>
+              Не рахувати
+            </Button>
+          )}
+        </form>
+      </Dialog>
+    </Section>
   );
 }
