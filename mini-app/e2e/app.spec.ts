@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { open, owner, register } from './telegram';
+import { open, owner, register, withoutTelegram } from './telegram';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -327,6 +327,21 @@ test('the owner writes to the group', async () => {
   await toast(boss, 'Повідомлення надіслано');
   await boss.getByRole('heading', { name: 'Технічні роботи' }).scrollIntoViewIfNeeded();
   await capture(boss, 'owner');
+});
+
+test('a browser outside Telegram uses its own login', async ({ browser }) => {
+  const page = await open(browser, 7);
+  await expect(page.getByRole('navigation')).toBeVisible();
+  await withoutTelegram(page);
+  await page.goto('/app/profile');
+  await page.getByRole('button', { name: 'Вийти' }).click();
+  await expect(page.getByText('Відкрийте застосунок із меню бота')).toBeVisible();
+  await page.route('**/api/auth', (route) => route.fulfill({ json: { csrf: '', browserLogin: true } }));
+  await page.goto('/app/?login=cancelled');
+  await expect(page.getByText('Вхід скасовано.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Увійти через Telegram' })).toHaveAttribute('href', '/auth/telegram/start');
+  await capture(page, 'login');
+  await page.context().close();
 });
 
 test('errors and lost connection can be retried', async ({ browser }) => {

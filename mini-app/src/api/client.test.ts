@@ -36,6 +36,14 @@ it('uses a cookie session with a CSRF key', async () => {
   expect(requests.every((request) => !request.url.includes('signed-data'))).toBe(true);
 });
 
+it('uses the browser session outside Telegram', async () => {
+  window.Telegram = undefined;
+  const entered = await start((request) => Response.json(request.url.endsWith('/auth') ? { csrf: 'key', browserLogin: true } : profile));
+  expect(await entered.login()).toEqual(profile);
+  const stranger = await start(() => Response.json({ csrf: '', browserLogin: true }));
+  await expect(stranger.login()).rejects.toMatchObject({ code: 'login' });
+});
+
 it('signs every request when cookies are blocked', async () => {
   const { login, usesCookies } = await start((request) => {
     if (request.url.endsWith('/auth')) return Response.json({ csrf: 'key' });

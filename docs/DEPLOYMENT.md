@@ -56,6 +56,7 @@ docker compose up --build
 | `WEBHOOK_SECRET` | Щонайменше 32 випадкові символи |
 | `RECOGNITION_PROVIDER`, `GEMINI_API_KEY` або `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_API_URL` | Ті самі, що в Python. Без ключа канал і фото вимкнено |
 | `GROUP_CHAT_ID` | Чат групи для опитувань. Команда `/link_group` у чаті має перевагу |
+| `TELEGRAM_LOGIN_CLIENT_ID`, `TELEGRAM_LOGIN_CLIENT_SECRET` | Вхід із браузера. Адреса повернення в BotFather: `https://<адреса>/auth/telegram/callback`. Без них Mini App працює лише в Telegram |
 | `ALERTS_API_TOKEN` | Ключ alerts.in.ua. Без нього здача не зупиняється під час тривоги |
 | `REPLACEMENTS_CHANNEL`, `CHANNEL_POLL_SECONDS` | Необов'язкові: публічний канал і період перевірки, від 60 секунд |
 

@@ -47,7 +47,7 @@ func run() error {
 
 	if cfg.BotMode != config.BotDisabled {
 		slog.SetDefault(slog.New(diagnostics.New(slog.Default().Handler(), tellOwner(base, cfg.OwnerID),
-			cfg.BotToken, cfg.DatabaseURL, cfg.WebhookSecret, cfg.AlertsToken, cfg.Recognition.Key)))
+			cfg.BotToken, cfg.DatabaseURL, cfg.WebhookSecret, cfg.AlertsToken, cfg.LoginSecret, cfg.Recognition.Key)))
 	}
 	app, err := build(ctx, cfg, base)
 	if err != nil {
