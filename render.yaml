@@ -1,0 +1,17 @@
+# Налаштування сервісу на Render. Ключі задають лише в Render → Environment: їхні значення цей файл не змінює.
+services:
+  - type: web
+    name: pi231-queue-bot
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeployTrigger: commit
+    healthCheckPath: /api/health/live
+    envVars:
+      - key: BOT_MODE
+        value: webhook
+      - key: MIGRATE_ON_START
+        value: "true"
+      - key: WEBHOOK_SECRET
+        generateValue: true

@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -56,7 +58,7 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	surveys := polls.NewService(base, cfg.Location, cfg.GroupChatID)
 	telegram, err := bot.New(bot.Dependencies{
 		Base: base, Students: roster, Queues: queues, Grades: journal, Schedule: timetable, Catalog: store, Admin: office, Imports: drafts, Polls: surveys,
-		Token: cfg.BotToken, Secret: cfg.WebhookSecret, MiniAppURL: cfg.MiniAppURL, Group: cfg.StudentGroup, Location: cfg.Location, ServerURL: cfg.TelegramURL,
+		Token: cfg.BotToken, Secret: webhookToken(cfg.WebhookSecret), MiniAppURL: cfg.MiniAppURL, Group: cfg.StudentGroup, Location: cfg.Location, ServerURL: cfg.TelegramURL,
 	})
 	if err != nil {
 		return nil, err
@@ -79,10 +81,22 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	} else if err := roster.EnsureOwner(ctx, cfg.InitialAdminIDs); err != nil {
 		return nil, err
 	}
+	var sender notifications.Sender = telegram
+	if cfg.Muted {
+		sender = notifications.Mute(telegram, cfg.OwnerID)
+	}
 	return &application{handler: api.NewRouter(deps), events: events, bot: telegram, jobs: &jobs.Jobs{
-		Base: base, Queues: queues, Schedule: timetable, Grades: journal, Worker: notifications.NewWorker(base, telegram),
-		Sender: telegram, Location: cfg.Location, Imports: drafts, Files: telegram, ChannelInterval: channelInterval(cfg), Alerts: alarm, Polls: surveys,
+		Base: base, Queues: queues, Schedule: timetable, Grades: journal, Worker: notifications.NewWorker(base, sender),
+		Sender: sender, Location: cfg.Location, Imports: drafts, Files: telegram, ChannelInterval: channelInterval(cfg), Alerts: alarm, Polls: surveys,
 	}}, nil
+}
+
+// webhookToken перетворює секрет на шістнадцятковий рядок: Telegram приймає лише літери, цифри, «_» і «-».
+func webhookToken(secret string) string {
+	if secret == "" {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))
 }
 
 // channelInterval вимикає перевірку каналу, якщо фото немає чим читати.

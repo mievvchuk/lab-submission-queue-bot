@@ -42,16 +42,14 @@ type Config struct {
 	ChannelInterval time.Duration
 	Recognition     recognition.Settings
 	MigrateOnStart  bool   // Застосувати міграції перед запуском: на безкоштовному хостингу немає окремої команди.
+	Muted           bool   // Фонові повідомлення отримує лише власник.
 	GroupChatID     int64  // Чат групи для опитувань, доки його не прив'язано командою /link_group; 0 — немає.
 	LoginID         string // Ключі входу з браузера; порожні — застосунок працює лише в Telegram.
 	LoginSecret     string
 	AlertsToken     string // Ключ alerts.in.ua; порожній — здача не зупиняється під час тривоги.
 }
 
-var (
-	channelName   = regexp.MustCompile(`^[A-Za-z0-9_]*$`)
-	webhookSecret = regexp.MustCompile(`^[A-Za-z0-9_-]{32,256}$`) // Інших символів Telegram не приймає.
-)
+var channelName = regexp.MustCompile(`^[A-Za-z0-9_]*$`)
 
 // Load перевіряє всі змінні одразу, щоб показати повний перелік помилок.
 func Load(getenv func(string) string) (Config, error) {
@@ -77,13 +75,8 @@ func Load(getenv func(string) string) (Config, error) {
 	if len(cfg.InitialAdminIDs) == 0 && cfg.OwnerID > 0 {
 		cfg.InitialAdminIDs = []int64{cfg.OwnerID}
 	}
-	switch r.text("MIGRATE_ON_START", "false") {
-	case "true":
-		cfg.MigrateOnStart = true
-	case "false":
-	default:
-		r.fail("MIGRATE_ON_START must be true or false")
-	}
+	cfg.MigrateOnStart = r.flag("MIGRATE_ON_START")
+	cfg.Muted = r.flag("MUTE_NOTIFICATIONS")
 	cfg.Location = r.location("TZ", "Europe/Kyiv")
 	cfg.SemesterEnd = r.date("SEMESTER_END_DATE", "2026-12-14")
 	if err := cfg.LogLevel.UnmarshalText([]byte(strings.Replace(r.text("LOG_LEVEL", "INFO"), "WARNING", "WARN", 1))); err != nil {
@@ -115,8 +108,8 @@ func Load(getenv func(string) string) (Config, error) {
 	switch cfg.BotMode {
 	case BotDisabled, BotPolling:
 	case BotWebhook:
-		if cfg.MiniAppURL == "" || !webhookSecret.MatchString(cfg.WebhookSecret) {
-			r.fail("BOT_MODE=webhook requires MINI_APP_URL and WEBHOOK_SECRET of 32 to 256 letters, digits, _ or -")
+		if cfg.MiniAppURL == "" || len(cfg.WebhookSecret) < 32 {
+			r.fail("BOT_MODE=webhook requires MINI_APP_URL and WEBHOOK_SECRET of at least 32 characters")
 		}
 	default:
 		r.fail("BOT_MODE must be disabled, polling or webhook")
@@ -236,4 +229,12 @@ func (r *reader) date(name, fallback string) time.Time {
 		r.fail("%s must use YYYY-MM-DD", name)
 	}
 	return value
+}
+
+func (r *reader) flag(name string) bool {
+	value := r.text(name, "false")
+	if value != "true" && value != "false" {
+		r.fail("%s must be true or false", name)
+	}
+	return value == "true"
 }
