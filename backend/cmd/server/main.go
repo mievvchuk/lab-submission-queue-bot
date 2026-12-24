@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -14,10 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/api"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/config"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
 )
 
 const shutdownTimeout = 15 * time.Second
@@ -39,15 +37,15 @@ func run() error {
 	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel})))
 
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	base, err := database.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
-		return errors.New("DATABASE_URL is not a valid PostgreSQL connection string")
+		return err
 	}
-	defer pool.Close()
+	defer base.Close()
 
 	server := &http.Server{
 		Addr:              net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
-		Handler:           api.NewRouter(api.Dependencies{Database: pool}),
+		Handler:           api.NewRouter(api.Dependencies{Ready: base.Ready}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
