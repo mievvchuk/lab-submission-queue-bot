@@ -1,4 +1,4 @@
-# Go-сервер разом із зібраним Mini App. Чинна Python-версія запускається через Procfile і цей файл не використовує.
+# Сервер разом із зібраним Mini App.
 FROM node:22-alpine AS web
 WORKDIR /src/mini-app
 COPY mini-app/package.json mini-app/package-lock.json ./

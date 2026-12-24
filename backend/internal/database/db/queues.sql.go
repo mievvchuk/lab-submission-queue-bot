@@ -523,6 +523,15 @@ func (q *Queries) ResetEntryPriority(ctx context.Context, id int32) error {
 	return err
 }
 
+const setCourseworkPriority = `-- name: SetCourseworkPriority :exec
+UPDATE queue_entries SET coursework_priority = TRUE WHERE id = $1
+`
+
+func (q *Queries) SetCourseworkPriority(ctx context.Context, id int32) error {
+	_, err := q.db.Exec(ctx, setCourseworkPriority, id)
+	return err
+}
+
 const setEntryPlan = `-- name: SetEntryPlan :exec
 UPDATE queue_entries SET selected_labs = $2, lab_count = $3, planned_minutes = $4, entry_revision = entry_revision + 1 WHERE id = $1
 `

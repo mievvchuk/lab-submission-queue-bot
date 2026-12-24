@@ -260,8 +260,8 @@ func (s *Service) ChangeSettings(ctx context.Context, actor students.Student, qu
 	})
 }
 
-// pythonTime — час у тому форматі, який уже зберігає та порівнює Python-версія.
-func pythonTime(moment time.Time) string {
+// storedTime — час у тому форматі, який уже зберігає та порівнює попередня версія.
+func storedTime(moment time.Time) string {
 	return moment.UTC().Format("2006-01-02T15:04:05.000000-07:00")
 }
 

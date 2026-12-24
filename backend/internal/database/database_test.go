@@ -2,8 +2,11 @@ package database_test
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/db"
@@ -85,5 +88,74 @@ func TestTxRollsBackOnError(t *testing.T) {
 	}
 	if _, err := base.GetUser(ctx, 1); !database.Missing(err) {
 		t.Fatalf("the user must be rolled back, got %v", err)
+	}
+}
+
+// schema описує колонки, обмеження й індекси, крім службової таблиці goose.
+const schema = `
+	SELECT table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || coalesce(column_default, '') FROM information_schema.columns WHERE table_schema = 'public'
+	UNION SELECT conrelid::regclass || ' ' || conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+	UNION SELECT indexdef FROM pg_indexes WHERE schemaname = 'public'`
+
+func lines(t *testing.T, base *database.DB, query string) []string {
+	t.Helper()
+	rows, err := base.Pool.Query(t.Context(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	result = slices.DeleteFunc(result, func(line string) bool { return strings.Contains(line, "goose_db_version") })
+	slices.Sort(result)
+	return result
+}
+
+func TestPreviousVersionSurvivesMigration(t *testing.T) {
+	previous, err := os.ReadFile("testdata/previous_version.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := testdb.Empty(t)
+	if _, err := base.Pool.Exec(t.Context(), string(previous)); err != nil {
+		t.Fatal(err)
+	}
+	// Кожен рядок старих таблиць як JSON. Нову колонку is_archived не порівнюємо.
+	tables := lines(t, base, "SELECT tablename::text FROM pg_tables WHERE schemaname = 'public'")
+	content := func() map[string][]string {
+		result := map[string][]string{}
+		for _, table := range tables {
+			result[table] = lines(t, base, "SELECT (to_jsonb(r) - 'is_archived')::text FROM "+table+" r")
+		}
+		return result
+	}
+	before := content()
+	if len(before["queue_entries"]) != 5 || len(before["users"]) != 3 || len(before["journal_cells"]) != 1 {
+		t.Fatalf("the sample database is incomplete: %v", before)
+	}
+	for range 2 {
+		if err := base.Migrate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := base.Ready(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for table, rows := range content() {
+		if !slices.Equal(rows, before[table]) {
+			t.Errorf("%s changed:\n%v\n%v", table, before[table], rows)
+		}
+	}
+	migrated, fresh := lines(t, base, schema), lines(t, testdb.New(t), schema)
+	for _, line := range migrated {
+		if !slices.Contains(fresh, line) {
+			t.Errorf("only in the migrated database: %s", line)
+		}
+	}
+	for _, line := range fresh {
+		if !slices.Contains(migrated, line) {
+			t.Errorf("only in a new database: %s", line)
+		}
 	}
 }

@@ -137,7 +137,7 @@ func (s *Service) StartPlanned(ctx context.Context) error {
 	return nil
 }
 
-// readPlan пропускає й плани, які Python-версія вже виконала або скасувала.
+// readPlan пропускає й плани, які попередня версія вже виконала або скасувала.
 func readPlan(raw string) (consultation, bool) {
 	var plan consultation
 	err := json.Unmarshal([]byte(raw), &plan)

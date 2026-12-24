@@ -1,47 +1,48 @@
-# Configuration and startup
+# Налаштування
 
-Use Python 3.11. Install dependencies with `python -m pip install -r requirements.txt`. For local development, copy `.env.example` to `.env` and supply credentials for a separate test bot. Hosting environment variables override file values. Set `ENV_FILE` before startup to select another file.
+Сервер читає змінні середовища й перевіряє їх під час запуску. Приклад — [.env.example](../.env.example). Ключі зберігайте лише в налаштуваннях хостингу або в локальному `.env`, який Git ігнорує.
 
-## Required settings
+## Обов'язкові
 
-| Variable | Purpose |
+| Змінна | Призначення |
 | --- | --- |
-| `BOT_TOKEN` | Telegram bot token from BotFather. |
-| `DATABASE_URL` | PostgreSQL connection string (Supabase). PostgreSQL is the only supported database. Keep the same database across releases to preserve user records, queues, and history. |
-| `OWNER_ID` | Numeric Telegram user ID for the owner. |
+| `BOT_TOKEN` | Токен бота з BotFather |
+| `DATABASE_URL` | Рядок підключення до PostgreSQL |
+| `OWNER_ID` | Telegram ID власника |
 
-Never commit secrets, share connection strings in issues, or point `TEST_DATABASE_URL` at production.
+## Режим бота
 
-## Optional settings
+| Змінна | Призначення |
+| --- | --- |
+| `BOT_MODE` | `disabled` — лише API й Mini App, `polling` — локальний тестовий бот, `webhook` — хостинг |
+| `MINI_APP_URL` | Публічна адреса Mini App, закінчується на `/app/`. Обов'язкова для `webhook` |
+| `WEBHOOK_SECRET` | Щонайменше 32 символи: літери, цифри, `_`, `-`. Обов'язковий для `webhook` |
+| `MIGRATE_ON_START` | `true` — застосувати міграції перед запуском. За замовчуванням `false` |
 
-- `INITIAL_ADMIN_IDS` seeds an empty administrator table from a comma-separated list. Existing administrators are preserved.
-- `GROUP_CHAT_ID` supplies the initial group chat. A saved database setting takes priority. Set `STUDENT_GROUP` to the exact group label used in timetable notices.
-- `TZ`, `NOTIFICATION_TIME`, and `SEMESTER_END_DATE` control local times, scheduled messages, and the semester boundary. Review the date each term.
-- Manage the catalog through the administrator menu. The database stores the catalog, assignments, lab limits, proposals, aliases, subgroup rules and gradebook layouts in relational tables prefixed with `catalog_`. Startup verifies the migrated rows in a transaction before deleting legacy records from `bot_state`. Back up the database before migration. Older releases require the corresponding pre-migration database state. Keep all exports outside the repository.
-- `ALERTS_API_TOKEN` enables the [attendance pause](QUEUE_ATTENDANCE.md). The district filter is specific to Khmelnytskyi Raion.
-- See [Mini App](MINI_APP.md) for HTTPS, browser login, and callback settings.
+Один токен — один працюючий бот. Для перевірок створіть окремого бота.
 
-## Substitution recognition
+## Група
 
-Choose one provider. Use `RECOGNITION_PROVIDER=gemini` with `GEMINI_API_KEY`, or `RECOGNITION_PROVIDER=nvidia` with `NVIDIA_API_KEY` and an image-capable `NVIDIA_MODEL`. The NVIDIA integration also accepts a compatible `RECOGNITION_API_KEY`. Set `RECOGNITION_PROVIDER=disabled` to disable recognition.
+| Змінна | За замовчуванням | Призначення |
+| --- | --- | --- |
+| `STUDENT_GROUP` | `ПІ-231` | Назва групи, як у таблицях замін |
+| `INITIAL_ADMIN_IDS` | власник | Перші координатори, через кому. Діє, лише поки таблиця координаторів порожня |
+| `GROUP_CHAT_ID` | — | Чат групи для опитувань. Команда `/link_group` у чаті має перевагу |
+| `SEMESTER_END_DATE` | `2026-12-14` | Кінець семестру. Оновлюйте щосеместру |
+| `TZ` | `Europe/Kyiv` | Часовий пояс |
 
-Review the group label, date, subject, instructor, and room before publishing a notice. An album can contain a heading on one page and matching rows on another. Use the exam's stated start time when reviewing an exam entry. Check the source manually when recognition is uncertain.
+## Додаткові можливості
 
-## Startup and deployment
+| Змінна | Призначення |
+| --- | --- |
+| `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_API_URL` | Розпізнавання таблиць через NVIDIA. Модель має приймати зображення |
+| `RECOGNITION_PROVIDER=gemini`, `GEMINI_API_KEY` | Розпізнавання через Gemini |
+| `RECOGNITION_PROVIDER=disabled` | Вимкнути розпізнавання. Без ключа воно вимкнене саме |
+| `RECOGNITION_MAX_TOKENS`, `RECOGNITION_TIMEOUT_SECONDS` | Обмеження запиту до моделі |
+| `REPLACEMENTS_CHANNEL`, `CHANNEL_POLL_SECONDS` | Публічний канал із таблицями замін і період перевірки, від 60 секунд |
+| `ALERTS_API_TOKEN` | Ключ alerts.in.ua. Без нього здача не зупиняється під час тривоги в Хмельницькому районі |
+| `TELEGRAM_LOGIN_CLIENT_ID`, `TELEGRAM_LOGIN_CLIENT_SECRET` | Вхід із браузера. У BotFather вкажіть адресу повернення `https://<адреса>/auth/telegram/callback`. Без них Mini App працює лише в Telegram |
 
-```sh
-python -m queue_bot.check_config
-python bot.py
-```
+## Сервер
 
-The configuration check runs without contacting Telegram or the database. On startup the bot creates missing tables and columns (`queue_bot/storage/schema.py`); this is idempotent and safe to repeat. The second command starts the application. An alternative entry point is `python -m queue_bot`. Run one polling instance per bot token.
-
-Render builds the release branch and supplies `PORT`. Keep the HTTP listener on `0.0.0.0`. A successful `/health` response confirms the web process is reachable. Check Telegram polling and external APIs separately in the [diagnostic logs](ERROR_DIAGNOSTICS.md).
-
-## Tests
-
-Tests run against PostgreSQL, the same database as production. Point `TEST_DATABASE_URL` at a separate database whose user may create databases; each test gets a fresh copy of the schema.
-
-```sh
-TEST_DATABASE_URL=postgresql://queue_test:local_ci_only@localhost:5432/queue_test python -m pytest -q
-```
+`PORT` (8080), `HTTP_HOST` (`0.0.0.0`), `LOG_LEVEL` (`INFO`), `WEB_DIR` — каталог зібраного Mini App.

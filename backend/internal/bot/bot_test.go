@@ -232,7 +232,7 @@ func (w *world) register(id int64, name string) {
 
 func TestRegistration(t *testing.T) {
 	w := newWorld(t)
-	if answer := w.say(7, "/start@queue_bot"); !strings.Contains(answer.Text, "прізвище") {
+	if answer := w.say(7, "/start@test_bot"); !strings.Contains(answer.Text, "прізвище") {
 		t.Fatalf("unexpected greeting: %s", answer.Text)
 	}
 	if answer := w.say(7, "<b>1</b>"); !strings.Contains(answer.Text, "⚠️") {
@@ -506,7 +506,7 @@ func TestGroupPoll(t *testing.T) {
 	if log := say(7, "/link_group"); len(log) != 1 || log[0].Chat != "7" {
 		t.Errorf("a student linked the chat: %+v", log)
 	}
-	if log := say(ownerID, "/link_group@queue_bot"); len(log) != 1 || log[0].Chat != "-1001" {
+	if log := say(ownerID, "/link_group@test_bot"); len(log) != 1 || log[0].Chat != "-1001" {
 		t.Fatalf("not linked: %+v", log)
 	}
 	if err := w.bot.Polls.Create(ctx, owner, draft); err != nil {

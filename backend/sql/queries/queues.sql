@@ -109,3 +109,6 @@ ORDER BY COALESCE(e.completed_at, e.created_at) DESC, e.id DESC LIMIT sqlc.arg(p
 -- name: ListPassedLabs :many
 SELECT s.subject_id, e.passed_labs FROM queue_entries e JOIN queue_sessions s ON s.id = e.session_id
 WHERE e.user_id = sqlc.arg(user_id)::int AND e.created_at >= sqlc.arg(since) AND e.passed_labs <> '[]';
+
+-- name: SetCourseworkPriority :exec
+UPDATE queue_entries SET coursework_priority = TRUE WHERE id = $1;

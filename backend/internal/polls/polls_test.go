@@ -120,7 +120,7 @@ func TestSingleChoiceAnonymousAndExpired(t *testing.T) {
 	}
 }
 
-// Закрите опитування Python-версії зберегло лише загальні підсумки.
+// Закрите опитування попередньої версії зберегло лише загальні підсумки.
 func TestOldPoll(t *testing.T) {
 	s, base := newPolls(t)
 	ctx := t.Context()

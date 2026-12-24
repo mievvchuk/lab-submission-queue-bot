@@ -311,7 +311,7 @@ type ListPastReplacementsParams struct {
 	First     string
 }
 
-// Python-версія архівувала заміни минулих днів. Чинна заміна тієї самої пари важливіша за архівну.
+// Попередня версія архівувала заміни минулих днів. Чинна заміна тієї самої пари важливіша за архівну.
 func (q *Queries) ListPastReplacements(ctx context.Context, arg ListPastReplacementsParams) ([]Replacement, error) {
 	rows, err := q.db.Query(ctx, listPastReplacements, arg.GroupName, arg.First)
 	if err != nil {
@@ -430,7 +430,7 @@ INSERT INTO bot_state (key, value) VALUES ('base_schedule_imported', '1')
 ON CONFLICT (key) DO UPDATE SET value = bot_state.value
 `
 
-// Зміни розкладу виконуються по черзі. Python блокує цей самий рядок і за ним знає, що розклад уже в базі.
+// Зміни розкладу виконуються по черзі. Рядок позначає ще й те, що розклад уже в базі.
 func (q *Queries) LockTimetable(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockTimetable)
 	return err

@@ -18,7 +18,7 @@ SELECT subject_key, completed_at::bigint AS completed_at FROM subject_pair_plans
 SELECT DISTINCT subject FROM schedule_lessons ORDER BY subject;
 
 -- name: LockTimetable :exec
--- Зміни розкладу виконуються по черзі. Python блокує цей самий рядок і за ним знає, що розклад уже в базі.
+-- Зміни розкладу виконуються по черзі. Рядок позначає ще й те, що розклад уже в базі.
 INSERT INTO bot_state (key, value) VALUES ('base_schedule_imported', '1')
 ON CONFLICT (key) DO UPDATE SET value = bot_state.value;
 
@@ -54,7 +54,7 @@ SET replaces_day = excluded.replaces_day, week_type = excluded.week_type, pairs_
 DELETE FROM working_saturdays WHERE date = $1;
 
 -- name: ListPastReplacements :many
--- Python-версія архівувала заміни минулих днів. Чинна заміна тієї самої пари важливіша за архівну.
+-- Попередня версія архівувала заміни минулих днів. Чинна заміна тієї самої пари важливіша за архівну.
 SELECT r.* FROM replacements r WHERE r.group_name = $1 AND r.date >= sqlc.arg(first)::text
 AND NOT (r.is_archived AND EXISTS (SELECT 1 FROM replacements a WHERE a.group_name = r.group_name AND a.date = r.date
     AND a.lesson_number = r.lesson_number AND NOT a.is_archived))

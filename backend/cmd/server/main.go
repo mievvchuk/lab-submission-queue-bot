@@ -45,6 +45,11 @@ func run() error {
 	}
 	defer base.Close()
 
+	if cfg.MigrateOnStart {
+		if err := base.Migrate(ctx); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+	}
 	if cfg.BotMode != config.BotDisabled {
 		slog.SetDefault(slog.New(diagnostics.New(slog.Default().Handler(), tellOwner(base, cfg.OwnerID),
 			cfg.BotToken, cfg.DatabaseURL, cfg.WebhookSecret, cfg.AlertsToken, cfg.LoginSecret, cfg.Recognition.Key)))

@@ -42,7 +42,7 @@ func TestRemaining(t *testing.T) {
 	expect(gamma, 3, "2027-01-11")
 	expect(beta, 1, "2026-12-26") // Робоча субота.
 
-	// Скасована пара не рахується, навіть якщо Python-версія вже архівувала заміну.
+	// Скасована пара не рахується, навіть якщо попередня версія вже архівувала заміну.
 	cancel := func(date string, archived bool) {
 		t.Helper()
 		_, err := base.Pool.Exec(ctx, "INSERT INTO replacements (date, group_name, lesson_number, new_subject, is_archived) VALUES ($1, 'ТЕСТ-1', 1, 'Немає пари', $2)", date, archived)

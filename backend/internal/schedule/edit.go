@@ -188,7 +188,7 @@ func (s *Service) SaveSlot(ctx context.Context, actor students.Student, slot Slo
 	})
 }
 
-// insertLesson зберігає одного викладача в самій парі, а кількох — окремими рядками, як Python-версія.
+// insertLesson зберігає одного викладача в самій парі, а кількох — окремими рядками, як попередня версія.
 func insertLesson(ctx context.Context, q *db.Queries, row db.InsertLessonParams, teachers []Teacher) error {
 	if len(teachers) == 1 {
 		row.Teacher, row.Room = teachers[0].Name, teachers[0].Room
@@ -391,7 +391,7 @@ func cleanChanges(changes []Replacement) error {
 	return nil
 }
 
-// ExamPair: екзамен не за дзвінком отримує власний номер, щоб не замінити звичайну пару. Правило спільне з Python.
+// ExamPair: екзамен не за дзвінком отримує власний номер, щоб не замінити звичайну пару.
 func ExamPair(moment time.Time) int {
 	for _, pair := range Pairs {
 		if pair.Start == moment.Format("15:04") {

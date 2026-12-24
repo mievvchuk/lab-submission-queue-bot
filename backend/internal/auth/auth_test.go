@@ -19,7 +19,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// Вектор обчислено незалежно від цього коду та звірено з перевіркою aiogram. Токен і користувач вигадані.
+// Вектор обчислено незалежно від цього коду. Токен і користувач вигадані.
 const (
 	vectorToken = "123456:SYNTHETIC-TEST-TOKEN"
 	vector      = "query_id=AAE&user=%7B%22id%22%3A4242%2C%22first_name%22%3A%22%D0%A2%D0%B5%D1%81%D1%82%22%2C%22username%22%3A%22synthetic%22%7D" +

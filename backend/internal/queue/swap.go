@@ -50,7 +50,7 @@ func (s *Service) OfferSwap(ctx context.Context, student students.Student, queue
 		if *other.TelegramID <= 0 {
 			return apperr.New(apperr.Conflict, "Цей студент ще не користується ботом і не зможе відповісти.")
 		}
-		if err := c.q.ExpireSwaps(ctx, pythonTime(c.now)); err != nil {
+		if err := c.q.ExpireSwaps(ctx, storedTime(c.now)); err != nil {
 			return err
 		}
 		token := newToken()
@@ -60,7 +60,7 @@ func (s *Service) OfferSwap(ctx context.Context, student students.Student, queue
 			SenderRevision: mine.EntryRevision, TargetRevision: other.EntryRevision,
 			SenderPosition: *mine.Position, TargetPosition: *other.Position,
 			PairLeft: min(*mine.UserID, *other.UserID), PairRight: max(*mine.UserID, *other.UserID),
-			ExpiresAt: pythonTime(c.now.Add(swapLifetime)),
+			ExpiresAt: storedTime(c.now.Add(swapLifetime)),
 		})
 		if database.Missing(err) {
 			return apperr.New(apperr.Conflict, "Запит між вами вже активний. На відповідь є 10 хвилин.")
@@ -92,9 +92,9 @@ func (s *Service) AnswerSwap(ctx context.Context, student students.Student, toke
 		if err != nil {
 			return err
 		}
-		if swap.Status != "pending" || swap.ExpiresAt <= pythonTime(c.now) {
+		if swap.Status != "pending" || swap.ExpiresAt <= storedTime(c.now) {
 			refused = apperr.New(apperr.Conflict, "Час на відповідь минув або пропозицію вже закрито.")
-			return c.q.ExpireSwaps(ctx, pythonTime(c.now))
+			return c.q.ExpireSwaps(ctx, storedTime(c.now))
 		}
 		status, answer := "declined", "відмовився(-лась) від обміну."
 		if accept {
@@ -196,7 +196,7 @@ func (c *change) suggestSwaps(ctx context.Context, mine db.ListEntriesRow, wish 
 
 // Swaps — активні пропозиції студента, вхідні та вихідні.
 func (s *Service) Swaps(ctx context.Context, student students.Student) ([]Swap, error) {
-	rows, err := s.base.ListPendingSwaps(ctx, db.ListPendingSwapsParams{TelegramID: student.TelegramID, Now: pythonTime(s.now())})
+	rows, err := s.base.ListPendingSwaps(ctx, db.ListPendingSwapsParams{TelegramID: student.TelegramID, Now: storedTime(s.now())})
 	result := make([]Swap, 0, len(rows))
 	for _, row := range rows {
 		swap := Swap{Token: row.Token, QueueID: row.SessionID, Name: row.SenderName, Outgoing: row.Outgoing,

@@ -208,7 +208,7 @@ func TestChannelDraftIsPublishedByTheOwner(t *testing.T) {
 		t.Errorf("unexpected lessons: %+v", lessons)
 	}
 	if !strings.Contains(w.state("channel_draft:test_channel:899"), `"status":"confirmed"`) {
-		t.Error("the Python version must see the post as confirmed")
+		t.Error("the previous version must see the post as confirmed")
 	}
 }
 
@@ -281,7 +281,7 @@ func TestNewerPostWins(t *testing.T) {
 	}
 }
 
-func TestPythonDraft(t *testing.T) {
+func TestOlderDraft(t *testing.T) {
 	w := newWorld(t)
 	saved := fmt.Sprintf(`{"date":%q,"confidence":0.9,"source":"https://t.me/test_channel/5","status":"pending","version":5,"notified":true,"preview_id":4,
 		"replacements":[{"date":%[1]q,"group_name":"ТЕ-101","lesson_number":1,"new_subject":"Предмет","teacher":null,"room":null,"old_subject":null}]}`, w.day)
@@ -290,7 +290,7 @@ func TestPythonDraft(t *testing.T) {
 	}
 	draft := w.drafts(owner)[0]
 	if err := w.Publish(t.Context(), owner, draft.ID, draft.Revision); err != nil || w.lessons()[0].Subject != "Предмет" {
-		t.Errorf("a draft from the Python version was not published: %v", err)
+		t.Errorf("a draft from the previous version was not published: %v", err)
 	}
 }
 

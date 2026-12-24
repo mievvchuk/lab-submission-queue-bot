@@ -1,7 +1,0 @@
-"use strict";
-/* Recorded against synthetic local data; no students' personal data or production actions. */
-window.PI231VideoGuides = [
-  {id:'join',title:'Як стати в чергу',icon:'person-plus',description:'Лабораторні, час, вільне місце й підтвердження.',steps:['Відкрийте «Черги» й оберіть предмет.','Натисніть «Стати в чергу».','Оберіть лабораторні й плановий час.','Натисніть вільну комірку — її номер з’явиться на кнопці підтвердження.','Підтвердьте запис і дочекайтеся повідомлення про успіх.']},
-  {id:'install-phone',title:'Встановити на телефон',icon:'phone',description:'Safari на iPhone та Chrome на Android.',steps:['Відкрийте pi231-queue-bot.onrender.com/app/ у Safari або Chrome.','iPhone: у Safari відкрийте «Поділитися» → «На початковий екран». Якщо є перемикач вебзастосунку, залиште його ввімкненим.','Android: оберіть встановлення застосунку в меню Chrome і підтвердьте дію.','Відкривайте мініапку з нової іконки й увійдіть через Telegram.']},
-  {id:'install-desktop',title:'Встановити на комп’ютер',icon:'laptop',description:'Окреме вікно застосунку в Chrome або Edge.',steps:['Відкрийте pi231-queue-bot.onrender.com/app/ у Chrome або Edge.','Якщо доступно, натисніть значок встановлення біля адреси або відповідний пункт меню браузера.','Підтвердьте встановлення. Застосунок відкриватиметься окремим вікном.','Увійдіть через Telegram.']},
-].map(guide=>({...guide,duration:40,narrated:true,src:'/app/guide-'+guide.id+'.mp4?v=private-3',poster:'/app/guide-'+guide.id+'.jpg?v=private-3',captions:'/app/guide-'+guide.id+'.vtt?v=private-4'}));
