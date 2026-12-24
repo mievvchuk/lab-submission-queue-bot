@@ -72,6 +72,7 @@ func (b *Bot) action(name string) handler {
 		"qs": b.savePlan, "qx": b.leave, "qd": b.pickPassed, "qc": b.complete, "qf": b.finish, "qw": b.wish, "qo": b.swapList,
 		"so": b.offerSwap, "sa": b.acceptSwap, "sd": b.declineSwap, "qa": b.turn, "ask": b.confirm,
 		"m": b.manage, "mn": b.next, "ml": b.lesson, "mt": b.state, "mr": b.restart, "me": b.managedEntry, "mc": b.manageEntry,
+		"iy": b.publishImport, "in": b.rejectImport,
 		"g": b.grades, "l": b.labs, "h": b.history, "s": b.week, "d": b.today, "d1": b.tomorrow,
 		"p": b.profile, "pn": b.askName, "pg": b.askSubgroup, "sg": b.saveSubgroup, "ps": b.settings, "pr": b.askReport, "help": b.help,
 	}[name]
@@ -101,6 +102,9 @@ func (b *Bot) route(ctx context.Context, r *request) error {
 	}
 	if err != nil {
 		return err
+	}
+	if r.photo != "" && r.student.Admin {
+		return b.receivePhoto(ctx, r)
 	}
 	if next := b.command(name); next != nil {
 		if err := b.Base.DeleteDialog(ctx, r.chatID); err != nil {
@@ -203,7 +207,7 @@ func (b *Bot) openAdmin(ctx context.Context, r *request) error {
 	if err := r.student.RequireAdmin(); err != nil {
 		return err
 	}
-	return b.show(ctx, r, "🛡 <b>Керування</b>\nВиклик студентів — у картці черги. Студенти, лабораторні та звернення — у Mini App.",
+	return b.show(ctx, r, "🛡 <b>Керування</b>\nВиклик студентів — у картці черги. Студенти, лабораторні та звернення — у Mini App.\n\nФото таблиці замін надішліть просто в цей чат.",
 		buttons{{button("📋 Черги", "ql")}, {app("🛡 Відкрити керування", "admin")}})
 }
 

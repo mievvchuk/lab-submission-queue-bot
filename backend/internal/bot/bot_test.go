@@ -18,8 +18,10 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/catalog"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/testdb"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/notifications"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/recognition"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
 )
@@ -96,6 +98,36 @@ type world struct {
 	update   int
 }
 
+// Фото координатора читається у фоні, а фото студента бот не розпізнає.
+func TestReplacementPhoto(t *testing.T) {
+	w := newWorld(t)
+	w.register(ownerID, "Власник Бота")
+	w.register(7, "Коваль Ольга")
+	photo := func(id, message int) []sent {
+		return w.play(fmt.Sprintf(`"message":{"message_id":%d,"date":1,"media_group_id":"a","from":{"id":%d,"first_name":"T"},"chat":{"id":%d,"type":"private"},
+			"photo":[{"file_id":"small","width":1,"height":1},{"file_id":"large","width":9,"height":9}]}`, message, id, id))
+	}
+	if log := photo(ownerID, 1); len(log) != 1 || !strings.Contains(log[0].Text, "Читаю таблицю") {
+		t.Errorf("unexpected answer: %+v", log)
+	}
+	if log := photo(ownerID, 2); len(log) != 0 {
+		t.Errorf("the second photo of an album needs no answer: %+v", log)
+	}
+	photo(7, 3)
+	var count int
+	var value string
+	if err := w.bot.Base.Pool.QueryRow(t.Context(), "SELECT count(*), max(value) FROM bot_state WHERE key LIKE 'photo_draft:%'").Scan(&count, &value); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || !strings.Contains(value, `"photos":["large","large"]`) {
+		t.Errorf("%d drafts: %s", count, value)
+	}
+	log := w.play(fmt.Sprintf(`"callback_query":{"id":"1","from":{"id":%d,"first_name":"T"},"data":"iy:c1:0","message":{"message_id":5,"date":1,"chat":{"id":%[1]d,"type":"private"}}}`, ownerID))
+	if len(log) != 1 || log[0].Method != "answerCallbackQuery" || !strings.Contains(log[0].Text, "вже оброблено") {
+		t.Errorf("unexpected answer: %+v", log)
+	}
+}
+
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	base := testdb.New(t)
@@ -109,10 +141,12 @@ func newWorld(t *testing.T) *world {
 	if err := roster.EnsureOwner(t.Context(), []int64{ownerID}); err != nil {
 		t.Fatal(err)
 	}
+	timetable := schedule.NewService(base, store, "ТЕСТ-1", time.UTC)
 	b, err := New(Dependencies{
 		Base: base, Students: roster, Queues: queues, Grades: grades.NewService(base, store, time.UTC),
-		Schedule: schedule.NewService(base, store, "ТЕСТ-1", time.UTC), Catalog: store, Admin: admin.NewService(base, roster, queues, store),
-		Token: token, Secret: secret, MiniAppURL: "https://queue.example/app/", Group: "ТЕСТ-1", ServerURL: server.URL,
+		Schedule: timetable, Catalog: store, Admin: admin.NewService(base, roster, queues, store),
+		Imports: imports.NewService(base, store, timetable, recognition.New(recognition.Settings{Provider: recognition.Gemini}, "ТЕСТ-1"), "ТЕСТ-1", "test_channel", ownerID, time.UTC),
+		Token:   token, Secret: secret, MiniAppURL: "https://queue.example/app/", Group: "ТЕСТ-1", ServerURL: server.URL,
 	})
 	if err != nil {
 		t.Fatal(err)

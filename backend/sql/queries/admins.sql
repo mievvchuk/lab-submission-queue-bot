@@ -44,3 +44,9 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIM
 INSERT INTO bot_state (key, value) VALUES ($1, $2)
 ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
 WHERE bot_state.value <> excluded.value;
+
+-- name: ListStates :many
+SELECT key, value FROM bot_state WHERE starts_with(key, sqlc.arg(prefix)::text) ORDER BY key;
+
+-- name: DeleteOldStates :exec
+DELETE FROM bot_state WHERE starts_with(key, sqlc.arg(prefix)::text) AND updated_at < now() - interval '7 days';

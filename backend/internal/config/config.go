@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // Мінімальний образ не має системної бази часових поясів.
+
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/recognition"
 )
 
 // Режими отримання оновлень Telegram.
@@ -35,7 +38,12 @@ type Config struct {
 	Location        *time.Location
 	SemesterEnd     time.Time
 	LogLevel        slog.Level
+	Channel         string // Публічний канал із таблицями замін; порожній — не перевіряти.
+	ChannelInterval time.Duration
+	Recognition     recognition.Settings
 }
+
+var channelName = regexp.MustCompile(`^[A-Za-z0-9_]*$`)
 
 // Load перевіряє всі змінні одразу, щоб показати повний перелік помилок.
 func Load(getenv func(string) string) (Config, error) {
@@ -62,6 +70,13 @@ func Load(getenv func(string) string) (Config, error) {
 	if err := cfg.LogLevel.UnmarshalText([]byte(r.text("LOG_LEVEL", "INFO"))); err != nil {
 		r.fail("LOG_LEVEL must be DEBUG, INFO, WARN or ERROR")
 	}
+
+	cfg.Channel = strings.Trim(r.text("REPLACEMENTS_CHANNEL", "replacements_xpk"), "@ ")
+	if !channelName.MatchString(cfg.Channel) {
+		r.fail("REPLACEMENTS_CHANNEL must be a public channel name")
+	}
+	cfg.ChannelInterval = time.Duration(r.integer("CHANNEL_POLL_SECONDS", 60, 60, 86400)) * time.Second
+	cfg.Recognition = r.recognition()
 
 	if cfg.DatabaseURL == "" {
 		r.fail("DATABASE_URL is required")
@@ -130,6 +145,41 @@ func (r *reader) integer(name string, fallback, low, high int64) int64 {
 		return fallback
 	}
 	return value
+}
+
+// recognition читає ті самі змінні, що й Python-версія. Без ключа розпізнавання вимкнено.
+func (r *reader) recognition() recognition.Settings {
+	settings := recognition.Settings{
+		Provider:  strings.ToLower(r.text("RECOGNITION_PROVIDER", "auto")),
+		Key:       r.text("NVIDIA_API_KEY", r.text("RECOGNITION_API_KEY", "")),
+		URL:       r.text("NVIDIA_API_URL", "https://integrate.api.nvidia.com/v1/chat/completions"),
+		Model:     r.text("NVIDIA_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
+		Timeout:   time.Duration(r.integer("RECOGNITION_TIMEOUT_SECONDS", 120, 1, 300)) * time.Second,
+		MaxTokens: int(r.integer("RECOGNITION_MAX_TOKENS", 4096, 300, 32000)),
+	}
+	hasNVIDIA := strings.HasPrefix(settings.Key, "nvapi-")
+	switch settings.Provider {
+	case "auto", "ocr":
+		settings.Provider = recognition.Disabled
+		if hasNVIDIA {
+			settings.Provider = recognition.NVIDIA
+		}
+	case recognition.Disabled:
+	case recognition.Gemini:
+		if settings.Key = r.text("GEMINI_API_KEY", ""); settings.Key == "" {
+			r.fail("RECOGNITION_PROVIDER=gemini requires GEMINI_API_KEY")
+		}
+	case recognition.NVIDIA:
+		if !hasNVIDIA {
+			r.fail("RECOGNITION_PROVIDER=nvidia requires NVIDIA_API_KEY")
+		}
+	default:
+		r.fail("RECOGNITION_PROVIDER must be gemini, nvidia or disabled")
+	}
+	if target, err := url.Parse(settings.URL); err != nil || target.Scheme != "https" || target.Host == "" {
+		r.fail("NVIDIA_API_URL must be an HTTPS URL")
+	}
+	return settings
 }
 
 func (r *reader) ids(name string) []int64 {

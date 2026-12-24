@@ -41,6 +41,15 @@ func (q *Queries) DeleteAdmin(ctx context.Context, telegramID int64) (int64, err
 	return result.RowsAffected(), nil
 }
 
+const deleteOldStates = `-- name: DeleteOldStates :exec
+DELETE FROM bot_state WHERE starts_with(key, $1::text) AND updated_at < now() - interval '7 days'
+`
+
+func (q *Queries) DeleteOldStates(ctx context.Context, prefix string) error {
+	_, err := q.db.Exec(ctx, deleteOldStates, prefix)
+	return err
+}
+
 const getAdminRole = `-- name: GetAdminRole :one
 SELECT role FROM admins WHERE telegram_id = $1
 `
@@ -154,6 +163,35 @@ func (q *Queries) ListAdmins(ctx context.Context) ([]ListAdminsRow, error) {
 	for rows.Next() {
 		var i ListAdminsRow
 		if err := rows.Scan(&i.TelegramID, &i.Role, &i.FullName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStates = `-- name: ListStates :many
+SELECT key, value FROM bot_state WHERE starts_with(key, $1::text) ORDER BY key
+`
+
+type ListStatesRow struct {
+	Key   string
+	Value string
+}
+
+func (q *Queries) ListStates(ctx context.Context, prefix string) ([]ListStatesRow, error) {
+	rows, err := q.db.Query(ctx, listStates, prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStatesRow{}
+	for rows.Next() {
+		var i ListStatesRow
+		if err := rows.Scan(&i.Key, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

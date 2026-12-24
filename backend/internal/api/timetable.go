@@ -79,3 +79,39 @@ func (s *server) saveSaturday(r *http.Request, student students.Student) (any, e
 func (s *server) announceSchedule(r *http.Request, student students.Student) (any, error) {
 	return nil, s.Schedule.Announce(r.Context(), student, r.PathValue("date"))
 }
+
+func (s *server) importList(r *http.Request, student students.Student) (any, error) {
+	return s.Imports.List(r.Context(), student)
+}
+
+func (s *server) saveImport(r *http.Request, student students.Student) (any, error) {
+	var body struct {
+		Revision     string                 `json:"revision"`
+		Date         string                 `json:"date"`
+		Replacements []schedule.Replacement `json:"replacements"`
+	}
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	return s.Imports.Save(r.Context(), student, r.PathValue("id"), body.Revision, body.Date, body.Replacements)
+}
+
+type decision struct {
+	Revision string `json:"revision"`
+}
+
+func (s *server) publishImport(r *http.Request, student students.Student) (any, error) {
+	var body decision
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	return nil, s.Imports.Publish(r.Context(), student, r.PathValue("id"), body.Revision)
+}
+
+func (s *server) rejectImport(r *http.Request, student students.Student) (any, error) {
+	var body decision
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	return nil, s.Imports.Reject(r.Context(), student, r.PathValue("id"), body.Revision)
+}
