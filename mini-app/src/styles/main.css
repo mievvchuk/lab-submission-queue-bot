@@ -1,0 +1,103 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* Кольори зошита: синє чорнило, папір у клітинку, зелена позначка «здано», жовтий — виклик до викладача. */
+:root {
+  --paper: #eef2f8;
+  --sheet: #ffffff;
+  --grid: #d6e0ef;
+  --text: #16213a;
+  --muted: #55627c;
+  --line: #d3dbe8;
+  --ink: #2446b8;
+  --on-ink: #ffffff;
+  --wash: #e2e9fa;
+  --done: #12714a;
+  --done-wash: #dcf1e6;
+  --call: #ffd34d;
+  --on-call: #2b2100;
+  --alert: #b3261e;
+  --alert-wash: #fbe5e3;
+}
+
+[data-theme='dark'] {
+  --paper: #111a2c;
+  --sheet: #1a263d;
+  --grid: #26354f;
+  --text: #edf2fb;
+  --muted: #a3b1ca;
+  --line: #30415f;
+  --ink: #9db6ff;
+  --on-ink: #0f1a35;
+  --wash: #263760;
+  --done: #7fd9ad;
+  --done-wash: #17402f;
+  --call: #ffd34d;
+  --on-call: #2b2100;
+  --alert: #ffb4ab;
+  --alert-wash: #4a2326;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-content: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-on-ink: var(--on-ink);
+  --color-wash: var(--wash);
+  --color-done: var(--done);
+  --color-done-wash: var(--done-wash);
+  --color-call: var(--call);
+  --color-on-call: var(--on-call);
+  --color-alert: var(--alert);
+  --color-alert-wash: var(--alert-wash);
+}
+
+@layer base {
+  html {
+    background: var(--paper);
+    color: var(--text);
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 1rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 2px;
+  }
+}
+
+/* Талон із номером місця — головний елемент застосунку: клітинка зошита й лінія відриву. */
+.ticket-stub {
+  background-color: var(--sheet);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+.ticket-stub[data-active='true'] {
+  background: var(--call);
+  color: var(--on-call);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
