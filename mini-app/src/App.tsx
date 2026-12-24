@@ -8,6 +8,7 @@ import { AdminPage } from './pages/AdminPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
 import { JournalPage } from './pages/JournalPage';
+import { LoginPage } from './pages/LoginPage';
 import { PollsPage } from './pages/PollsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { QueuePage } from './pages/QueuePage';
@@ -42,6 +43,7 @@ export function App() {
     );
   }
   if (error?.code === 'registration_required') return <RegisterPage onDone={setProfile} />;
+  if (error?.code === 'login') return <LoginPage message={error.message} />;
   return (
     <Page title="Черга лабораторних">
       {error ? (

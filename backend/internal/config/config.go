@@ -42,6 +42,8 @@ type Config struct {
 	ChannelInterval time.Duration
 	Recognition     recognition.Settings
 	GroupChatID     int64  // Чат групи для опитувань, доки його не прив'язано командою /link_group; 0 — немає.
+	LoginID         string // Ключі входу з браузера; порожні — застосунок працює лише в Telegram.
+	LoginSecret     string
 	AlertsToken     string // Ключ alerts.in.ua; порожній — здача не зупиняється під час тривоги.
 }
 
@@ -63,6 +65,8 @@ func Load(getenv func(string) string) (Config, error) {
 		WebDir:        r.text("WEB_DIR", "web"),
 		TelegramURL:   r.text("TELEGRAM_API_URL", ""),
 		AlertsToken:   r.text("ALERTS_API_TOKEN", ""),
+		LoginID:       r.text("TELEGRAM_LOGIN_CLIENT_ID", ""),
+		LoginSecret:   r.text("TELEGRAM_LOGIN_CLIENT_SECRET", ""),
 	}
 	cfg.GroupChatID = r.integer("GROUP_CHAT_ID", 0, -1<<52, 1<<52)
 	cfg.InitialAdminIDs = r.ids("INITIAL_ADMIN_IDS")
@@ -93,6 +97,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.MiniAppURL != "" && !validMiniAppURL(cfg.MiniAppURL) {
 		r.fail("MINI_APP_URL must be an HTTPS URL ending in /app/ without credentials, query or fragment")
+	}
+	if (cfg.LoginID == "") != (cfg.LoginSecret == "") || cfg.LoginID != "" && cfg.MiniAppURL == "" {
+		r.fail("browser login requires TELEGRAM_LOGIN_CLIENT_ID, TELEGRAM_LOGIN_CLIENT_SECRET and MINI_APP_URL together")
 	}
 	switch cfg.BotMode {
 	case BotDisabled, BotPolling:

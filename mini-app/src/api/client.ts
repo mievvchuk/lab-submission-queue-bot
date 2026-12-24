@@ -49,9 +49,19 @@ export async function read<T>(call: Promise<Result<T>>): Promise<T> {
   throw new ApiError(details?.message ?? 'Сервер тимчасово недоступний. Спробуйте ще раз.', details?.code ?? 'unavailable');
 }
 
+/** Поза Telegram сесію створює вхід на сайті Telegram, тому тут лише перевіряємо, чи вона є. */
+async function loginInBrowser() {
+  const session = await read(client.GET('/api/auth'));
+  csrf = session.csrf;
+  if (csrf) return read(client.GET('/api/me'));
+  if (session.browserLogin) throw new ApiError('Увійдіть тим самим акаунтом Telegram, яким користуєтеся в боті.', 'login');
+  throw new ApiError('Відкрийте застосунок із меню бота в Telegram.', 'unauthorized');
+}
+
 export async function login() {
   signed = false;
   csrf = '';
+  if (!initData()) return loginInBrowser();
   const session = await read(client.POST('/api/auth', { body: { initData: initData() } }));
   csrf = session.csrf;
   try {

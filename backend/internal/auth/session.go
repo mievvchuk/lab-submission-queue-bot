@@ -37,6 +37,10 @@ func (s *Service) Login(ctx context.Context, initData string) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
+	return s.open(ctx, telegramID)
+}
+
+func (s *Service) open(ctx context.Context, telegramID int64) (Session, error) {
 	session := Session{Token: randomHex(), CSRF: randomHex()}
 	return session, s.base.SaveSession(ctx, db.SaveSessionParams{
 		TokenHash: hash(session.Token), Uid: telegramID, Csrf: session.CSRF, Expires: s.now().Add(SessionLifetime).Unix(),
@@ -61,6 +65,15 @@ func (s *Service) Check(ctx context.Context, token, csrf string, change bool) (i
 		return 0, apperr.WithCode(apperr.Forbidden, "csrf", "Сторінка застаріла. Відкрийте застосунок ще раз.")
 	}
 	return session.Uid, nil
+}
+
+// CSRF повертає ключ для змін чинної сесії.
+func (s *Service) CSRF(ctx context.Context, token string) (string, error) {
+	session, err := s.base.GetBrowserSession(ctx, db.GetBrowserSessionParams{TokenHash: hash(token), Now: s.now().Unix()})
+	if database.Missing(err) {
+		return "", unauthorized()
+	}
+	return session.Csrf, err
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {

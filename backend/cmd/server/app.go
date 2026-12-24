@@ -61,10 +61,14 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	if err != nil {
 		return nil, err
 	}
+	sessions := auth.NewService(base, cfg.BotToken)
 	deps := api.Dependencies{
-		Ready: base.Ready, Auth: auth.NewService(base, cfg.BotToken), Students: roster, Queues: queues, Grades: journal,
+		Ready: base.Ready, Auth: sessions, Students: roster, Queues: queues, Grades: journal,
 		Schedule: timetable, Catalog: store, Admin: office, Imports: drafts, Polls: surveys, Files: telegram, Events: events, Origin: cfg.PublicOrigin(), Group: cfg.StudentGroup,
 		Web: webFiles(cfg.WebDir),
+	}
+	if cfg.LoginID != "" {
+		deps.Browser = auth.NewBrowser(sessions, cfg.LoginID, cfg.LoginSecret, cfg.PublicOrigin())
 	}
 	if cfg.BotMode == config.BotWebhook {
 		deps.Webhook = telegram

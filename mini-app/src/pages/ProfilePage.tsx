@@ -6,6 +6,7 @@ import { useSession } from '../hooks/profile';
 import { navigate } from '../hooks/router';
 import { useAction } from '../hooks/useAction';
 import { useResource } from '../hooks/useResource';
+import { initData } from '../utils/telegram';
 
 export function ProfilePage() {
   const { profile, setProfile } = useSession();
@@ -15,6 +16,10 @@ export function ProfilePage() {
   const close = () => setDialog(null);
   const saveSettings = (change: Schema['SettingsChange']) =>
     void run(async () => setProfile({ ...profile, settings: await read(api.PATCH('/api/settings', { body: change })) }), 'Збережено');
+
+  const logout = async () => {
+    if (await run(async () => void (await read(api.DELETE('/api/auth'))))) window.location.assign('/app/');
+  };
 
   return (
     <Page title="Профіль">
@@ -66,6 +71,11 @@ export function ProfilePage() {
       <Button tone="plain" className="mt-7 w-full" onClick={() => setDialog('report')}>
         Повідомити про помилку
       </Button>
+      {!initData() && (
+        <Button tone="plain" className="mt-3 w-full" disabled={busy} onClick={() => void logout()}>
+          Вийти
+        </Button>
+      )}
 
       <Dialog title="Ваше ім’я" open={dialog === 'name'} onClose={close}>
         <TextForm

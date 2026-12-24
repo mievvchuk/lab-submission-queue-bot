@@ -115,8 +115,9 @@ func newApp(t *testing.T) *app {
 	}
 	timetable := schedule.NewService(base, store, "ТЕСТ-1", time.UTC)
 	files := &chatFiles{}
+	sessions := auth.NewService(base, botToken)
 	return &app{t: t, base: base, files: files, contract: contract, events: events, handler: NewRouter(Dependencies{
-		Ready: base.Ready, Auth: auth.NewService(base, botToken), Students: roster, Queues: queues,
+		Ready: base.Ready, Auth: sessions, Browser: auth.NewBrowser(sessions, "42", "synthetic-secret", origin), Students: roster, Queues: queues,
 		Grades: grades.NewService(base, store, time.UTC), Schedule: timetable,
 		Catalog: store, Admin: admin.NewService(base, roster, queues, store),
 		Imports: imports.NewService(base, store, timetable, recognition.New(recognition.Settings{Provider: recognition.Gemini}, "ТЕСТ-1"), "ТЕСТ-1", "test_channel", ownerID, time.UTC), Files: files, Polls: polls.NewService(base, time.UTC, 0), Events: events, Origin: origin, Group: "ТЕСТ-1",
@@ -572,6 +573,9 @@ func TestAuthentication(t *testing.T) {
 			t.Errorf("%s: %d, want %d", tc.name, got.Code, tc.want)
 		}
 	}
+	if got := do("GET", "/api/auth", "", nil, session); !strings.Contains(got.Body.String(), keys.CSRF) {
+		t.Errorf("the page did not get its key: %d %s", got.Code, got.Body)
+	}
 	stale := map[string]string{"Authorization": "tma " + initData(7, time.Now().Add(-2*time.Hour))}
 	if got := do("GET", "/api/me", "", stale); got.Code != http.StatusUnauthorized {
 		t.Errorf("expired initData: %d", got.Code)
@@ -581,6 +585,20 @@ func TestAuthentication(t *testing.T) {
 	}
 	if got := do("GET", "/api/me", "", nil, session); got.Code != http.StatusUnauthorized {
 		t.Errorf("a closed session: %d", got.Code)
+	}
+	if state := call[sessionResponse](a.as(0), "GET", "/api/auth", nil); state.CSRF != "" || !state.BrowserLogin {
+		t.Errorf("unexpected session: %+v", state)
+	}
+
+	// Вхід із браузера: повний обмін із Telegram перевіряє пакет auth.
+	start := do("GET", "/auth/telegram/start", "", nil)
+	flow := start.Result().Cookies()[0]
+	if start.Code != http.StatusFound || !strings.HasPrefix(start.Header().Get("Location"), "https://oauth.telegram.org/auth?") || !flow.HttpOnly || !flow.Secure {
+		t.Errorf("unexpected start: %d %v", start.Code, start.Header())
+	}
+	back := do("GET", "/auth/telegram/callback?state=forged&code=x", "", nil, flow)
+	if back.Header().Get("Location") != "/app/?login=expired" || back.Result().Cookies()[0].MaxAge >= 0 {
+		t.Errorf("a forged answer: %d %v", back.Code, back.Header())
 	}
 }
 

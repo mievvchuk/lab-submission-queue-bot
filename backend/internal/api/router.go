@@ -20,6 +20,7 @@ import (
 type Dependencies struct {
 	Ready    func(ctx context.Context) error
 	Auth     *auth.Service
+	Browser  *auth.Browser // Вхід поза Telegram; nil — вимкнено.
 	Students *students.Service
 	Queues   *queue.Service
 	Grades   *grades.Service
@@ -58,6 +59,10 @@ func NewRouter(deps Dependencies) http.Handler {
 	if deps.Webhook != nil {
 		mux.Handle("POST /telegram/webhook", deps.Webhook)
 	}
+	if deps.Browser != nil {
+		mux.HandleFunc("GET /auth/telegram/start", s.startBrowserLogin)
+		mux.HandleFunc("GET /auth/telegram/callback", s.finishBrowserLogin)
+	}
 	if deps.Web != nil {
 		mux.Handle("GET /app/", http.StripPrefix("/app/", webApp(deps.Web)))
 		mux.Handle("GET /{$}", http.RedirectHandler("/app/", http.StatusFound))
@@ -75,6 +80,7 @@ func (s *server) routes() []route {
 		{"GET /api/health/live", http.HandlerFunc(live)},
 		{"GET /api/health/ready", ready(s.Ready)},
 
+		{"GET /api/auth", http.HandlerFunc(s.session)},
 		{"POST /api/auth", http.HandlerFunc(s.login)},
 		{"DELETE /api/auth", http.HandlerFunc(s.logout)},
 

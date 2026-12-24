@@ -33,6 +33,16 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/Health' } }
         default: { $ref: '#/components/responses/Error' }
   /api/auth:
+    get:
+      operationId: getSession
+      summary: Чи є сесія в cookie та чи доступний вхід із браузера
+      security: []
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Session' } }
+        default: { $ref: '#/components/responses/Error' }
     post:
       operationId: login
       summary: Обміняти initData на сесію
@@ -1023,6 +1033,13 @@ components:
       required: [initData]
       properties:
         initData: { type: string }
+    Session:
+      type: object
+      additionalProperties: false
+      required: [csrf, browserLogin]
+      properties:
+        csrf: { type: string, description: 'Порожній, якщо користувач не увійшов.' }
+        browserLogin: { type: boolean }
     Login:
       type: object
       additionalProperties: false

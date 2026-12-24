@@ -45,7 +45,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Чи є сесія в cookie та чи доступний вхід із браузера */
+        get: operations["getSession"];
         put?: never;
         /** Обміняти initData на сесію */
         post: operations["login"];
@@ -1256,6 +1257,11 @@ export interface components {
         LoginRequest: {
             initData: string;
         };
+        Session: {
+            /** @description Порожній, якщо користувач не увійшов. */
+            csrf: string;
+            browserLogin: boolean;
+        };
         Login: {
             csrf: string;
         };
@@ -1871,6 +1877,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успішно */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
                 };
             };
             default: components["responses"]["Error"];

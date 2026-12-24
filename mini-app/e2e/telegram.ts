@@ -39,6 +39,9 @@ export async function open(browser: Browser, id: number, path = '', { dark = fal
   return page;
 }
 
+/** Далі сторінка відкривається у звичайному браузері: скрипт Telegram є, а підписаних даних немає. */
+export const withoutTelegram = (page: Page) => page.context().route('https://telegram.org/js/telegram-web-app.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
+
 export async function register(page: Page, name: string) {
   await page.getByLabel('Прізвище та ім’я').fill(name);
   await page.getByRole('button', { name: 'Зареєструватися' }).click();
