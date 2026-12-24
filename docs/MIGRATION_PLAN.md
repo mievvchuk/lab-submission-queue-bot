@@ -8,7 +8,7 @@
 | `users.notify_labs` | Нова колонка, за замовчуванням вимкнено |
 | `queue_sessions.paused_at`, `description`, `capacity` | Нові колонки |
 | `queue_sessions_status_check` | Додано стан `paused` |
-| `users.share_journal` | Нова колонка, за замовчуванням **вимкнено** |
+| `users.share_journal` | Нова колонка, за замовчуванням увімкнено |
 | `journal_controls` | Нова таблиця |
 | `journal_cells_kind_check` | Обмеження дозволяє нові типи оцінок |
 

@@ -1,4 +1,4 @@
-"""Особисті налаштування студента: необов'язкові сповіщення та згода на показ оцінок групі."""
+"""Особисті налаштування студента: необов'язкові сповіщення та показ оцінок групі."""
 from queue_bot.services import users
 from queue_bot.services.errors import BotError, PermissionDenied
 

@@ -112,7 +112,7 @@ async def _render(event, state, data, context, screen="subjects", *args, note=No
         lines.append("\n<b>Журнал групи</b> · дві окремі таблиці за атестаціями." if group else "\n<b>Мої оцінки</b>")
         if group:
             if data["hidden_students"]:
-                lines.append(f"Не показано студентів: {data['hidden_students']}. Вони не дозволили показ оцінок групі.")
+                lines.append(f"Не показано студентів: {data['hidden_students']}. Вони вимкнули показ оцінок групі.")
             rows.append([button("📊 Мої оцінки", "overview")])
         else:
             if target_app := journal_web_app():

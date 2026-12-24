@@ -509,7 +509,7 @@ window.createPI231Journal = function ({H, S, accessError, api, badge, btn, card,
     return [el('section',{class:'card group-journal-controls'},
       field('Предмет',subjectSelect),field('Пошук студента',search),
       rows(data.periods).length>1?field('Навчальний період',period):small(data.period.replace(':',' · семестр ')),
-      data.hidden_students?small('Не показано студентів: '+data.hidden_students+'. Вони не дозволили показ оцінок групі.'):null,
+      data.hidden_students?small('Не показано студентів: '+data.hidden_students+'. Вони вимкнули показ оцінок групі.'):null,
       viewSwitch),tables,dates];
   }
   return {journalPage};

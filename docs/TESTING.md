@@ -17,7 +17,7 @@ pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 | --- | --- |
 | Захист власника | `test_owner_protection.py` |
 | Підсумкові результати й оновлення старої бази | `test_journal_results.py` |
-| Згода на показ оцінок і сповіщення | `test_preferences.py` |
+| Показ оцінок групі та сповіщення | `test_preferences.py` |
 | Історія черг, команди, останні оцінки | `test_student_history.py` |
 | Статуси API, ліміт запитів, `/api/health` | `test_http_contract.py` |
 

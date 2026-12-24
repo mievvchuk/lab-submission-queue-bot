@@ -308,7 +308,7 @@ def view(conn, uid, subjects, *, group=False, period=None):
     if group:
         admins.require_admin(conn, uid)
     period = period_value(period or current_period())
-    # У журналі групи — лише ті, хто дав згоду, і власні записи.
+    # У журналі групи — усі, хто не вимкнув показ, і власні записи.
     visibility = " AND (u.share_journal OR r.user_id = ?)" if group else " AND r.user_id = ?"
     records = [dict(row) for row in conn.execute(
         """SELECT r.*, u.full_name AS student_name

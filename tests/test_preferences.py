@@ -1,4 +1,4 @@
-"""Згода на показ оцінок і необов'язкові сповіщення."""
+"""Показ оцінок групі і необов'язкові сповіщення."""
 from unittest.mock import AsyncMock
 
 import pytest
@@ -21,7 +21,7 @@ def edit_as_admin(conn, target, **changes):
         'number': 1, 'user_id': target, **changes}, admin_mode=True)
 
 
-def test_group_journal_shows_only_students_who_agreed(conn, make_user):
+def test_group_journal_hides_students_who_turned_sharing_off(conn, make_user):
     make_user(1, 'Петренко Іван')
     make_user(2, 'Коваль Андрій')
     make_user(100, 'Адмін Власник')
@@ -29,6 +29,9 @@ def test_group_journal_shows_only_students_who_agreed(conn, make_user):
     submit(conn, grade=3, uid=2)
     target = users.get_user(conn, 1)['id']
 
+    assert group_view(conn)['hidden_students'] == 0, 'за замовчуванням видно всіх'
+    for uid in (1, 2):
+        preferences.update(conn, uid, {'share_journal': False})
     closed = group_view(conn)
     assert closed['records'] == [] and closed['hidden_students'] == 2
     assert [row['name'] for row in closed['students']] == ['Адмін Власник']
@@ -47,9 +50,9 @@ def test_group_journal_shows_only_students_who_agreed(conn, make_user):
     assert (own['grade'], own['note']) == (5, 'особисте')
 
 
-def test_removed_student_has_to_agree_again(conn, make_user):
+def test_opt_out_survives_removal_and_new_registration(conn, make_user):
     make_user(1, 'Петренко Іван')
-    preferences.update(conn, 1, {'share_journal': True})
+    preferences.update(conn, 1, {'share_journal': False})
     users.admin_delete_user(conn, 100, users.get_user(conn, 1)['id'])
     make_user(1, 'Петренко Іван')
     assert preferences.read(conn, 1)['share_journal'] is False
@@ -88,8 +91,8 @@ async def test_settings_are_shared_between_bot_and_mini_app(app, conn, make_user
     share = next(data for text, data in inline(app).items() if 'оцінки' in text)
     await click(app, share, 1)
     await click(app, share, 1)
-    assert preferences.read(conn, 1)['share_journal'] is True
-    assert any(text.startswith('✅') and 'оцінки' in text for text in inline(app))
+    assert preferences.read(conn, 1)['share_journal'] is False
+    assert any(text.startswith('⬜️') and 'оцінки' in text for text in inline(app))
 
 
 @pytest.mark.asyncio
