@@ -11,6 +11,9 @@ import (
 func (d Day) HTML() string {
 	date, _ := time.Parse(time.DateOnly, d.Date)
 	text := fmt.Sprintf("<b>%s, %s</b> · %s", d.Name, date.Format("02.01"), d.Week)
+	if d.Instead != "" {
+		text += "\nЗа розкладом: " + d.Instead
+	}
 	if len(d.Lessons) == 0 {
 		return text + "\nПар немає."
 	}

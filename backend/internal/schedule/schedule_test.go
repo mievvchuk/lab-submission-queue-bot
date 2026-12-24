@@ -26,7 +26,8 @@ INSERT INTO replacements (date, group_name, lesson_number, new_subject, teacher,
 	('2026-12-21', 'ТЕСТ-1', 2, 'Тестовий модуль Бета', NULL, '305'),
 	('2026-12-21', 'ТЕСТ-2', 1, 'Чужа група', NULL, NULL),
 	('2026-12-21', 'ТЕСТ-1', 3, 'Скасовано', NULL, NULL);
-INSERT INTO working_saturdays (date, replaces_day, week_type, pairs_count) VALUES ('2026-12-26', 'monday', 'denominator', 2);`
+INSERT INTO working_saturdays (date, replaces_day, week_type, pairs_count) VALUES ('2026-12-26', 'monday', 'denominator', 2);
+SELECT setval('schedule_lessons_id_seq', 10);`
 
 func TestWeek(t *testing.T) {
 	base := testdb.New(t)

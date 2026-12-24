@@ -3,6 +3,7 @@ import { api, read, type Schema } from '../api/client';
 import { loadLog, loadPeople, loadReports, loadSubjects } from '../api/requests';
 import { Button, Choice, Confirm, Dialog, Empty, Field, Loaded, Page, Problem, Row, Section, Sheet, Toggle } from '../components/ui';
 import { useSession } from '../hooks/profile';
+import { navigate } from '../hooks/router';
 import { useAction } from '../hooks/useAction';
 import { useResource, type Resource } from '../hooks/useResource';
 import { formatDate, formatTime } from '../utils/format';
@@ -22,7 +23,15 @@ export function AdminPage() {
     );
   }
   return (
-    <Page title="Керування" back="profile">
+    <Page
+      title="Керування"
+      back="profile"
+      action={
+        <Button tone="plain" onClick={() => navigate('schedule/edit')}>
+          Розклад
+        </Button>
+      }
+    >
       <Choice<Tab>
         label="Розділ"
         value={tab}

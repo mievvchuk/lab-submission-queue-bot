@@ -141,6 +141,55 @@ test('management is closed to students', async ({ browser }) => {
   await expect(pavlo.getByText(/Доступ обмежено до/)).toBeVisible();
 });
 
+test('the coordinator changes the timetable', async () => {
+  const date = new Date();
+  date.setDate(date.getDate() + ((8 - date.getDay()) % 7 || 7)); // Найближчий понеділок після сьогодні.
+  const monday = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  await boss.goto('/app/schedule');
+  await boss.getByRole('button', { name: 'Редагувати' }).click();
+  await boss.getByLabel('День').fill(monday);
+  await boss.getByRole('button', { name: /Бази даних/ }).click();
+  await boss.getByRole('button', { name: 'Скасувати 2 пару' }).click();
+  await toast(boss, 'Пару скасовано');
+  await expect(boss.getByText('Скасовано: Бази даних')).toBeVisible();
+  await boss.getByRole('button', { name: 'Додати', exact: true }).click();
+  await boss.getByLabel('Предмет').fill('Екзамен: Чисельні методи');
+  await boss.getByLabel('Початок').fill('09:15');
+  await boss.getByRole('button', { name: 'Зберегти' }).click();
+  await toast(boss, 'Заміну збережено');
+  await expect(boss.getByText('о 09:15')).toBeVisible();
+  await boss.getByRole('button', { name: 'Повідомити групу' }).click();
+  await toast(boss, 'Групу повідомлено');
+  await capture(boss, 'replacements');
+
+  await boss.getByText('Постійний').click();
+  await boss.getByRole('button', { name: '4 Немає пари' }).first().click();
+  await boss.getByLabel('Предмет').fill('Фізика');
+  await boss.getByLabel('Викладач').fill('Умовний Є.С.');
+  await boss.getByLabel('Аудиторія').fill('310');
+  await expect(boss.getByRole('switch', { name: /Змінити обидва тижні/ })).toBeChecked();
+  await capture(boss, 'timetable');
+  await boss.getByRole('button', { name: 'Зберегти' }).click();
+  await toast(boss, 'Розклад змінено');
+  await expect(boss.getByRole('button', { name: '4 Фізика' })).toHaveCount(1);
+
+  await boss.getByText('Суботи').click();
+  await boss.getByRole('button', { name: /Вихідний/ }).nth(1).click();
+  await boss.getByRole('dialog').getByText('Пн').click();
+  await capture(boss, 'saturday');
+  await boss.getByRole('button', { name: 'Зробити робочою' }).click();
+  await toast(boss, 'Суботу збережено');
+
+  await olha.goto('/app/schedule');
+  await expect(olha.getByRole('button', { name: 'Редагувати' })).toHaveCount(0);
+  await olha.getByText('Наступний').click();
+  await expect(olha.getByText('Екзамен: Чисельні методи')).toBeVisible();
+  await expect(olha.getByText('Фізика').first()).toBeVisible();
+  await expect(olha.getByText('Скасовано')).toBeVisible();
+  await olha.goto('/app/schedule/edit');
+  await expect(olha.getByText('Цей розділ доступний лише координаторам групи.')).toBeVisible();
+});
+
 test('a student leaves the queue', async () => {
   await tab(olha, 'Черга');
   await olha.getByRole('button', { name: /Основи веброзробки/ }).click();
@@ -173,5 +222,12 @@ test('small screens and large text do not overflow', async () => {
       const overflow = await olha.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `${path} at ${width}px`).toBeLessThanOrEqual(0);
     }
+  }
+  await boss.setViewportSize({ width: 320, height: 740 });
+  await boss.goto('/app/schedule/edit');
+  for (const section of ['Заміни', 'Постійний', 'Суботи']) {
+    await boss.locator('label', { hasText: section }).click();
+    await expect(boss.getByRole('status', { name: 'Завантаження' })).toHaveCount(0);
+    expect(await boss.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), section).toBeLessThanOrEqual(0);
   }
 });

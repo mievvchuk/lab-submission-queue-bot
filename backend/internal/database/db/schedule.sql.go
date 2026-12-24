@@ -9,6 +9,106 @@ import (
 	"context"
 )
 
+const archiveReplacements = `-- name: ArchiveReplacements :exec
+UPDATE replacements SET is_archived = TRUE WHERE group_name = $1 AND date = $2 AND NOT is_archived
+`
+
+type ArchiveReplacementsParams struct {
+	GroupName string
+	Date      string
+}
+
+func (q *Queries) ArchiveReplacements(ctx context.Context, arg ArchiveReplacementsParams) error {
+	_, err := q.db.Exec(ctx, archiveReplacements, arg.GroupName, arg.Date)
+	return err
+}
+
+const deleteLessons = `-- name: DeleteLessons :exec
+DELETE FROM schedule_lessons WHERE day_key = $1 AND week_type = $2 AND pair = $3
+`
+
+type DeleteLessonsParams struct {
+	DayKey   string
+	WeekType string
+	Pair     int32
+}
+
+func (q *Queries) DeleteLessons(ctx context.Context, arg DeleteLessonsParams) error {
+	_, err := q.db.Exec(ctx, deleteLessons, arg.DayKey, arg.WeekType, arg.Pair)
+	return err
+}
+
+const deleteWorkingSaturday = `-- name: DeleteWorkingSaturday :execrows
+DELETE FROM working_saturdays WHERE date = $1
+`
+
+func (q *Queries) DeleteWorkingSaturday(ctx context.Context, date string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWorkingSaturday, date)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const insertLesson = `-- name: InsertLesson :one
+INSERT INTO schedule_lessons (day_key, week_type, pair, position, subject, teacher, room, lessons, start_time, end_time, note)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id
+`
+
+type InsertLessonParams struct {
+	DayKey    string
+	WeekType  string
+	Pair      int32
+	Position  int32
+	Subject   string
+	Teacher   string
+	Room      string
+	Lessons   string
+	StartTime string
+	EndTime   string
+	Note      string
+}
+
+func (q *Queries) InsertLesson(ctx context.Context, arg InsertLessonParams) (int32, error) {
+	row := q.db.QueryRow(ctx, insertLesson,
+		arg.DayKey,
+		arg.WeekType,
+		arg.Pair,
+		arg.Position,
+		arg.Subject,
+		arg.Teacher,
+		arg.Room,
+		arg.Lessons,
+		arg.StartTime,
+		arg.EndTime,
+		arg.Note,
+	)
+	var id int32
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertLessonTeacher = `-- name: InsertLessonTeacher :exec
+INSERT INTO schedule_teachers (lesson_id, position, name, room) VALUES ($1, $2, $3, $4)
+`
+
+type InsertLessonTeacherParams struct {
+	LessonID int32
+	Position int32
+	Name     string
+	Room     *string
+}
+
+func (q *Queries) InsertLessonTeacher(ctx context.Context, arg InsertLessonTeacherParams) error {
+	_, err := q.db.Exec(ctx, insertLessonTeacher,
+		arg.LessonID,
+		arg.Position,
+		arg.Name,
+		arg.Room,
+	)
+	return err
+}
+
 const listFinishedSubjects = `-- name: ListFinishedSubjects :many
 SELECT subject_key, completed_at::bigint AS completed_at FROM subject_pair_plans WHERE completed_at IS NOT NULL
 `
@@ -206,4 +306,73 @@ func (q *Queries) ListWorkingSaturdays(ctx context.Context, arg ListWorkingSatur
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockTimetable = `-- name: LockTimetable :exec
+INSERT INTO bot_state (key, value) VALUES ('base_schedule_imported', '1')
+ON CONFLICT (key) DO UPDATE SET value = bot_state.value
+`
+
+// Зміни розкладу виконуються по черзі. Python блокує цей самий рядок і за ним знає, що розклад уже в базі.
+func (q *Queries) LockTimetable(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockTimetable)
+	return err
+}
+
+const saveReplacement = `-- name: SaveReplacement :exec
+INSERT INTO replacements (date, group_name, lesson_number, old_subject, new_subject, teacher, room, source_note, exam_time, is_archived)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE)
+ON CONFLICT (date, group_name, lesson_number, new_subject) DO UPDATE
+SET old_subject = excluded.old_subject, teacher = excluded.teacher, room = excluded.room,
+    source_note = excluded.source_note, exam_time = excluded.exam_time, is_archived = FALSE
+`
+
+type SaveReplacementParams struct {
+	Date         string
+	GroupName    string
+	LessonNumber int32
+	OldSubject   *string
+	NewSubject   string
+	Teacher      *string
+	Room         *string
+	SourceNote   *string
+	ExamTime     *string
+}
+
+func (q *Queries) SaveReplacement(ctx context.Context, arg SaveReplacementParams) error {
+	_, err := q.db.Exec(ctx, saveReplacement,
+		arg.Date,
+		arg.GroupName,
+		arg.LessonNumber,
+		arg.OldSubject,
+		arg.NewSubject,
+		arg.Teacher,
+		arg.Room,
+		arg.SourceNote,
+		arg.ExamTime,
+	)
+	return err
+}
+
+const saveWorkingSaturday = `-- name: SaveWorkingSaturday :exec
+INSERT INTO working_saturdays (date, replaces_day, week_type, pairs_count, description) VALUES ($1, $2, $3, $4, '')
+ON CONFLICT (date) DO UPDATE
+SET replaces_day = excluded.replaces_day, week_type = excluded.week_type, pairs_count = excluded.pairs_count
+`
+
+type SaveWorkingSaturdayParams struct {
+	Date        string
+	ReplacesDay string
+	WeekType    *string
+	PairsCount  *int32
+}
+
+func (q *Queries) SaveWorkingSaturday(ctx context.Context, arg SaveWorkingSaturdayParams) error {
+	_, err := q.db.Exec(ctx, saveWorkingSaturday,
+		arg.Date,
+		arg.ReplacesDay,
+		arg.WeekType,
+		arg.PairsCount,
+	)
+	return err
 }

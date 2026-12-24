@@ -90,13 +90,17 @@ func (s *Service) Upcoming(ctx context.Context, offset, count int) ([]Day, error
 
 // Days будує розклад на кілька днів поспіль, починаючи з first.
 func (s *Service) Days(ctx context.Context, first time.Time, count int) ([]Day, error) {
+	return s.days(ctx, s.base.Queries, first, count)
+}
+
+func (s *Service) days(ctx context.Context, q *db.Queries, first time.Time, count int) ([]Day, error) {
 	snapshot, err := s.catalog.Get(ctx)
 	if err != nil {
 		return nil, err
 	}
 	local := first.In(s.location)
 	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, s.location)
-	table, err := s.load(ctx, start, start.AddDate(0, 0, count-1))
+	table, err := s.load(ctx, q, start, start.AddDate(0, 0, count-1))
 	if err != nil {
 		return nil, err
 	}
@@ -115,27 +119,27 @@ type timetable struct {
 	finished     map[string]int64
 }
 
-func (s *Service) load(ctx context.Context, first, last time.Time) (timetable, error) {
+func (s *Service) load(ctx context.Context, q *db.Queries, first, last time.Time) (timetable, error) {
 	table := timetable{teachers: map[int32][]db.ScheduleTeacher{}, finished: map[string]int64{}}
 	from, to := first.Format(time.DateOnly), last.Format(time.DateOnly)
 	var err error
-	if table.lessons, err = s.base.ListLessons(ctx); err != nil {
+	if table.lessons, err = q.ListLessons(ctx); err != nil {
 		return table, err
 	}
-	teachers, err := s.base.ListLessonTeachers(ctx)
+	teachers, err := q.ListLessonTeachers(ctx)
 	if err != nil {
 		return table, err
 	}
 	for _, teacher := range teachers {
 		table.teachers[teacher.LessonID] = append(table.teachers[teacher.LessonID], teacher)
 	}
-	if table.replacements, err = s.base.ListReplacements(ctx, db.ListReplacementsParams{GroupName: s.group, First: from, Last: to}); err != nil {
+	if table.replacements, err = q.ListReplacements(ctx, db.ListReplacementsParams{GroupName: s.group, First: from, Last: to}); err != nil {
 		return table, err
 	}
-	if table.saturdays, err = s.base.ListWorkingSaturdays(ctx, db.ListWorkingSaturdaysParams{First: from, Last: to}); err != nil {
+	if table.saturdays, err = q.ListWorkingSaturdays(ctx, db.ListWorkingSaturdaysParams{First: from, Last: to}); err != nil {
 		return table, err
 	}
-	finished, err := s.base.ListFinishedSubjects(ctx)
+	finished, err := q.ListFinishedSubjects(ctx)
 	for _, subject := range finished {
 		table.finished[subject.SubjectKey] = subject.CompletedAt
 	}
@@ -150,16 +154,15 @@ func weekType(day time.Time) string {
 	return numerator
 }
 
-func (t timetable) day(snapshot *catalog.Catalog, date, now time.Time) Day {
+// planned повертає пари дня без замін, тип тижня і день, за розкладом якого працює робоча субота.
+func (t timetable) planned(date time.Time) (lessons []Lesson, week, instead string) {
 	key, week := strings.ToLower(date.Weekday().String()), weekType(date)
-	day := Day{Date: date.Format(time.DateOnly), Name: dayNames[key], Lessons: []Lesson{}}
-	day.Today = day.Date == now.Format(time.DateOnly)
 	limit := 0
 	for _, saturday := range t.saturdays {
-		if saturday.Date != day.Date {
+		if saturday.Date != date.Format(time.DateOnly) {
 			continue
 		}
-		key, day.Instead = saturday.ReplacesDay, dayNames[saturday.ReplacesDay]
+		key, instead = saturday.ReplacesDay, dayNames[saturday.ReplacesDay]
 		if saturday.WeekType != nil && *saturday.WeekType != "" {
 			week = *saturday.WeekType
 		}
@@ -167,16 +170,21 @@ func (t timetable) day(snapshot *catalog.Catalog, date, now time.Time) Day {
 			limit = int(*saturday.PairsCount)
 		}
 	}
-	day.Week = weekLabels[week]
+	return t.regular(key, week, limit), week, instead
+}
 
-	lessons := t.replace(t.regular(key, week, limit), day.Date)
+func (t timetable) day(snapshot *catalog.Catalog, date, now time.Time) Day {
+	planned, week, instead := t.planned(date)
+	day := Day{Date: date.Format(time.DateOnly), Name: dayNames[strings.ToLower(date.Weekday().String())], Week: weekLabels[week], Instead: instead, Lessons: []Lesson{}}
+	day.Today = day.Date == now.Format(time.DateOnly)
+	lessons := t.replace(planned, day.Date)
 	for _, lesson := range lessons {
 		lesson.Begins = at(date, lesson.Start)
 		lesson.Ends = lesson.Begins
 		if lesson.End != "" {
 			lesson.Ends = at(date, lesson.End)
 		}
-		lesson.Cancelled = slices.Contains(cancelled, strings.ToLower(strings.TrimSpace(lesson.Subject)))
+		lesson.Cancelled = lesson.Cancelled || isCancelled(lesson.Subject)
 		// Предмет, усі пари якого вже відбулися, у майбутніх днях не показуємо. Остання пара лишається до дзвінка.
 		finished, done := t.finished[snapshot.Key(lesson.Subject)]
 		if done && !now.After(lesson.Ends) && lesson.Begins.Unix() != finished {
@@ -252,12 +260,33 @@ func (t timetable) replace(planned []Lesson, date string) []Lesson {
 		if lesson.Teachers == nil {
 			lesson.Teachers = names(lesson.Teacher)
 		}
+		if isCancelled(row.NewSubject) {
+			lesson.Cancelled = true
+			if original := subjects(planned, pair); original != "" {
+				lesson.Subject = original // «Скасовано: Бази даних» зрозуміліше, ніж «Немає пари».
+			}
+		}
 		changes = append(changes, lesson)
 	}
 	result := slices.DeleteFunc(slices.Clone(planned), func(lesson Lesson) bool { return replaced[lesson.Pair] })
 	result = append(result, changes...)
 	slices.SortStableFunc(result, func(a, b Lesson) int { return strings.Compare(a.Start, b.Start) })
 	return result
+}
+
+func isCancelled(subject string) bool {
+	return slices.Contains(cancelled, strings.ToLower(strings.TrimSpace(subject)))
+}
+
+// subjects — предмети, які мали бути на парі. У підгруп вони різні.
+func subjects(planned []Lesson, pair int) string {
+	var result []string
+	for _, lesson := range planned {
+		if lesson.Pair == pair && !slices.Contains(result, lesson.Subject) {
+			result = append(result, lesson.Subject)
+		}
+	}
+	return strings.Join(result, " / ")
 }
 
 func match(planned []Lesson, pair int, subject string) (Lesson, bool) {

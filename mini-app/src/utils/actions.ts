@@ -28,6 +28,10 @@ const labels: Record<string, string> = {
   save_lab: 'Змінено лабораторну',
   delete_lab: 'Вилучено лабораторну',
   resolve_bug: 'Закрито звернення',
+  save_timetable: 'Змінено розклад',
+  save_replacements: 'Змінено заміни',
+  save_saturday: 'Змінено суботу',
+  announce_schedule: 'Повідомлено про зміни в розкладі',
   maintenance: 'Технічні роботи',
   journal_control: 'Змінено тип контролю',
 };
