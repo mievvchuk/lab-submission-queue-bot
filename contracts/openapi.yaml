@@ -655,6 +655,58 @@ paths:
           content:
             application/json: { schema: { $ref: '#/components/schemas/ScheduleChanges' } }
         default: { $ref: '#/components/responses/Error' }
+  /api/admin/imports:
+    get:
+      operationId: listImports
+      summary: Чернетки замін із каналу та фото (координатор; чернетки каналу бачить лише власник)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ImportOverview' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/imports/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: saveImport
+      summary: Виправити чернетку
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ImportSave' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Import' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/imports/{id}/publish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: publishImport
+      summary: Замінити заміни дня чернеткою й повідомити групу
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ImportDecision' } }
+      responses:
+        '204': { description: Виконано }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/imports/{id}/reject:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: rejectImport
+      summary: Відхилити чернетку
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ImportDecision' } }
+      responses:
+        '204': { description: Виконано }
+        default: { $ref: '#/components/responses/Error' }
   /api/admin/saturdays:
     get:
       operationId: listSaturdays
@@ -1382,3 +1434,39 @@ components:
         day: { type: string, enum: ['', monday, tuesday, wednesday, thursday, friday] }
         week: { type: string, enum: ['', numerator, denominator] }
         pairs: { type: integer }
+    Import:
+      type: object
+      additionalProperties: false
+      required: [id, revision, source, date, problem, existing, replacements]
+      properties:
+        id: { type: string }
+        revision: { type: string }
+        source: { type: string }
+        date: { type: string }
+        problem: { type: string }
+        existing: { type: integer }
+        replacements: { type: array, items: { $ref: '#/components/schemas/Replacement' } }
+    ImportOverview:
+      type: object
+      additionalProperties: false
+      required: [enabled, channel, checked, problem, drafts]
+      properties:
+        enabled: { type: boolean }
+        channel: { type: string }
+        checked: { type: string }
+        problem: { type: string }
+        drafts: { type: array, items: { $ref: '#/components/schemas/Import' } }
+    ImportSave:
+      type: object
+      additionalProperties: false
+      required: [revision, date, replacements]
+      properties:
+        revision: { type: string }
+        date: { type: string }
+        replacements: { type: array, items: { $ref: '#/components/schemas/Replacement' } }
+    ImportDecision:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: { type: string }

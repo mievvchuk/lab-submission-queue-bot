@@ -3,6 +3,7 @@ package catalog
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -78,6 +79,8 @@ type Catalog struct {
 	coursework string            // Ключ предмета з курсовою.
 	parent     string            // Ключ предмета, до другої атестації якого входить курсова.
 	priority   *priority
+	// Розшифрування таблиць замін: скорочення предмета й початок прізвища викладача.
+	fullSubjects, fullTeachers map[string]string
 }
 
 func (c *Catalog) Subject(id int32) (Subject, bool) {
@@ -112,6 +115,30 @@ func (c *Catalog) Names(subjectID, teacherID int32) (subject, teacher string) {
 func (c *Catalog) ShortName(name string) string {
 	if short := c.short[c.Key(name)]; short != "" {
 		return short
+	}
+	return name
+}
+
+// FullSubject розшифровує скорочення з таблиці замін: «ТМБ» → «Тестовий модуль Бета (ТМБ)».
+func (c *Catalog) FullSubject(name string) string {
+	full, ok := c.fullSubjects[strings.ToLower(strings.NewReplacer(".", "", " ", "").Replace(name))]
+	switch {
+	case !ok:
+		return name
+	case strings.ToUpper(name) == name:
+		return full + " (" + name + ")"
+	default:
+		return full
+	}
+}
+
+// FullTeacher доповнює прізвище з таблиці замін ініціалами.
+func (c *Catalog) FullTeacher(name string) string {
+	surname, _, _ := strings.Cut(strings.ToLower(name), " ")
+	for _, key := range slices.Sorted(maps.Keys(c.fullTeachers)) {
+		if key != "" && strings.Contains(surname, key) {
+			return c.fullTeachers[key]
+		}
 	}
 	return name
 }

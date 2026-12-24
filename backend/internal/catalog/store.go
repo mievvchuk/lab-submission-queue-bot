@@ -76,6 +76,7 @@ func load(ctx context.Context, q *db.Queries) (*Catalog, error) {
 	c := &Catalog{
 		labs: map[int32][]Lab{}, aliases: map[string]string{}, short: map[string]string{},
 		shortcuts: map[string]string{}, subgroups: map[[2]int32]int{}, layouts: map[string]layout{},
+		fullSubjects: map[string]string{}, fullTeachers: map[string]string{},
 	}
 	for _, step := range []func(context.Context, *db.Queries) error{
 		c.loadMappings, c.loadSubjects, c.loadLabs, c.loadRules, c.loadLayouts, c.loadPriority,
@@ -98,6 +99,10 @@ func (c *Catalog) loadMappings(ctx context.Context, q *db.Queries) error {
 			c.short[row.Source] = row.Target
 		case "shortcuts":
 			c.shortcuts[row.Source] = row.Target
+		case "subjects":
+			c.fullSubjects[row.Source] = row.Target
+		case "teachers":
+			c.fullTeachers[row.Source] = row.Target
 		case "extra":
 			c.extra = append(c.extra, row.Target)
 		}

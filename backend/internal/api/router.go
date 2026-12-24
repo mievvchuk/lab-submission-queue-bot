@@ -10,6 +10,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/auth"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/catalog"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
@@ -24,6 +25,7 @@ type Dependencies struct {
 	Schedule *schedule.Service
 	Catalog  *catalog.Store
 	Admin    *admin.Service
+	Imports  *imports.Service
 	Events   *Hub
 	Origin   string       // Адреса Mini App: зміни з інших сайтів відхиляються.
 	Group    string       // Назва групи для показу.
@@ -122,6 +124,10 @@ func (s *server) routes() []route {
 		{"GET /api/admin/replacements", s.student(s.changedDays)},
 		{"GET /api/admin/replacements/{date}", s.student(s.changes)},
 		{"PUT /api/admin/replacements/{date}", s.student(s.saveChanges)},
+		{"GET /api/admin/imports", s.student(s.importList)},
+		{"PUT /api/admin/imports/{id}", s.student(s.saveImport)},
+		{"POST /api/admin/imports/{id}/publish", s.student(s.publishImport)},
+		{"POST /api/admin/imports/{id}/reject", s.student(s.rejectImport)},
 		{"GET /api/admin/saturdays", s.student(s.saturdays)},
 		{"PUT /api/admin/saturdays/{date}", s.student(s.saveSaturday)},
 		{"POST /api/admin/schedule/{date}/announce", s.student(s.announceSchedule)},

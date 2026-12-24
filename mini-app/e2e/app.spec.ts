@@ -190,6 +190,25 @@ test('the coordinator changes the timetable', async () => {
   await expect(olha.getByText('Цей розділ доступний лише координаторам групи.')).toBeVisible();
 });
 
+test('the owner checks and publishes a recognized table', async () => {
+  await boss.goto('/app/schedule/edit');
+  await boss.getByRole('button', { name: /Канал: 1 заміна/ }).click();
+  await boss.getByRole('button', { name: /Бази даних/ }).click();
+  await boss.getByLabel('Аудиторія').fill('305');
+  await boss.getByRole('button', { name: 'Зберегти', exact: true }).click();
+  await toast(boss, 'Заміну збережено');
+  await expect(boss.getByText('3 пара, Умовний Є.С., 305')).toBeVisible();
+  await expect(boss.getByRole('dialog')).toHaveCount(0);
+  await capture(boss, 'import');
+  const date = await boss.getByLabel('Дата таблиці').inputValue();
+  await boss.getByRole('button', { name: 'Опублікувати', exact: true }).click();
+  await boss.getByRole('button', { name: 'Опублікувати й повідомити' }).click();
+  await toast(boss, 'Заміни опубліковано');
+  await expect(boss.getByText('Розпізнані заміни')).toHaveCount(0);
+  await boss.getByLabel('День').fill(date);
+  await expect(boss.getByText('3 пара, Умовний Є.С., 305')).toBeVisible();
+});
+
 test('a student leaves the queue', async () => {
   await tab(olha, 'Черга');
   await olha.getByRole('button', { name: /Основи веброзробки/ }).click();

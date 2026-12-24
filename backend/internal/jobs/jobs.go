@@ -3,6 +3,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/db"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/notifications"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
@@ -33,22 +35,32 @@ type Jobs struct {
 	Worker   *notifications.Worker
 	Sender   notifications.Sender
 	Location *time.Location
+	Imports  *imports.Service
+	Files    imports.Files
+	// ChannelInterval — як часто перевіряти канал замін; 0 — не перевіряти.
+	ChannelInterval time.Duration
 }
 
 // Run працює до скасування контексту й чекає, доки завершаться всі розпочаті кроки.
 func (j *Jobs) Run(ctx context.Context) {
 	var group sync.WaitGroup
-	for _, job := range []struct {
+	type step struct {
 		name  string
 		every time.Duration
 		run   func(ctx context.Context) error
-	}{
+	}
+	steps := []step{
 		{"turns", 3 * time.Second, j.turns},
 		{"notifications", 2 * time.Second, j.Worker.Deliver},
 		{"lessons", 30 * time.Second, j.lessons},
 		{"reminders", 10 * time.Minute, func(ctx context.Context) error { return j.Remind(ctx, time.Now()) }},
-		{"cleanup", 6 * time.Hour, j.Worker.Clean},
-	} {
+		{"cleanup", 6 * time.Hour, func(ctx context.Context) error { return errors.Join(j.Worker.Clean(ctx), j.Imports.Clean(ctx)) }},
+		{"photos", 2 * time.Second, func(ctx context.Context) error { return j.Imports.ReadPhotos(ctx, j.Files) }},
+	}
+	if j.ChannelInterval > 0 {
+		steps = append(steps, step{"channel", j.ChannelInterval, j.Imports.Watch})
+	}
+	for _, job := range steps {
 		group.Go(func() {
 			ticker := time.NewTicker(job.every)
 			defer ticker.Stop()

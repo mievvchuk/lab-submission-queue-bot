@@ -28,9 +28,12 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/admin"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/auth"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/catalog"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/testdb"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/recognition"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
 )
@@ -61,6 +64,7 @@ func initData(telegramID int64, at time.Time) string {
 
 // app — справжній маршрутизатор із PostgreSQL. Кожну відповідь звіряємо з OpenAPI.
 type app struct {
+	base     *database.DB
 	t        *testing.T
 	handler  http.Handler
 	contract routers.Router
@@ -94,10 +98,12 @@ func newApp(t *testing.T) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &app{t: t, contract: contract, events: events, handler: NewRouter(Dependencies{
+	timetable := schedule.NewService(base, store, "ТЕСТ-1", time.UTC)
+	return &app{t: t, base: base, contract: contract, events: events, handler: NewRouter(Dependencies{
 		Ready: base.Ready, Auth: auth.NewService(base, botToken), Students: roster, Queues: queues,
-		Grades: grades.NewService(base, store, time.UTC), Schedule: schedule.NewService(base, store, "ТЕСТ-1", time.UTC),
-		Catalog: store, Admin: admin.NewService(base, roster, queues, store), Events: events, Origin: origin, Group: "ТЕСТ-1",
+		Grades: grades.NewService(base, store, time.UTC), Schedule: timetable,
+		Catalog: store, Admin: admin.NewService(base, roster, queues, store),
+		Imports: imports.NewService(base, store, timetable, recognition.New(recognition.Settings{Provider: recognition.Gemini}, "ТЕСТ-1"), "ТЕСТ-1", "test_channel", ownerID, time.UTC), Events: events, Origin: origin, Group: "ТЕСТ-1",
 		Web: fstest.MapFS{"index.html": {Data: []byte("<title>app</title>")}, "assets/a.js": {Data: []byte("1")}},
 	})}
 }
@@ -347,6 +353,32 @@ func TestTimetableEditing(t *testing.T) {
 	}
 	student.refused(http.StatusForbidden, "PUT", path, body)
 	student.refused(http.StatusForbidden, "POST", "/api/admin/schedule/"+date+"/announce", nil)
+}
+
+func TestImportDrafts(t *testing.T) {
+	a := newApp(t)
+	boss, student := a.register(ownerID, "Власник Бота"), a.register(7, "Коваль Ольга")
+	date := time.Now().UTC().AddDate(0, 0, 7).Format(time.DateOnly)
+	for post := 1; post <= 2; post++ {
+		saved := fmt.Sprintf(`{"status":"pending","date":%q,"source":"https://t.me/test_channel/%d","replacements":[{"lesson_number":1,"new_subject":"Предмет"}]}`, date, post)
+		if _, err := a.base.Pool.Exec(t.Context(), "INSERT INTO bot_state (key, value) VALUES ($1, $2)", fmt.Sprintf("channel_draft:test_channel:%d", post), saved); err != nil {
+			t.Fatal(err)
+		}
+	}
+	overview := call[imports.Overview](boss, "GET", "/api/admin/imports", nil)
+	if len(overview.Drafts) != 2 {
+		t.Fatalf("unexpected drafts: %+v", overview)
+	}
+	change := object{"pair": 2, "time": "", "subject": "Виправлено", "teacher": "", "room": "", "note": ""}
+	draft := call[imports.Import](boss, "PUT", "/api/admin/imports/c1", object{"revision": overview.Drafts[0].Revision, "date": date, "replacements": []object{change}})
+	call[any](boss, "POST", "/api/admin/imports/c2/reject", object{"revision": overview.Drafts[1].Revision})
+	student.refused(http.StatusForbidden, "POST", "/api/admin/imports/c1/publish", object{"revision": draft.Revision})
+	boss.refused(http.StatusConflict, "POST", "/api/admin/imports/c1/publish", object{"revision": "old"})
+	call[any](boss, "POST", "/api/admin/imports/c1/publish", object{"revision": draft.Revision})
+	boss.refused(http.StatusConflict, "POST", "/api/admin/imports/c1/publish", object{"revision": draft.Revision})
+	boss.refused(http.StatusNotFound, "POST", "/api/admin/imports/x/publish", object{"revision": ""})
+	student.refused(http.StatusForbidden, "GET", "/api/admin/imports", nil)
+	student.refused(http.StatusForbidden, "PUT", "/api/admin/imports/c1", object{"revision": "", "date": date, "replacements": []object{}})
 }
 
 func TestAuthentication(t *testing.T) {

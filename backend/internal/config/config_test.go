@@ -35,17 +35,22 @@ func TestLoadDefaults(t *testing.T) {
 
 func TestLoadRejectsInvalidValues(t *testing.T) {
 	cases := map[string]map[string]string{
-		"DATABASE_URL":      {"DATABASE_URL": ""},
-		"BOT_TOKEN":         {"BOT_TOKEN": " "},
-		"OWNER_ID":          {"OWNER_ID": "0"},
-		"PORT":              {"PORT": "70000"},
-		"INITIAL_ADMIN_IDS": {"INITIAL_ADMIN_IDS": "5,-1"},
-		"TZ":                {"TZ": "Kyiv/Nowhere"},
-		"SEMESTER_END_DATE": {"SEMESTER_END_DATE": "14.12.2026"},
-		"LOG_LEVEL":         {"LOG_LEVEL": "LOUD"},
-		"MINI_APP_URL":      {"MINI_APP_URL": "http://example.com/app/"},
-		"BOT_MODE":          {"BOT_MODE": "both"},
-		"WEBHOOK_SECRET":    {"BOT_MODE": "webhook", "MINI_APP_URL": "https://example.com/app/", "WEBHOOK_SECRET": "short"},
+		"DATABASE_URL":         {"DATABASE_URL": ""},
+		"BOT_TOKEN":            {"BOT_TOKEN": " "},
+		"OWNER_ID":             {"OWNER_ID": "0"},
+		"PORT":                 {"PORT": "70000"},
+		"INITIAL_ADMIN_IDS":    {"INITIAL_ADMIN_IDS": "5,-1"},
+		"TZ":                   {"TZ": "Kyiv/Nowhere"},
+		"SEMESTER_END_DATE":    {"SEMESTER_END_DATE": "14.12.2026"},
+		"LOG_LEVEL":            {"LOG_LEVEL": "LOUD"},
+		"MINI_APP_URL":         {"MINI_APP_URL": "http://example.com/app/"},
+		"BOT_MODE":             {"BOT_MODE": "both"},
+		"REPLACEMENTS_CHANNEL": {"REPLACEMENTS_CHANNEL": "a/b"},
+		"RECOGNITION_PROVIDER": {"RECOGNITION_PROVIDER": "other"},
+		"GEMINI_API_KEY":       {"RECOGNITION_PROVIDER": "gemini"},
+		"NVIDIA_API_KEY":       {"RECOGNITION_PROVIDER": "nvidia"},
+		"NVIDIA_API_URL":       {"NVIDIA_API_URL": "http://example.com"},
+		"WEBHOOK_SECRET":       {"BOT_MODE": "webhook", "MINI_APP_URL": "https://example.com/app/", "WEBHOOK_SECRET": "short"},
 	}
 	for name, overrides := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -61,6 +66,22 @@ func TestLoadNeverPrintsSecrets(t *testing.T) {
 	_, err := Load(env(map[string]string{"BOT_TOKEN": "777:secret", "PORT": "x", "WEBHOOK_SECRET": "hidden", "BOT_MODE": "webhook"}))
 	if err == nil || strings.Contains(err.Error(), "777") || strings.Contains(err.Error(), "hidden") {
 		t.Fatalf("the error must exist and must not contain secret values: %v", err)
+	}
+}
+
+func TestRecognitionProvider(t *testing.T) {
+	for want, overrides := range map[string]map[string]string{
+		"disabled": {},
+		"nvidia":   {"RECOGNITION_API_KEY": "nvapi-test"},
+		"gemini":   {"RECOGNITION_PROVIDER": "Gemini", "GEMINI_API_KEY": "test", "NVIDIA_API_KEY": "nvapi-test"},
+	} {
+		cfg, err := Load(env(overrides))
+		if err != nil || cfg.Recognition.Provider != want {
+			t.Errorf("provider = %q, want %q: %v", cfg.Recognition.Provider, want, err)
+		}
+		if want == "gemini" && cfg.Recognition.Key != "test" {
+			t.Error("Gemini must not receive the NVIDIA key")
+		}
 	}
 }
 

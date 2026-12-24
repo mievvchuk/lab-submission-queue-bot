@@ -20,6 +20,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/catalog"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/notifications"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
@@ -43,6 +44,7 @@ type Dependencies struct {
 	Schedule   *schedule.Service
 	Catalog    *catalog.Store
 	Admin      *admin.Service
+	Imports    *imports.Service
 	Token      string
 	Secret     string // Секрет вебхука.
 	MiniAppURL string // Закінчується на /app/; порожня, якщо Mini App ще не опубліковано.
@@ -52,12 +54,13 @@ type Dependencies struct {
 
 type Bot struct {
 	Dependencies
-	api *telegram.Bot
+	api   *telegram.Bot
+	files *http.Client
 }
 
 // New не звертається до Telegram.
 func New(deps Dependencies) (*Bot, error) {
-	b := &Bot{Dependencies: deps}
+	b := &Bot{Dependencies: deps, files: &http.Client{Timeout: time.Minute}}
 	options := []telegram.Option{
 		telegram.WithSkipGetMe(),
 		telegram.WithNotAsyncHandlers(),
@@ -157,6 +160,9 @@ type request struct {
 	callback  string
 	text      string
 	args      []string
+	photo     string // Найбільший розмір надісланого фото.
+	album     string
+	sentID    int // Номер повідомлення студента.
 	student   students.Student
 	answered  bool
 }
@@ -190,7 +196,11 @@ func newRequest(update *models.Update) *request {
 		if text == "" {
 			text = message.Caption
 		}
-		return &request{chatID: message.From.ID, text: strings.TrimSpace(text)}
+		r := &request{chatID: message.From.ID, text: strings.TrimSpace(text), album: message.MediaGroupID, sentID: message.ID}
+		if count := len(message.Photo); count > 0 {
+			r.photo = message.Photo[count-1].FileID
+		}
+		return r
 	}
 	if query := update.CallbackQuery; query != nil {
 		r := &request{chatID: query.From.ID, callback: query.ID, args: strings.Split(query.Data, ":")}
