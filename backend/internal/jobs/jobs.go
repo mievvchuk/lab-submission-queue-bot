@@ -17,6 +17,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/notifications"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/polls"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
@@ -40,6 +41,7 @@ type Jobs struct {
 	Files    imports.Files
 	// ChannelInterval — як часто перевіряти канал замін; 0 — не перевіряти.
 	ChannelInterval time.Duration
+	Polls           *polls.Service
 	Alerts          *alerts.Service // nil — тривогу не перевіряти.
 }
 
@@ -58,6 +60,7 @@ func (j *Jobs) Run(ctx context.Context) {
 		{"reminders", 10 * time.Minute, func(ctx context.Context) error { return j.Remind(ctx, time.Now()) }},
 		{"cleanup", 6 * time.Hour, func(ctx context.Context) error { return errors.Join(j.Worker.Clean(ctx), j.Imports.Clean(ctx)) }},
 		{"remaining lessons", 5 * time.Minute, j.Schedule.NoticeRemaining},
+		{"polls", 15 * time.Second, j.Polls.CloseExpired},
 		{"photos", 2 * time.Second, func(ctx context.Context) error { return j.Imports.ReadPhotos(ctx, j.Files) }},
 	}
 	if j.ChannelInterval > 0 {

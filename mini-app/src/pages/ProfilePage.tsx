@@ -21,6 +21,7 @@ export function ProfilePage() {
       <Sheet>
         <Row title={profile.name} note={[profile.group, profile.title].filter(Boolean).join(', ')} end={<span className="font-semibold text-ink">Змінити</span>} onClick={() => setDialog('name')} />
         <Row title="Історія здач" onClick={() => navigate('profile/history')} />
+        <Row title="Опитування" onClick={() => navigate('polls')} />
         {profile.admin && <Row title="Керування групою" note="Студенти, розклад, лабораторні, звернення" onClick={() => navigate('admin')} />}
       </Sheet>
 

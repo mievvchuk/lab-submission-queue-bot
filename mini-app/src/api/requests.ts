@@ -16,3 +16,4 @@ export const loadSaturdays = () => read(api.GET('/api/admin/saturdays'));
 export const loadImports = () => read(api.GET('/api/admin/imports'));
 export const loadProposals = () => read(api.GET('/api/admin/proposals'));
 export const loadRemaining = () => read(api.GET('/api/schedule/remaining'));
+export const loadPolls = () => read(api.GET('/api/polls'));

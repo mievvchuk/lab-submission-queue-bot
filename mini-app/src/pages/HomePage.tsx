@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { api, read, type Schema } from '../api/client';
-import { loadProgress, loadQueues, loadSwaps, loadWeek } from '../api/requests';
+import { loadPolls, loadProgress, loadQueues, loadSwaps, loadWeek } from '../api/requests';
 import { Ticket } from '../components/Ticket';
 import { TurnActions } from '../components/TurnActions';
 import { Button, Empty, LinkButton, Loaded, Page, Section, Sheet } from '../components/ui';
@@ -9,6 +9,7 @@ import { navigate } from '../hooks/router';
 import { useAction } from '../hooks/useAction';
 import { useLive } from '../hooks/useLive';
 import { useResource } from '../hooks/useResource';
+import { PollCard } from './PollsPage';
 import { LessonRow } from './SchedulePage';
 
 const thisWeek = () => loadWeek(0);
@@ -19,6 +20,7 @@ export function HomePage() {
   const swaps = useResource('swaps', loadSwaps);
   const week = useResource('week:0', thisWeek);
   const progress = useResource('progress', loadProgress);
+  const polls = useResource('polls', loadPolls);
   const { reload: reloadQueues } = queues;
   const { reload: reloadSwaps } = swaps;
   const refresh = useCallback(async () => {
@@ -27,6 +29,8 @@ export function HomePage() {
   useLive(refresh);
   const today = week.data?.find((day) => day.today);
   const incoming = swaps.data?.filter((swap) => !swap.outgoing) ?? [];
+
+  const active = polls.data?.filter((poll) => poll.active) ?? [];
 
   return (
     <Page title={`Вітаємо, ${profile.name.split(' ').at(-1)}`}>
@@ -52,6 +56,16 @@ export function HomePage() {
           );
         }}
       </Loaded>
+
+      {active.length > 0 && (
+        <Section title="Опитування" action={<LinkButton onClick={() => navigate('polls')}>Усі</LinkButton>}>
+          <div className="space-y-3">
+            {active.map((poll) => (
+              <PollCard key={poll.id} poll={poll} onChange={polls.reload} />
+            ))}
+          </div>
+        </Section>
+      )}
 
       <Section title="Сьогодні" action={<LinkButton onClick={() => navigate('schedule')}>Весь тиждень</LinkButton>}>
         <Loaded resource={week}>

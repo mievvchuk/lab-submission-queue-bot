@@ -679,6 +679,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/polls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Активні та останні закриті опитування */
+        get: operations["listPolls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/polls/{id}/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Обрати варіант або скасувати вибір */
+        post: operations["vote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/polls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Створити опитування (координатор) */
+        post: operations["createPoll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/polls/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Закрити опитування достроково (координатор) */
+        post: operations["closePoll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/proposals": {
         parameters: {
             query?: never;
@@ -1226,6 +1298,40 @@ export interface components {
         SubjectChange: {
             name?: string;
             archived?: boolean;
+        };
+        PollOption: {
+            text: string;
+            votes: number;
+            mine: boolean;
+            voters: string[];
+        };
+        Poll: {
+            id: number;
+            question: string;
+            options: components["schemas"]["PollOption"][];
+            anonymous: boolean;
+            multiple: boolean;
+            /** @description Опитування надіслано в чат групи. */
+            group: boolean;
+            active: boolean;
+            /** Format: date-time */
+            closesAt: string | null;
+            /** @description Підсумки видно після голосування або закриття. */
+            results: boolean;
+            /** @description Скільки людей проголосувало. */
+            total: number;
+        };
+        PollDraft: {
+            question: string;
+            options: string[];
+            anonymous: boolean;
+            multiple: boolean;
+            group: boolean;
+            /** @description 0 — без терміну. */
+            minutes: number;
+        };
+        Vote: {
+            option: number;
         };
         Lesson: {
             pair: number;
@@ -2768,6 +2874,98 @@ export interface operations {
                 "application/json": components["schemas"]["CoordinatorChange"];
             };
         };
+        responses: {
+            /** @description Збережено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPolls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успішно */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Poll"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    vote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Vote"];
+            };
+        };
+        responses: {
+            /** @description Успішно */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Poll"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createPoll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PollDraft"];
+            };
+        };
+        responses: {
+            /** @description Збережено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    closePoll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Збережено */
             204: {

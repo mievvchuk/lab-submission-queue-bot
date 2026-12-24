@@ -20,6 +20,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/notifications"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/polls"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/recognition"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
@@ -145,8 +146,8 @@ func newWorld(t *testing.T) *world {
 	b, err := New(Dependencies{
 		Base: base, Students: roster, Queues: queues, Grades: grades.NewService(base, store, time.UTC),
 		Schedule: timetable, Catalog: store, Admin: admin.NewService(base, roster, queues, store),
-		Imports: imports.NewService(base, store, timetable, recognition.New(recognition.Settings{Provider: recognition.Gemini}, "ТЕСТ-1"), "ТЕСТ-1", "test_channel", ownerID, time.UTC),
-		Token:   token, Secret: secret, MiniAppURL: "https://queue.example/app/", Group: "ТЕСТ-1", Location: time.UTC, ServerURL: server.URL,
+		Imports: imports.NewService(base, store, timetable, recognition.New(recognition.Settings{Provider: recognition.Gemini}, "ТЕСТ-1"), "ТЕСТ-1", "test_channel", ownerID, time.UTC), Polls: polls.NewService(base, time.UTC, 0),
+		Token: token, Secret: secret, MiniAppURL: "https://queue.example/app/", Group: "ТЕСТ-1", Location: time.UTC, ServerURL: server.URL,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +244,7 @@ func TestRegistration(t *testing.T) {
 	if screen, _ := w.press(7, "sg:2"); !strings.Contains(screen.Text, "Коваль Ольга") || !strings.Contains(screen.Text, "Підгрупа: 2") {
 		t.Errorf("unexpected profile: %s", screen.Text)
 	}
-	for _, text := range []string{"/", "/unknown", "щось", "/start", "/menu", "/queue", "/grades", "/labs", "/today", "/tomorrow", "/week", "/remaining",
+	for _, text := range []string{"/", "/unknown", "щось", "/start", "/menu", "/queue", "/grades", "/labs", "/today", "/tomorrow", "/week", "/remaining", "/polls",
 		"/group", "/profile", "/app", "/help", "📓 Мої оцінки", "👤 Профіль"} {
 		if answer := w.say(7, text); answer.Text == "" || strings.Contains(answer.Text, genericFailed) {
 			t.Errorf("%s: %q", text, answer.Text)
@@ -479,5 +480,56 @@ func TestProposalButtons(t *testing.T) {
 	}
 	if screen, _ := w.press(7, "qn"); !strings.Contains(screen.Markup, "Новий предмет") {
 		t.Errorf("the new subject is not offered: %+v", screen)
+	}
+}
+
+// Опитування в чаті групи: прив'язка, голос кнопкою, жодних особистих екранів.
+func TestGroupPoll(t *testing.T) {
+	w := newWorld(t)
+	w.register(ownerID, "Власник Бота")
+	w.register(7, "Коваль Ольга")
+	ctx := t.Context()
+	owner, err := w.bot.Students.Viewer(ctx, ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := polls.Draft{Question: "Коли консультація?", Options: []string{"Понеділок", "Середа"}, Group: true}
+	if err := w.bot.Polls.Create(ctx, owner, draft); err == nil {
+		t.Fatal("a poll was sent to an unknown chat")
+	}
+	say := func(id int, text string) []sent {
+		return w.play(fmt.Sprintf(`"message":{"message_id":1,"date":1,"from":{"id":%d,"first_name":"T"},"chat":{"id":-1001,"type":"supergroup"},"text":%q}`, id, text))
+	}
+	if log := say(7, "/queue"); len(log) != 0 {
+		t.Errorf("the bot answered in the group: %+v", log)
+	}
+	if log := say(7, "/link_group"); len(log) != 1 || log[0].Chat != "7" {
+		t.Errorf("a student linked the chat: %+v", log)
+	}
+	if log := say(ownerID, "/link_group@queue_bot"); len(log) != 1 || log[0].Chat != "-1001" {
+		t.Fatalf("not linked: %+v", log)
+	}
+	if err := w.bot.Polls.Create(ctx, owner, draft); err != nil {
+		t.Fatal(err)
+	}
+	press := func(data string) []sent {
+		return w.play(fmt.Sprintf(`"callback_query":{"id":"1","from":{"id":7,"first_name":"T"},"data":%q,"message":{"message_id":5,"date":1,"chat":{"id":-1001,"type":"supergroup"}}}`, data))
+	}
+	if log := press("g"); len(log) != 0 {
+		t.Errorf("a private screen is available in the group: %+v", log)
+	}
+	id := find(t, w.say(7, "/polls"), "vo:")[len("vo:"):]
+	log := press("v:" + id + ":1")
+	if len(log) != 2 || log[0].Text != "Голос прийнято" || log[1].Chat != "-1001" || !strings.Contains(log[1].Text, "Проголосували: 1") {
+		t.Fatalf("unexpected answer: %+v", log)
+	}
+	if strings.Contains(log[1].Text+log[1].Markup, "✅") || strings.Contains(log[1].Text, "Коваль") {
+		t.Errorf("the group sees a personal choice: %+v", log[1])
+	}
+	if screen, _ := w.press(7, "vo:"+id); !strings.Contains(screen.Text, "100%") || !strings.Contains(screen.Text, "Коваль Ольга") {
+		t.Errorf("no results after voting: %s", screen.Text)
+	}
+	if screen, _ := w.press(7, "vl"); !strings.Contains(screen.Markup, "Коли консультація?") {
+		t.Errorf("the poll is not listed: %+v", screen)
 	}
 }

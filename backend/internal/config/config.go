@@ -41,6 +41,7 @@ type Config struct {
 	Channel         string // Публічний канал із таблицями замін; порожній — не перевіряти.
 	ChannelInterval time.Duration
 	Recognition     recognition.Settings
+	GroupChatID     int64  // Чат групи для опитувань, доки його не прив'язано командою /link_group; 0 — немає.
 	AlertsToken     string // Ключ alerts.in.ua; порожній — здача не зупиняється під час тривоги.
 }
 
@@ -63,6 +64,7 @@ func Load(getenv func(string) string) (Config, error) {
 		TelegramURL:   r.text("TELEGRAM_API_URL", ""),
 		AlertsToken:   r.text("ALERTS_API_TOKEN", ""),
 	}
+	cfg.GroupChatID = r.integer("GROUP_CHAT_ID", 0, -1<<52, 1<<52)
 	cfg.InitialAdminIDs = r.ids("INITIAL_ADMIN_IDS")
 	if len(cfg.InitialAdminIDs) == 0 && cfg.OwnerID > 0 {
 		cfg.InitialAdminIDs = []int64{cfg.OwnerID}

@@ -8,6 +8,7 @@ import { AdminPage } from './pages/AdminPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
 import { JournalPage } from './pages/JournalPage';
+import { PollsPage } from './pages/PollsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { QueuePage } from './pages/QueuePage';
 import { QueuesPage } from './pages/QueuesPage';
@@ -84,6 +85,13 @@ function Screen() {
         <>
           <AdminPage />
           <TabBar current="profile" />
+        </>
+      );
+    case 'polls':
+      return (
+        <>
+          <PollsPage />
+          <TabBar current="" />
         </>
       );
     case 'schedule':

@@ -24,6 +24,7 @@ type Message struct {
 	Key        string // Повторне повідомлення з тим самим ключем не надсилається.
 	Body       string
 	Buttons    [][]Button
+	Group      bool // TelegramID — чат групи, а не студент.
 }
 
 // Sender надсилає одне повідомлення. У тестах його замінює фіктивна реалізація.
@@ -41,7 +42,7 @@ func (d Delay) Error() string { return fmt.Sprintf("telegram asks to wait %s", d
 
 // Queue зберігає повідомлення в транзакції викликача: скасована зміна нічого не надішле.
 func Queue(ctx context.Context, q *db.Queries, message Message) error {
-	if message.TelegramID <= 0 {
+	if message.TelegramID <= 0 && !message.Group {
 		return nil // Студента додав координатор, Telegram ще не прив'язано.
 	}
 	var buttons []byte

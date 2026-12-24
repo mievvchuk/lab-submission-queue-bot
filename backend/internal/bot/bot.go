@@ -22,6 +22,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/imports"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/notifications"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/polls"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
@@ -45,6 +46,7 @@ type Dependencies struct {
 	Catalog    *catalog.Store
 	Admin      *admin.Service
 	Imports    *imports.Service
+	Polls      *polls.Service
 	Token      string
 	Secret     string // Секрет вебхука.
 	MiniAppURL string // Закінчується на /app/; порожня, якщо Mini App ще не опубліковано.
@@ -156,8 +158,9 @@ func (b *Bot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // request — одне повідомлення або натискання кнопки.
 type request struct {
-	chatID    int64
-	messageID int // Повідомлення з кнопкою, яке можна змінити; 0 — надіслати нове.
+	chatID    int64 // Студент; у приватному чаті збігається з номером чату.
+	groupID   int64 // Чат групи, де натиснули кнопку опитування або прив'язали чат.
+	messageID int   // Повідомлення з кнопкою, яке можна змінити; 0 — надіслати нове.
 	callback  string
 	text      string
 	args      []string
@@ -190,8 +193,15 @@ func (b *Bot) Handle(ctx context.Context, update *models.Update) error {
 	return nil
 }
 
-// newRequest приймає лише приватні чати: у групі бот показав би особисті дані всім.
+// newRequest приймає приватні чати, а з групи — лише голос в опитуванні та прив'язку чату:
+// решта екранів показала б особисті дані всім.
 func newRequest(update *models.Update) *request {
+	if message := update.Message; message != nil && message.From != nil && message.Chat.Type != models.ChatTypePrivate {
+		if command, _, _ := strings.Cut(message.Text, "@"); command != "/link_group" {
+			return nil
+		}
+		return &request{chatID: message.From.ID, groupID: message.Chat.ID}
+	}
 	if message := update.Message; message != nil && message.From != nil && message.Chat.Type == models.ChatTypePrivate {
 		text := message.Text
 		if text == "" {
@@ -207,7 +217,10 @@ func newRequest(update *models.Update) *request {
 		r := &request{chatID: query.From.ID, callback: query.ID, args: strings.Split(query.Data, ":")}
 		if message := query.Message.Message; message != nil {
 			if message.Chat.Type != models.ChatTypePrivate {
-				return nil
+				if r.args[0] != "v" {
+					return nil
+				}
+				r.groupID = message.Chat.ID
 			}
 			r.messageID = message.ID
 		}
@@ -256,9 +269,13 @@ type (
 
 // show змінює екран на місці, щоб не засмічувати чат, а якщо це неможливо — надсилає новий.
 func (b *Bot) show(ctx context.Context, r *request, text string, rows buttons) error {
+	chat := r.chatID
+	if r.groupID != 0 {
+		chat = r.groupID
+	}
 	if r.messageID != 0 {
 		_, err := b.api.EditMessageText(ctx, &telegram.EditMessageTextParams{
-			ChatID: r.chatID, MessageID: r.messageID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: b.inline(rows),
+			ChatID: chat, MessageID: r.messageID, Text: text, ParseMode: models.ParseModeHTML, ReplyMarkup: b.inline(rows),
 		})
 		if err == nil || strings.Contains(err.Error(), "message is not modified") {
 			return nil
@@ -267,7 +284,7 @@ func (b *Bot) show(ctx context.Context, r *request, text string, rows buttons) e
 			return err
 		}
 	}
-	return b.send(ctx, r.chatID, text, b.inline(rows))
+	return b.send(ctx, chat, text, b.inline(rows))
 }
 
 func (b *Bot) send(ctx context.Context, chatID int64, text string, markup models.ReplyMarkup) error {
