@@ -37,25 +37,27 @@ export function HomePage() {
       {incoming.map((swap) => (
         <SwapCard key={swap.token} swap={swap} onDone={refresh} />
       ))}
-      <Loaded resource={queues}>
-        {(list) => {
-          const mine = list.filter((queue) => queue.mine);
-          if (mine.length === 0) {
+      <div data-tour="mine">
+        <Loaded resource={queues}>
+          {(list) => {
+            const mine = list.filter((queue) => queue.mine);
+            if (mine.length === 0) {
+              return (
+                <Empty action={<Button onClick={() => navigate('queues')}>Обрати чергу</Button>}>Ви ще не записані в жодну чергу.</Empty>
+              );
+            }
             return (
-              <Empty action={<Button onClick={() => navigate('queues')}>Обрати чергу</Button>}>Ви ще не записані в жодну чергу.</Empty>
+              <div className="space-y-3">
+                {mine.map((queue) => (
+                  <Ticket key={queue.id} queue={queue} onOpen={() => navigate(`queues/${queue.id}`)}>
+                    {queue.lesson?.token && <TurnActions queue={queue} onChange={() => void refresh()} />}
+                  </Ticket>
+                ))}
+              </div>
             );
-          }
-          return (
-            <div className="space-y-3">
-              {mine.map((queue) => (
-                <Ticket key={queue.id} queue={queue} onOpen={() => navigate(`queues/${queue.id}`)}>
-                  {queue.lesson?.token && <TurnActions queue={queue} onChange={() => void refresh()} />}
-                </Ticket>
-              ))}
-            </div>
-          );
-        }}
-      </Loaded>
+          }}
+        </Loaded>
+      </div>
 
       {active.length > 0 && (
         <Section title="Опитування" action={<LinkButton onClick={() => navigate('polls')}>Усі</LinkButton>}>
@@ -67,37 +69,41 @@ export function HomePage() {
         </Section>
       )}
 
-      <Section title="Сьогодні" action={<LinkButton onClick={() => navigate('schedule')}>Весь тиждень</LinkButton>}>
-        <Loaded resource={week}>
-          {() =>
-            today?.lessons.length ? (
-              <Sheet>
-                {today.lessons.map((lesson, index) => (
-                  <LessonRow key={index} lesson={lesson} />
-                ))}
-              </Sheet>
-            ) : (
-              <Empty>Сьогодні пар немає.</Empty>
-            )
-          }
-        </Loaded>
-      </Section>
+      <div data-tour="today">
+        <Section title="Сьогодні" action={<LinkButton onClick={() => navigate('schedule')}>Весь тиждень</LinkButton>}>
+          <Loaded resource={week}>
+            {() =>
+              today?.lessons.length ? (
+                <Sheet>
+                  {today.lessons.map((lesson, index) => (
+                    <LessonRow key={index} lesson={lesson} />
+                  ))}
+                </Sheet>
+              ) : (
+                <Empty>Сьогодні пар немає.</Empty>
+              )
+            }
+          </Loaded>
+        </Section>
+      </div>
 
-      <Section title="Лабораторні">
-        <Loaded resource={progress}>
-          {(data) =>
-            data.subjects.length ? (
-              <div className="space-y-4 rounded-2xl bg-sheet p-4">
-                {data.subjects.map((subject) => (
-                  <LabProgress key={subject.subjectId} subject={subject} />
-                ))}
-              </div>
-            ) : (
-              <Empty>Перелік лабораторних ще не додано.</Empty>
-            )
-          }
-        </Loaded>
-      </Section>
+      <div data-tour="labs">
+        <Section title="Лабораторні">
+          <Loaded resource={progress}>
+            {(data) =>
+              data.subjects.length ? (
+                <div className="space-y-4 rounded-2xl bg-sheet p-4">
+                  {data.subjects.map((subject) => (
+                    <LabProgress key={subject.subjectId} subject={subject} />
+                  ))}
+                </div>
+              ) : (
+                <Empty>Перелік лабораторних ще не додано.</Empty>
+              )
+            }
+          </Loaded>
+        </Section>
+      </div>
     </Page>
   );
 }

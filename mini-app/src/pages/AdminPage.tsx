@@ -33,17 +33,19 @@ export function AdminPage() {
         </Button>
       }
     >
-      <Choice<Tab>
-        label="Розділ"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'people', label: 'Студенти' },
-          { value: 'subjects', label: 'Предмети' },
-          { value: 'reports', label: 'Звернення' },
-          { value: 'log', label: 'Дії' },
-        ]}
-      />
+      <div data-tour="admin-tabs">
+        <Choice<Tab>
+          label="Розділ"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'people', label: 'Студенти' },
+            { value: 'subjects', label: 'Предмети' },
+            { value: 'reports', label: 'Звернення' },
+            { value: 'log', label: 'Дії' },
+          ]}
+        />
+      </div>
       <div className="mt-4">
         {tab === 'people' && <People />}
         {tab === 'subjects' && <SubjectsEditor />}
@@ -96,7 +98,11 @@ function People() {
       <Dialog title={person?.name ?? ''} open={person !== undefined} onClose={() => setChosen(undefined)}>
         {person && <PersonControls key={person.id} person={person} owner={profile.owner} people={people} onClose={() => setChosen(undefined)} />}
       </Dialog>
-      {profile.owner && <Announcement />}
+      {profile.owner && (
+        <div data-tour="announcement">
+          <Announcement />
+        </div>
+      )}
       {profile.owner && <Maintenance />}
     </>
   );

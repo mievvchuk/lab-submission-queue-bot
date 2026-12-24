@@ -43,7 +43,7 @@ export function TurnActions({ queue, onChange }: { queue: Schema['Queue']; onCha
   if (!lesson || !options) return null;
   const until = lesson.turn === 'serving' ? lesson.turnEnds : lesson.deadline;
   return (
-    <div>
+    <div data-tour="turn">
       <p className="font-medium">
         {questions[lesson.turn] ?? 'Вас пропущено, але місце збережено.'}
         {until && ` До ${formatTime(until)}.`}

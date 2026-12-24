@@ -29,34 +29,36 @@ export function JournalPage({ subjectKey }: { subjectKey?: string }) {
   if (subject && journal.data) return <SubjectPage subject={subject} period={journal.data.period.id} journal={journal} />;
   return (
     <Page title="Журнал">
-      <Loaded resource={journal}>
-        {(data) => (
-          <>
-            {data.periods.length > 1 && (
-              <label className="mb-4 block">
-                <span className="sr-only">Семестр</span>
-                <select value={data.period.id} onChange={(event) => setPeriod(event.target.value)} className="min-h-12 w-full rounded-xl bg-sheet px-3 font-medium">
-                  {data.periods.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
+      <div data-tour="journal">
+        <Loaded resource={journal}>
+          {(data) => (
+            <>
+              {data.periods.length > 1 && (
+                <label className="mb-4 block">
+                  <span className="sr-only">Семестр</span>
+                  <select value={data.period.id} onChange={(event) => setPeriod(event.target.value)} className="min-h-12 w-full rounded-xl bg-sheet px-3 font-medium">
+                    {data.periods.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <p className="mb-4 text-muted">{data.periods.length > 1 ? '' : `${data.period.label}. `}Ці оцінки бачите лише ви.</p>
+              {data.subjects.length ? (
+                <Sheet>
+                  {data.subjects.map((item) => (
+                    <Row key={item.key} title={item.name} note={summary(item)} onClick={() => navigate(`journal/${encodeURIComponent(item.key)}`)} />
                   ))}
-                </select>
-              </label>
-            )}
-            <p className="mb-4 text-muted">{data.periods.length > 1 ? '' : `${data.period.label}. `}Ці оцінки бачите лише ви.</p>
-            {data.subjects.length ? (
-              <Sheet>
-                {data.subjects.map((item) => (
-                  <Row key={item.key} title={item.name} note={summary(item)} onClick={() => navigate(`journal/${encodeURIComponent(item.key)}`)} />
-                ))}
-              </Sheet>
-            ) : (
-              <Empty>Предметів у цьому семестрі ще немає.</Empty>
-            )}
-          </>
-        )}
-      </Loaded>
+                </Sheet>
+              ) : (
+                <Empty>Предметів у цьому семестрі ще немає.</Empty>
+              )}
+            </>
+          )}
+        </Loaded>
+      </div>
     </Page>
   );
 }
@@ -68,7 +70,7 @@ function summary(subject: Subject) {
 
 const controls: Record<Schema['Control'], string> = { '': 'Тип контролю не вказано', exam: 'Екзамен', credit: 'Залік' };
 
-function SubjectPage({ subject, period, journal }: { subject: Subject; period: string; journal: Resource<Journal> }) {
+export function SubjectPage({ subject, period, journal }: { subject: Subject; period: string; journal: Resource<Journal> }) {
   const { profile } = useSession();
   const [editing, setEditing] = useState<Editing>();
   const { busy, run } = useAction();
@@ -120,49 +122,51 @@ function AttestationCard({ subject, attestation, onEdit }: { subject: Subject; a
   const works = subject.works.filter((work) => work.attestation === attestation.number);
   const result = subject.results.find((item) => item.kind === 'attestation' && item.number === attestation.number);
   return (
-    <Section title={`Атестація ${attestation.number}`} action={<span className="text-sm text-muted tabular-nums">{attestation.filled} з {attestation.total}</span>}>
-      <dl className="mb-3 grid grid-cols-2 gap-2">
-        <div className="rounded-2xl bg-sheet p-3">
-          <dt className="text-sm text-muted">Середнє</dt>
-          <dd className="text-2xl font-bold tabular-nums">{formatAverage(attestation.average)}</dd>
-        </div>
-        <div className="rounded-2xl bg-sheet p-3">
-          <dt className="text-sm text-muted">Автоматом</dt>
-          <dd className="text-2xl font-bold tabular-nums">{formatGrade(attestation.automatic)}</dd>
-        </div>
-      </dl>
-      <Sheet>
-        {works.map((work) => (
-          <Row
-            key={work.number}
-            title={work.title}
-            end={
-              <span className="flex gap-1.5">
-                {work.cells.map((cell) => {
-                  const label = work.cells.length > 1 ? `${work.title}, частина ${cell.part}` : work.title;
-                  return (
-                    <GradeButton
-                      key={cell.part}
-                      label={label}
-                      grade={cell.grade}
-                      optional={cell.optional}
-                      onClick={() => onEdit({ title: label, kind: 'lab', number: work.number, part: cell.part, grade: cell.grade, revision: cell.revision, note: cell.note })}
-                    />
-                  );
-                })}
-              </span>
-            }
-          />
-        ))}
-        {result && (
-          <Row
-            title="Отримано насправді"
-            note="Оцінка, яку поставив викладач"
-            end={<GradeButton label={result.title} grade={result.grade} onClick={() => onEdit({ ...result, kind: 'attestation', part: 1, note: '' })} />}
-          />
-        )}
-      </Sheet>
-    </Section>
+    <div data-tour="attestation">
+      <Section title={`Атестація ${attestation.number}`} action={<span className="text-sm text-muted tabular-nums">{attestation.filled} з {attestation.total}</span>}>
+        <dl className="mb-3 grid grid-cols-2 gap-2">
+          <div className="rounded-2xl bg-sheet p-3">
+            <dt className="text-sm text-muted">Середнє</dt>
+            <dd className="text-2xl font-bold tabular-nums">{formatAverage(attestation.average)}</dd>
+          </div>
+          <div className="rounded-2xl bg-sheet p-3">
+            <dt className="text-sm text-muted">Автоматом</dt>
+            <dd className="text-2xl font-bold tabular-nums">{formatGrade(attestation.automatic)}</dd>
+          </div>
+        </dl>
+        <Sheet>
+          {works.map((work) => (
+            <Row
+              key={work.number}
+              title={work.title}
+              end={
+                <span className="flex gap-1.5">
+                  {work.cells.map((cell) => {
+                    const label = work.cells.length > 1 ? `${work.title}, частина ${cell.part}` : work.title;
+                    return (
+                      <GradeButton
+                        key={cell.part}
+                        label={label}
+                        grade={cell.grade}
+                        optional={cell.optional}
+                        onClick={() => onEdit({ title: label, kind: 'lab', number: work.number, part: cell.part, grade: cell.grade, revision: cell.revision, note: cell.note })}
+                      />
+                    );
+                  })}
+                </span>
+              }
+            />
+          ))}
+          {result && (
+            <Row
+              title="Отримано насправді"
+              note="Оцінка, яку поставив викладач"
+              end={<GradeButton label={result.title} grade={result.grade} onClick={() => onEdit({ ...result, kind: 'attestation', part: 1, note: '' })} />}
+            />
+          )}
+        </Sheet>
+      </Section>
+    </div>
   );
 }
 
