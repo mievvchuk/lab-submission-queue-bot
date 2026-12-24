@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 
 	telegram "github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
 
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/apperr"
 )
@@ -45,6 +47,43 @@ func (b *Bot) decided(ctx context.Context, r *request, err error, done string) e
 		return err
 	}
 	return b.show(ctx, r, done, nil)
+}
+
+func (b *Bot) reportPhoto(ctx context.Context, r *request) error {
+	photo, err := b.Admin.ReportPhoto(ctx, r.student, r.id(1))
+	if err != nil {
+		return err
+	}
+	_, err = b.api.SendPhoto(ctx, &telegram.SendPhotoParams{ChatID: r.chatID, Photo: &models.InputFileString{Data: photo}})
+	return err
+}
+
+// SendFile надсилає координатору документ: вікно Mini App не вміє зберігати файли на телефоні.
+func (b *Bot) SendFile(ctx context.Context, telegramID int64, name string, content []byte) error {
+	_, err := b.api.SendDocument(ctx, &telegram.SendDocumentParams{ChatID: telegramID, Document: &models.InputFileUpload{Filename: name, Data: bytes.NewReader(content)}})
+	return b.delivery(err)
+}
+
+// UploadPhoto зберігає фото з Mini App у чаті координатора. Далі воно обробляється так само, як надіслане боту.
+func (b *Bot) UploadPhoto(ctx context.Context, telegramID int64, content []byte) (message int, fileID string, err error) {
+	sent, err := b.api.SendPhoto(ctx, &telegram.SendPhotoParams{ChatID: telegramID, Photo: &models.InputFileUpload{Filename: "table.jpg", Data: bytes.NewReader(content)}})
+	if err != nil {
+		return 0, "", b.delivery(err)
+	}
+	if len(sent.Photo) == 0 {
+		return 0, "", errors.New("telegram returned no photo")
+	}
+	return sent.ID, sent.Photo[len(sent.Photo)-1].FileID, nil
+}
+
+func (b *Bot) delivery(err error) error {
+	if errors.Is(err, telegram.ErrorForbidden) || errors.Is(err, telegram.ErrorBadRequest) {
+		return apperr.New(apperr.Unavailable, "Telegram не прийняв файл. Перевірте, чи відкрито чат із ботом, і спробуйте ще раз.")
+	}
+	if err != nil {
+		return b.clean(err)
+	}
+	return nil
 }
 
 // Photo реалізує imports.Files. Адреса файлу містить токен, тому помилки очищуються.

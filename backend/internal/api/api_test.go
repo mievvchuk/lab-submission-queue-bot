@@ -70,6 +70,20 @@ type app struct {
 	handler  http.Handler
 	contract routers.Router
 	events   *Hub
+	files    *chatFiles
+}
+
+// chatFiles замінює чат Telegram.
+type chatFiles struct{ sent []string }
+
+func (f *chatFiles) SendFile(_ context.Context, _ int64, name string, content []byte) error {
+	f.sent = append(f.sent, name+":"+string(content))
+	return nil
+}
+
+func (f *chatFiles) UploadPhoto(_ context.Context, _ int64, _ []byte) (int, string, error) {
+	f.sent = append(f.sent, "photo")
+	return len(f.sent), "file", nil
 }
 
 func loadContract(t *testing.T) *openapi3.T {
@@ -100,11 +114,12 @@ func newApp(t *testing.T) *app {
 		t.Fatal(err)
 	}
 	timetable := schedule.NewService(base, store, "ТЕСТ-1", time.UTC)
-	return &app{t: t, base: base, contract: contract, events: events, handler: NewRouter(Dependencies{
+	files := &chatFiles{}
+	return &app{t: t, base: base, files: files, contract: contract, events: events, handler: NewRouter(Dependencies{
 		Ready: base.Ready, Auth: auth.NewService(base, botToken), Students: roster, Queues: queues,
 		Grades: grades.NewService(base, store, time.UTC), Schedule: timetable,
 		Catalog: store, Admin: admin.NewService(base, roster, queues, store),
-		Imports: imports.NewService(base, store, timetable, recognition.New(recognition.Settings{Provider: recognition.Gemini}, "ТЕСТ-1"), "ТЕСТ-1", "test_channel", ownerID, time.UTC), Polls: polls.NewService(base, time.UTC, 0), Events: events, Origin: origin, Group: "ТЕСТ-1",
+		Imports: imports.NewService(base, store, timetable, recognition.New(recognition.Settings{Provider: recognition.Gemini}, "ТЕСТ-1"), "ТЕСТ-1", "test_channel", ownerID, time.UTC), Files: files, Polls: polls.NewService(base, time.UTC, 0), Events: events, Origin: origin, Group: "ТЕСТ-1",
 		Web: fstest.MapFS{"index.html": {Data: []byte("<title>app</title>")}, "assets/a.js": {Data: []byte("1")}},
 	})}
 }
@@ -119,12 +134,15 @@ func (a *app) as(id int64) user { return user{a, id} }
 
 func (u user) send(method, path string, body any) *httptest.ResponseRecorder {
 	u.t.Helper()
-	raw := []byte{}
-	if body != nil {
+	raw, binary := body.([]byte)
+	if !binary && body != nil {
 		raw, _ = json.Marshal(body)
 	}
 	request := httptest.NewRequest(method, origin+path, bytes.NewReader(raw))
 	request.Header.Set("Content-Type", "application/json")
+	if binary {
+		request.Header.Set("Content-Type", "application/octet-stream")
+	}
 	if u.id != 0 {
 		request.Header.Set("Authorization", "tma "+initData(u.id, time.Now()))
 	}
@@ -318,8 +336,21 @@ func TestAdminActions(t *testing.T) {
 	call[any](student, "POST", "/api/reports", object{"text": "Не бачу кнопки"})
 	report := call[[]admin.Report](boss, "GET", "/api/admin/reports", nil)[0]
 	call[any](boss, "POST", fmt.Sprintf("/api/admin/reports/%d/close", report.ID), object{"reply": "Виправлено"})
-	call[any](boss, "PUT", "/api/admin/maintenance", object{"enabled": true})
+	guest := a.register(12, "Гість Іван")
+	call[any](boss, "PUT", "/api/admin/maintenance", object{"enabled": true, "until": "20:15", "notify": true})
+	if response := guest.send("GET", "/api/me", nil); !strings.Contains(response.Body.String(), "до 20:15") {
+		t.Errorf("the end of maintenance is not shown: %s", response.Body)
+	}
+	boss.refused(http.StatusBadRequest, "PUT", "/api/admin/maintenance", object{"enabled": true, "until": "пізніше"})
 	call[any](boss, "PUT", "/api/admin/maintenance", object{"enabled": false})
+	student.refused(http.StatusForbidden, "POST", "/api/admin/announcements", object{"text": "Привіт"})
+	boss.refused(http.StatusBadRequest, "POST", "/api/admin/announcements", object{"text": " "})
+	call[any](boss, "POST", "/api/admin/announcements", object{"text": "Збори <о 15:00>"})
+	var announced, about int
+	if err := a.base.Pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE body LIKE '%&lt;о 15:00&gt;%'), count(*) FILTER (WHERE body LIKE '%Технічні роботи%')
+		FROM notifications WHERE telegram_id = 7`).Scan(&announced, &about); err != nil || announced != 1 || about != 1 {
+		t.Errorf("%d announcements, %d notices, %v", announced, about, err)
+	}
 	if events := call[[]admin.Event](boss, "GET", "/api/admin/log", nil); len(events) < 8 {
 		t.Errorf("actions are not logged: %d", len(events))
 	}
@@ -373,6 +404,52 @@ func TestSubjectsAndProposals(t *testing.T) {
 	}
 	student.refused(http.StatusForbidden, "DELETE", "/api/admin/subjects/1", nil)
 	student.refused(http.StatusForbidden, "DELETE", "/api/admin/subjects/1/teachers/1", nil)
+}
+
+func TestTimetableFileAndPhotoUpload(t *testing.T) {
+	a := newApp(t)
+	boss, student := a.register(ownerID, "Власник Бота"), a.register(7, "Коваль Ольга")
+	table := call[schedule.Timetable](boss, "GET", "/api/admin/timetable", nil)
+	lesson := object{"pair": 2, "subject": "Тестовий модуль Бета", "teacher": "Макетний В.С.", "room": "201"}
+	file := object{"revision": table.Revision, "days": object{
+		"monday": []object{lesson}, "friday": object{"regular": []object{}, "numerator": []object{lesson, lesson}},
+	}}
+	student.refused(http.StatusForbidden, "PUT", "/api/admin/timetable/file", file)
+	saved := call[schedule.Timetable](boss, "PUT", "/api/admin/timetable/file", file)
+	if len(saved.Lessons) != 4 || saved.Lessons[0].Teachers[0].Room != "201" {
+		t.Fatalf("unexpected timetable: %+v", saved)
+	}
+	boss.refused(http.StatusConflict, "PUT", "/api/admin/timetable/file", file) // Розклад відтоді змінився.
+	for name, days := range map[string]object{
+		"no lessons": {}, "unknown day": {"someday": []object{lesson}}, "bad pair": {"monday": []object{{"pair": 99, "subject": "Х"}}},
+		"bad week": {"monday": object{"weekly": []object{lesson}}}, "not a list": {"monday": "Х"}, "no subject": {"monday": []object{{"pair": 1}}},
+	} {
+		if response := boss.send("PUT", "/api/admin/timetable/file", object{"revision": saved.Revision, "days": days}); response.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, response.Code)
+		}
+	}
+	student.refused(http.StatusForbidden, "POST", "/api/admin/timetable/file", nil)
+	call[any](boss, "POST", "/api/admin/timetable/file", nil)
+	content, _ := strings.CutPrefix(a.files.sent[0], "schedule.json:")
+	days := object{}
+	if err := json.Unmarshal([]byte(content), &days); err != nil {
+		t.Fatal(err)
+	}
+	if again := call[schedule.Timetable](boss, "PUT", "/api/admin/timetable/file", object{"revision": saved.Revision, "days": days}); again.Revision != saved.Revision {
+		t.Errorf("the exported file changes the timetable: %+v", again)
+	}
+
+	photo := append([]byte("\xff\xd8\xff\xe0"), make([]byte, 100)...)
+	student.refused(http.StatusForbidden, "POST", "/api/admin/imports/photos", photo)
+	boss.refused(http.StatusBadRequest, "POST", "/api/admin/imports/photos", []byte("not a photo"))
+	boss.refused(http.StatusBadRequest, "POST", "/api/admin/imports/photos", append(photo, make([]byte, maxPhoto)...))
+	for range 2 {
+		call[any](boss, "POST", "/api/admin/imports/photos?album=a", photo)
+	}
+	var drafts int
+	if err := a.base.Pool.QueryRow(t.Context(), "SELECT count(*) FROM bot_state WHERE key LIKE 'photo_draft:%'").Scan(&drafts); err != nil || drafts != 1 {
+		t.Errorf("%d drafts, %v", drafts, err)
+	}
 }
 
 func TestPolls(t *testing.T) {

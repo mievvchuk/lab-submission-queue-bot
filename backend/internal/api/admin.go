@@ -93,12 +93,24 @@ func (s *server) deleteLab(r *http.Request, student students.Student) (any, erro
 
 func (s *server) maintenance(r *http.Request, student students.Student) (any, error) {
 	var body struct {
-		Enabled bool `json:"enabled"`
+		Enabled bool   `json:"enabled"`
+		Until   string `json:"until"`
+		Notify  bool   `json:"notify"`
 	}
 	if err := decode(r, &body); err != nil {
 		return nil, err
 	}
-	return nil, s.Admin.Maintenance(r.Context(), student, body.Enabled)
+	return nil, s.Admin.Maintenance(r.Context(), student, body.Enabled, body.Until, body.Notify)
+}
+
+func (s *server) announce(r *http.Request, student students.Student) (any, error) {
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	return nil, s.Admin.Announce(r.Context(), student, body.Text)
 }
 
 func (s *server) log(r *http.Request, student students.Student) (any, error) {

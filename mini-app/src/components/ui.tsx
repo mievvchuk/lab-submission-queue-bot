@@ -286,3 +286,23 @@ export function Toast() {
     </div>
   );
 }
+
+/** Кнопка вибору файлу. Поле очищується, щоб той самий файл можна було обрати ще раз. */
+export function FileButton({ label, accept, multiple, disabled, onSelect }: { label: string; accept: string; multiple?: boolean; disabled?: boolean; onSelect: (files: File[]) => void }) {
+  return (
+    <label className={`mt-3 grid min-h-12 w-full cursor-pointer place-items-center rounded-xl bg-wash px-4 font-semibold text-ink focus-within:outline-2 ${disabled ? 'opacity-50' : ''}`}>
+      {label}
+      <input
+        type="file"
+        accept={accept}
+        multiple={multiple}
+        disabled={disabled}
+        className="sr-only"
+        onChange={(event) => {
+          onSelect([...(event.target.files ?? [])]);
+          event.target.value = '';
+        }}
+      />
+    </label>
+  );
+}

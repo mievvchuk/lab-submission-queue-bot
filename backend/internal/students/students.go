@@ -71,7 +71,7 @@ func (s *Service) Viewer(ctx context.Context, telegramID int64) (Student, error)
 		student.Title = roleTitle(row.Role, student.Owner)
 	}
 	if row.Maintenance && !student.Admin {
-		return Student{}, maintenance()
+		return Student{}, maintenance(ctx, s.base.Queries)
 	}
 	return student, nil
 }
@@ -91,8 +91,15 @@ func registrationRequired() error {
 	return apperr.WithCode(apperr.Forbidden, CodeRegistration, "Спочатку зареєструйтесь: /start")
 }
 
-func maintenance() error {
-	return apperr.WithCode(apperr.Unavailable, "maintenance", "Тривають технічні роботи. Ваші місця в чергах збережено.")
+func maintenance(ctx context.Context, q *db.Queries) error {
+	until, err := q.GetState(ctx, "maintenance_end_time")
+	if err != nil && !database.Missing(err) {
+		return err
+	}
+	if until != "" {
+		until = " Орієнтовно до " + until + "."
+	}
+	return apperr.WithCode(apperr.Unavailable, "maintenance", "Тривають технічні роботи."+until+" Ваші місця в чергах збережено.")
 }
 
 var namePart = regexp.MustCompile(`^\p{L}+(?:['’ʼ\-]\p{L}+)*$`)
@@ -158,7 +165,7 @@ func (s *Service) announce(ctx context.Context, q *db.Queries, user db.User) err
 
 func (s *Service) register(ctx context.Context, q *db.Queries, telegramID int64, name string) (db.User, error) {
 	if active, err := maintenanceActive(ctx, q); err != nil || active && !s.IsOwner(telegramID) {
-		return db.User{}, orDefault(err, maintenance())
+		return db.User{}, orDefault(err, maintenance(ctx, q))
 	}
 	previous, err := q.GetUserAny(ctx, telegramID)
 	known := err == nil

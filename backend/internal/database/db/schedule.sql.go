@@ -69,6 +69,15 @@ func (q *Queries) DeleteReplacements(ctx context.Context, arg DeleteReplacements
 	return err
 }
 
+const deleteTimetable = `-- name: DeleteTimetable :exec
+DELETE FROM schedule_lessons
+`
+
+func (q *Queries) DeleteTimetable(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteTimetable)
+	return err
+}
+
 const deleteWorkingSaturday = `-- name: DeleteWorkingSaturday :execrows
 DELETE FROM working_saturdays WHERE date = $1
 `

@@ -893,6 +893,50 @@ paths:
       responses:
         '204': { description: Збережено }
         default: { $ref: '#/components/responses/Error' }
+  /api/admin/announcements:
+    post:
+      operationId: announce
+      summary: Надіслати повідомлення всій групі (власник)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Announcement' } }
+      responses:
+        '204': { description: Виконано }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/timetable/file:
+    put:
+      operationId: saveTimetable
+      summary: Замінити весь постійний розклад вмістом файлу (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/TimetableFile' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Timetable' } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: sendTimetable
+      summary: Надіслати постійний розклад файлом JSON у чат координатора
+      responses:
+        '204': { description: Виконано }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/imports/photos:
+    post:
+      operationId: uploadPhoto
+      summary: Розпізнати фото таблиці замін (координатор)
+      parameters:
+        - { name: album, in: query, description: Спільна мітка двох фото однієї таблиці., schema: { type: string, maxLength: 64 } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        '204': { description: Виконано }
+        default: { $ref: '#/components/responses/Error' }
   /api/admin/maintenance:
     put:
       operationId: setMaintenance
@@ -1574,6 +1618,21 @@ components:
       required: [enabled]
       properties:
         enabled: { type: boolean }
+        until: { type: string, description: Орієнтовний час завершення «20:15» або порожньо. }
+        notify: { type: boolean, description: Повідомити групу. }
+    Announcement:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string }
+    TimetableFile:
+      type: object
+      additionalProperties: false
+      required: [revision, days]
+      properties:
+        revision: { type: string }
+        days: { type: object, additionalProperties: true, description: 'Дні monday–sunday з переліками пар.' }
     LogEvent:
       type: object
       additionalProperties: false
@@ -1587,12 +1646,13 @@ components:
     Report:
       type: object
       additionalProperties: false
-      required: [id, name, text, at]
+      required: [id, name, text, at, photo]
       properties:
         id: { type: integer }
         name: { type: string }
         text: { type: string }
         at: { type: string, format: date-time }
+        photo: { type: boolean, description: Фото надійшло координаторам у бот. }
     ReportClose:
       type: object
       additionalProperties: false

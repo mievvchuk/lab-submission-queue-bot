@@ -208,5 +208,5 @@ func (s *server) sendReport(r *http.Request, student students.Student) (any, err
 	if err := decode(r, &body); err != nil {
 		return nil, err
 	}
-	return nil, s.Admin.SendReport(r.Context(), student, body.Text)
+	return nil, s.Admin.SendReport(r.Context(), student, body.Text, "")
 }

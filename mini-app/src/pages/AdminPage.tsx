@@ -96,6 +96,7 @@ function People() {
       <Dialog title={person?.name ?? ''} open={person !== undefined} onClose={() => setChosen(undefined)}>
         {person && <PersonControls key={person.id} person={person} owner={profile.owner} people={people} onClose={() => setChosen(undefined)} />}
       </Dialog>
+      {profile.owner && <Announcement />}
       {profile.owner && <Maintenance />}
     </>
   );
@@ -194,10 +195,17 @@ function PersonControls({ person, owner, people, onClose }: { person: Schema['Pe
 
 function Maintenance() {
   const { busy, run } = useAction();
-  const set = (enabled: boolean, done: string) => void run(async () => void (await read(api.PUT('/api/admin/maintenance', { body: { enabled } }))), done);
+  const [until, setUntil] = useState('');
+  const [notify, setNotify] = useState(true);
+  const set = (enabled: boolean, done: string) =>
+    void run(async () => void (await read(api.PUT('/api/admin/maintenance', { body: { enabled, until: enabled ? until : '', notify } }))), done);
   return (
     <Section title="Технічні роботи">
       <p className="mb-3 text-muted">Студенти тимчасово не зможуть увійти. Місця в чергах збережуться.</p>
+      <Field label="Орієнтовно до" type="time" value={until} onChange={setUntil} />
+      <ul className="mb-3">
+        <Toggle label="Повідомити групу" checked={notify} onChange={setNotify} />
+      </ul>
       <div className="grid grid-cols-2 gap-2">
         <Button tone="danger" disabled={busy} onClick={() => set(true, 'Доступ студентів призупинено')}>
           Почати
@@ -206,6 +214,25 @@ function Maintenance() {
           Завершити
         </Button>
       </div>
+    </Section>
+  );
+}
+
+function Announcement() {
+  const { busy, run } = useAction();
+  const [text, setText] = useState('');
+  const [asking, setAsking] = useState(false);
+  const send = async () => {
+    if (await run(async () => void (await read(api.POST('/api/admin/announcements', { body: { text } }))), 'Повідомлення надіслано')) setText('');
+    setAsking(false);
+  };
+  return (
+    <Section title="Повідомлення групі">
+      <Field label="Текст" value={text} onChange={setText} multiline />
+      <Button className="w-full" disabled={busy || !text.trim()} onClick={() => setAsking(true)}>
+        Надіслати
+      </Button>
+      <Confirm title="Надіслати всій групі?" text="Повідомлення отримає кожен студент. Скасувати його не вийде." action="Надіслати всім" open={asking} busy={busy} onClose={() => setAsking(false)} onConfirm={() => void send()} />
     </Section>
   );
 }
@@ -248,6 +275,7 @@ function Reports() {
       </Loaded>
       <Dialog title={chosen ? `Звернення №${chosen.id}` : ''} open={chosen !== undefined} onClose={() => setChosen(undefined)}>
         <p className="mb-4 whitespace-pre-line">{chosen?.text}</p>
+        {chosen?.photo && <p className="mb-4 text-sm text-muted">Фото можна відкрити кнопкою під цим зверненням у чаті з ботом.</p>}
         <Field label="Відповідь" value={reply} onChange={setReply} multiline hint="Бот надішле її автору. Можна закрити й без відповіді." />
         <Button className="w-full" disabled={busy} onClick={() => void close()}>
           {reply.trim() ? 'Відповісти й закрити' : 'Закрити без відповіді'}

@@ -16,6 +16,8 @@ import (
 
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/config"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/diagnostics"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/notifications"
 )
 
 const shutdownTimeout = 15 * time.Second
@@ -43,6 +45,10 @@ func run() error {
 	}
 	defer base.Close()
 
+	if cfg.BotMode != config.BotDisabled {
+		slog.SetDefault(slog.New(diagnostics.New(slog.Default().Handler(), tellOwner(base, cfg.OwnerID),
+			cfg.BotToken, cfg.DatabaseURL, cfg.WebhookSecret, cfg.AlertsToken, cfg.Recognition.Key)))
+	}
 	app, err := build(ctx, cfg, base)
 	if err != nil {
 		return err
@@ -62,6 +68,12 @@ func run() error {
 	defer cancel()
 	app.start(background, cfg, &workers)
 	return serve(ctx, server)
+}
+
+func tellOwner(base *database.DB, ownerID int64) diagnostics.Report {
+	return func(ctx context.Context, key, body string) error {
+		return notifications.Queue(ctx, base.Queries, notifications.Message{TelegramID: ownerID, Key: key, Body: body})
+	}
 }
 
 // serve працює до сигналу завершення, а тоді дає активним запитам закінчитися.

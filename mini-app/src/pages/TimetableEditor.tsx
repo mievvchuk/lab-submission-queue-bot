@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
-import { api, read, type Schema } from '../api/client';
+import { api, ApiError, read, type Schema } from '../api/client';
 import { loadTimetable } from '../api/requests';
-import { Button, Choice, Dialog, Field, LinkButton, Loaded, Row, Section, Sheet, Toggle } from '../components/ui';
+import { Button, Choice, Confirm, Dialog, Field, FileButton, LinkButton, Loaded, Row, Section, Sheet, Toggle } from '../components/ui';
 import { useAction } from '../hooks/useAction';
 import { useResource, type Resource } from '../hooks/useResource';
 import { days, pairs, sameInBothWeeks, slotLessons } from '../utils/timetable';
@@ -52,6 +52,7 @@ export function TimetableEditor() {
                 </Sheet>
               </Section>
             ))}
+            <TimetableFile revision={data.revision} timetable={timetable} />
             <Dialog title={slot ? `${slot.day.label}, ${slot.pair} пара` : ''} open={slot !== undefined} onClose={() => setSlot(undefined)}>
               {slot && <SlotForm {...slot} week={week} data={data} timetable={timetable} onClose={() => setSlot(undefined)} />}
             </Dialog>
@@ -59,6 +60,41 @@ export function TimetableEditor() {
         )}
       </Loaded>
     </>
+  );
+}
+
+function TimetableFile({ revision, timetable }: { revision: string; timetable: Resource<Timetable> }) {
+  const [days, setDays] = useState<Record<string, unknown>>();
+  const { busy, run } = useAction();
+  const open = (file: File | undefined) =>
+    void run(async () => {
+      if (!file) return;
+      const content: unknown = await file.text().then(JSON.parse).catch(() => null);
+      if (typeof content !== 'object' || content === null || Array.isArray(content)) throw new ApiError('Це не файл розкладу JSON.', 'invalid');
+      setDays(content as Record<string, unknown>);
+    });
+  const save = async () => {
+    if (!days) return;
+    const done = await run(async () => timetable.set(await read(api.PUT('/api/admin/timetable/file', { body: { revision, days } }))), 'Розклад замінено');
+    if (!done) void timetable.reload();
+    setDays(undefined);
+  };
+  return (
+    <Section title="Файл розкладу">
+      <Button tone="plain" className="w-full" disabled={busy} onClick={() => void run(async () => void (await read(api.POST('/api/admin/timetable/file'))), 'Файл надіслано в чат із ботом')}>
+        Отримати файл у чат
+      </Button>
+      <FileButton label="Замінити розклад файлом" accept="application/json,.json" disabled={busy} onSelect={([file]) => open(file)} />
+      <Confirm
+        title="Замінити весь розклад?"
+        text="Усі пари обох тижнів зміняться на ті, що у файлі. Спершу отримайте чинний розклад файлом, щоб мати копію."
+        action="Замінити"
+        open={days !== undefined}
+        busy={busy}
+        onClose={() => setDays(undefined)}
+        onConfirm={() => void save()}
+      />
+    </Section>
   );
 }
 
