@@ -1,0 +1,177 @@
+import { expect, test, type Page } from '@playwright/test';
+import { open, owner, register } from './telegram';
+
+test.describe.configure({ mode: 'serial' });
+
+let boss: Page;
+let olha: Page;
+let pavlo: Page;
+const problems: string[] = [];
+
+test.beforeAll(async ({ browser }) => {
+  boss = await open(browser, owner);
+  olha = await open(browser, 7);
+  pavlo = await open(browser, 8, '', { dark: true });
+  for (const page of [boss, olha, pavlo]) {
+    page.on('pageerror', (error) => problems.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error' && !message.text().includes('status of 4')) problems.push(message.text());
+    });
+  }
+});
+
+test.afterAll(() => expect(problems).toEqual([]));
+
+const tab = (page: Page, name: string) => page.getByRole('navigation').getByRole('button', { name }).click();
+const toast = (page: Page, text: string) => expect(page.locator('[popover]')).toContainText(text);
+
+/** Знімок для перегляду людиною. Анімації завершено, сповіщення сховано. */
+async function capture(page: Page, name: string) {
+  await expect(page.locator('[popover] p')).toHaveCount(0, { timeout: 8000 });
+  await page.screenshot({ path: `test-results/screens/${name}.png`, animations: 'disabled' });
+}
+
+test('new students register', async () => {
+  await register(boss, 'Власник Бота');
+  await register(olha, 'Коваль Ольга');
+  await register(pavlo, 'Мельник Павло');
+  await expect(olha.getByText('Ви ще не записані в жодну чергу.')).toBeVisible();
+  await expect(olha.getByText('Керувати')).toHaveCount(0);
+});
+
+test('a student opens a queue and joins with one tap', async () => {
+  await tab(olha, 'Черга');
+  await olha.getByRole('button', { name: 'Створити' }).click();
+  await olha.getByRole('button', { name: 'Основи веброзробки' }).click();
+  await olha.getByRole('button', { name: 'На парі' }).click();
+  await olha.getByRole('button', { name: 'Записатися: ЛР 1, 20 хв' }).click();
+  await toast(olha, 'Ви в черзі');
+  await expect(olha.getByText('Ви наступні')).toBeVisible();
+});
+
+test('another student picks labs and sees live changes', async () => {
+  await tab(pavlo, 'Черга');
+  await pavlo.getByRole('button', { name: /Основи веброзробки/ }).click();
+  await pavlo.getByRole('button', { name: 'Обрати інші роботи' }).click();
+  await pavlo.getByText('ЛР 2', { exact: true }).click();
+  await pavlo.getByText('30', { exact: true }).click();
+  await pavlo.getByRole('dialog').getByRole('button', { name: 'Записатися' }).click();
+  await expect(pavlo.getByText('Перед вами 1 студент')).toBeVisible();
+  await expect(olha.getByRole('button', { name: /Мельник/ }).or(olha.getByText('Мельник Павло'))).toBeVisible();
+  await capture(pavlo, 'queue-dark');
+});
+
+test('students swap places', async () => {
+  await pavlo.getByRole('button', { name: 'Обмін місцями' }).click();
+  await pavlo.getByRole('button', { name: '1. Коваль Ольга' }).click();
+  await toast(pavlo, 'Пропозицію надіслано');
+  await tab(olha, 'Головна');
+  await olha.getByRole('button', { name: 'Обмінятися' }).click();
+  await toast(olha, 'Місцями обмінялися');
+  await expect(pavlo.getByText('Ви наступні')).toBeVisible();
+});
+
+test('the coordinator calls a student who submits the work', async () => {
+  await tab(boss, 'Черга');
+  await boss.getByRole('button', { name: /Основи веброзробки/ }).click();
+  await boss.getByRole('button', { name: 'Керувати' }).click();
+  await capture(boss, 'controls');
+  await boss.getByRole('button', { name: 'Викликати наступного' }).click();
+  await toast(boss, 'Студента викликано');
+  await boss.getByRole('button', { name: 'Закрити', exact: true }).click();
+  await expect(pavlo.getByText('Ваша черга. Підходьте до викладача.', { exact: false })).toBeVisible();
+  await capture(pavlo, 'called-dark');
+  await pavlo.getByRole('button', { name: 'Готовий здавати' }).click();
+  await expect(pavlo.getByText('Ви здаєте роботу.', { exact: false })).toBeVisible();
+  await pavlo.getByRole('button', { name: 'Роботу здано' }).click();
+  await pavlo.getByRole('checkbox', { name: 'Лабораторна 2' }).uncheck();
+  await pavlo.getByRole('button', { name: 'Зарахувати' }).click();
+  await toast(pavlo, 'Зараховано');
+  await tab(pavlo, 'Головна');
+  await expect(pavlo.getByText('Лабораторна 1: здано')).toHaveCount(1);
+});
+
+test('home shows the ticket, lessons and labs', async () => {
+  await tab(olha, 'Головна');
+  await expect(olha.getByText('Місце')).toBeVisible();
+  await capture(olha, 'home');
+  await olha.getByRole('button', { name: 'Весь тиждень' }).click();
+  await expect(olha.getByRole('heading', { name: 'Розклад' })).toBeVisible();
+  await olha.goBack();
+  await expect(olha.getByRole('heading', { name: 'Вітаємо, Ольга' })).toBeVisible();
+});
+
+test('grades are personal and rounded once', async () => {
+  await tab(olha, 'Журнал');
+  await olha.getByRole('button', { name: /Основи веброзробки/ }).click();
+  const add = async (number: number, grade: string) => {
+    await olha.getByRole('button', { name: new RegExp(`${number}: оцінки немає`) }).first().click();
+    await olha.getByRole('dialog').getByRole('button', { name: grade, exact: true }).click();
+    await expect(olha.getByRole('dialog')).toHaveCount(0);
+  };
+  await add(1, '4');
+  await add(2, '5');
+  await expect(olha.getByText('4,50')).toBeVisible();
+  await capture(olha, 'journal');
+  await olha.reload();
+  await expect(olha.getByText('4,50')).toBeVisible();
+  await tab(pavlo, 'Журнал');
+  await pavlo.getByRole('button', { name: /Основи веброзробки/ }).click();
+  await expect(pavlo.getByText('4,50')).toHaveCount(0);
+});
+
+test('profile settings survive a reload', async () => {
+  await tab(olha, 'Профіль');
+  await olha.getByText('Нездані лабораторні').click();
+  await toast(olha, 'Збережено');
+  await olha.reload();
+  await expect(olha.getByRole('switch', { name: /Нездані лабораторні/ })).toBeChecked();
+  await capture(olha, 'profile');
+});
+
+test('management is closed to students', async ({ browser }) => {
+  const student = await open(browser, 7, 'admin');
+  await expect(student.getByText('Цей розділ доступний лише координаторам групи.')).toBeVisible();
+  await tab(boss, 'Профіль');
+  await boss.getByRole('button', { name: /Керування групою/ }).click();
+  await boss.getByRole('button', { name: 'Мельник Павло' }).click();
+  await boss.getByRole('button', { name: 'На день' }).click();
+  await toast(boss, 'Доступ обмежено');
+  await pavlo.reload();
+  await expect(pavlo.getByText(/Доступ обмежено до/)).toBeVisible();
+});
+
+test('a student leaves the queue', async () => {
+  await tab(olha, 'Черга');
+  await olha.getByRole('button', { name: /Основи веброзробки/ }).click();
+  await olha.getByRole('button', { name: 'Вийти', exact: true }).click();
+  await olha.getByRole('button', { name: 'Вийти з черги' }).click();
+  await toast(olha, 'Ви вийшли з черги');
+  await expect(olha.getByRole('button', { name: /Записатися/ })).toBeVisible();
+});
+
+test('errors and lost connection can be retried', async ({ browser }) => {
+  const stranger = await open(browser, 9, '', { data: '' });
+  await expect(stranger.getByRole('alert')).toContainText('меню бота');
+  await olha.context().setOffline(true);
+  await tab(olha, 'Черга');
+  await expect(olha.getByText('Не вдалося оновити.', { exact: false })).toBeVisible();
+  await olha.context().setOffline(false);
+  await tab(olha, 'Головна');
+  await tab(olha, 'Черга');
+  await expect(olha.getByText('Не вдалося оновити.', { exact: false })).toHaveCount(0);
+  problems.splice(0, problems.length, ...problems.filter((text) => !text.includes('ERR_INTERNET_DISCONNECTED')));
+});
+
+test('small screens and large text do not overflow', async () => {
+  for (const width of [320, 390, 768]) {
+    await olha.setViewportSize({ width, height: 740 });
+    for (const path of ['', 'queues', 'journal', 'profile', 'schedule']) {
+      await olha.goto(`/app/${path}`);
+      await olha.getByRole('heading', { level: 1 }).waitFor();
+      await expect(olha.getByRole('status', { name: 'Завантаження' })).toHaveCount(0);
+      const overflow = await olha.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `${path} at ${width}px`).toBeLessThanOrEqual(0);
+    }
+  }
+});
