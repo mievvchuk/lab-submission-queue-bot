@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, login, type Schema } from './api/client';
 import { TabBar } from './components/TabBar';
+import { Tour } from './components/Tour';
 import { Page, Problem } from './components/ui';
-import { SessionContext } from './hooks/profile';
+import { SessionContext, useSession } from './hooks/profile';
 import { useRoute } from './hooks/router';
 import { AdminPage } from './pages/AdminPage';
+import { ExamplePage } from './pages/ExamplePage';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
 import { JournalPage } from './pages/JournalPage';
@@ -16,6 +18,7 @@ import { QueuesPage } from './pages/QueuesPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ScheduleEditPage } from './pages/ScheduleEditPage';
 import { SchedulePage } from './pages/SchedulePage';
+import { isTourSeen, markTourSeen, tourSteps } from './utils/tour';
 
 export function App() {
   const [profile, setProfile] = useState<Schema['Profile']>();
@@ -38,7 +41,7 @@ export function App() {
   if (session) {
     return (
       <SessionContext value={session}>
-        <Screen />
+        <Main />
       </SessionContext>
     );
   }
@@ -57,8 +60,31 @@ export function App() {
   );
 }
 
-function Screen() {
-  const [section = '', id] = useRoute();
+/** Під час інструкції сторінку обирає крок, а адреса не змінюється: після завершення студент лишається там, де був. */
+function Main() {
+  const { profile } = useSession();
+  const route = useRoute();
+  const [step, setStep] = useState(() => (route.length === 0 && !isTourSeen() ? 0 : null));
+  if (step === null) return <Screen route={route} onTour={() => setStep(0)} />;
+  const steps = tourSteps(profile);
+  return (
+    <>
+      <Screen route={steps[step]?.screen.split('/') ?? route} onTour={() => undefined} />
+      <Tour
+        steps={steps}
+        index={step}
+        onMove={setStep}
+        onClose={() => {
+          markTourSeen();
+          setStep(null);
+        }}
+      />
+    </>
+  );
+}
+
+function Screen({ route, onTour }: { route: string[]; onTour: () => void }) {
+  const [section = '', id] = route;
   const queueID = Number(id);
   switch (section) {
     case 'queues':
@@ -78,8 +104,15 @@ function Screen() {
     case 'profile':
       return (
         <>
-          {id === 'history' ? <HistoryPage /> : <ProfilePage />}
+          {id === 'history' ? <HistoryPage /> : <ProfilePage onTour={onTour} />}
           <TabBar current="profile" />
+        </>
+      );
+    case 'example':
+      return (
+        <>
+          <ExamplePage part={id ?? ''} />
+          <TabBar current={id === 'journal' ? 'journal' : 'queues'} />
         </>
       );
     case 'admin':

@@ -19,25 +19,29 @@ export function QueuesPage() {
     <Page
       title="Черга"
       action={
-        <Button tone="plain" onClick={() => setCreating(true)}>
-          Створити
-        </Button>
+        <span data-tour="create-queue">
+          <Button tone="plain" onClick={() => setCreating(true)}>
+            Створити
+          </Button>
+        </span>
       }
     >
       {profile.subgroup === 0 && <p className="mb-3 rounded-xl bg-wash p-3">Оберіть підгрупу у профілі: деякі черги відкриті лише для однієї.</p>}
-      <Loaded resource={queues}>
-        {(list) =>
-          list.length ? (
-            <Sheet>
-              {list.map((queue) => (
-                <QueueRow key={queue.id} queue={queue} />
-              ))}
-            </Sheet>
-          ) : (
-            <Empty>Відкритих черг немає. Створіть чергу, щоб група могла записатися.</Empty>
-          )
-        }
-      </Loaded>
+      <div data-tour="queues">
+        <Loaded resource={queues}>
+          {(list) =>
+            list.length ? (
+              <Sheet>
+                {list.map((queue) => (
+                  <QueueRow key={queue.id} queue={queue} />
+                ))}
+              </Sheet>
+            ) : (
+              <Empty>Відкритих черг немає. Створіть чергу, щоб група могла записатися.</Empty>
+            )
+          }
+        </Loaded>
+      </div>
       <Dialog title="Нова черга" open={creating} onClose={() => setCreating(false)}>
         <CreateQueue />
       </Dialog>

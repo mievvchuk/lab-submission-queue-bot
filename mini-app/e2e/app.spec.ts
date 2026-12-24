@@ -379,3 +379,56 @@ test('small screens and large text do not overflow', async () => {
     expect(await boss.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), section).toBeLessThanOrEqual(0);
   }
 });
+
+/** Проходить інструкцію до кінця: кожен крок має щось обводити, а текст — не закривати обведене. */
+async function walk(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Показати' }).click();
+  const total = Number((await page.getByText(/^1 з \d+$/).innerText()).split(' ').at(-1));
+  for (let step = 1; step <= total; step++) {
+    await page.getByText(`${step} з ${total}`, { exact: true }).waitFor();
+    const spot = page.locator('[data-spot]');
+    await expect(spot, `step ${step}`).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Завантаження' })).toHaveCount(0);
+    await expect(async () => {
+      const area = await spot.boundingBox();
+      const panel = await page.locator('dialog[open] > [tabindex]').boundingBox();
+      if (!area || !panel) throw new Error('nothing is highlighted');
+      expect(area.height, `step ${step}`).toBeGreaterThan(40);
+      expect(area.y).toBeGreaterThanOrEqual(0);
+      expect(area.y + area.height <= panel.y || panel.y + panel.height <= area.y, `step ${step} is covered`).toBe(true);
+    }).toPass({ timeout: 5000 });
+    await page.waitForTimeout(250); // Рамка плавно переходить на нове місце.
+    await capture(page, `${name}-${step}`);
+    await page.getByRole('button', { name: step === total ? 'Готово' : 'Далі' }).click();
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  return total;
+}
+
+test('a new student is guided through every section once', async ({ browser }) => {
+  const page = await open(browser, 10, '', { tour: true });
+  await register(page, 'Новенька Ірина');
+  const changes: string[] = [];
+  page.on('request', (request) => request.method() !== 'GET' && changes.push(request.url()));
+  await expect(page.getByRole('heading', { name: 'Показати, що тут і як?' })).toBeVisible();
+  await capture(page, 'tour-intro');
+  await walk(page, 'tour');
+  expect(changes).toEqual([]);
+  await expect(page.getByRole('heading', { name: 'Вітаємо, Ірина' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Вітаємо, Ірина' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await tab(page, 'Профіль');
+  await page.getByRole('button', { name: 'Як користуватися застосунком' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Профіль' })).toBeVisible();
+  await page.context().close();
+});
+
+test('the owner also sees how to manage the group on a small screen', async ({ browser }) => {
+  const page = await open(browser, owner, '', { tour: true, dark: true });
+  await page.setViewportSize({ width: 320, height: 568 });
+  expect(await walk(page, 'tour-owner')).toBeGreaterThan(20);
+  await page.context().close();
+});

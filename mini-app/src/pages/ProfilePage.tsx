@@ -8,7 +8,7 @@ import { useAction } from '../hooks/useAction';
 import { useResource } from '../hooks/useResource';
 import { initData } from '../utils/telegram';
 
-export function ProfilePage() {
+export function ProfilePage({ onTour }: { onTour: () => void }) {
   const { profile, setProfile } = useSession();
   const group = useResource('group', loadGroup);
   const [dialog, setDialog] = useState<'name' | 'report' | null>(null);
@@ -23,33 +23,39 @@ export function ProfilePage() {
 
   return (
     <Page title="Профіль">
-      <Sheet>
-        <Row title={profile.name} note={[profile.group, profile.title].filter(Boolean).join(', ')} end={<span className="font-semibold text-ink">Змінити</span>} onClick={() => setDialog('name')} />
-        <Row title="Історія здач" onClick={() => navigate('profile/history')} />
-        <Row title="Опитування" onClick={() => navigate('polls')} />
-        {profile.admin && <Row title="Керування групою" note="Студенти, розклад, лабораторні, звернення" onClick={() => navigate('admin')} />}
-      </Sheet>
-
-      <Section title="Підгрупа">
-        <Choice
-          label="Підгрупа"
-          value={profile.subgroup}
-          options={[
-            { value: 1, label: 'Перша' },
-            { value: 2, label: 'Друга' },
-          ]}
-          onChange={(subgroup) => void run(async () => setProfile(await read(api.PATCH('/api/me', { body: { subgroup } }))), 'Збережено')}
-        />
-      </Section>
-
-      <Section title="Сповіщення від бота">
+      <div data-tour="account">
         <Sheet>
-          <Toggle label="Розклад на завтра" note="Щодня о 17:00" checked={profile.settings.schedule} disabled={busy} onChange={(schedule) => saveSettings({ schedule })} />
-          <Toggle label="Збіги бажань обміну" checked={profile.settings.swaps} disabled={busy} onChange={(swaps) => saveSettings({ swaps })} />
-          <Toggle label="Нездані лабораторні" note="Щонеділі о 18:00" checked={profile.settings.labs} disabled={busy} onChange={(labs) => saveSettings({ labs })} />
+          <Row title={profile.name} note={[profile.group, profile.title].filter(Boolean).join(', ')} end={<span className="font-semibold text-ink">Змінити</span>} onClick={() => setDialog('name')} />
+          <Row title="Історія здач" onClick={() => navigate('profile/history')} />
+          <Row title="Опитування" onClick={() => navigate('polls')} />
+          {profile.admin && <Row title="Керування групою" note="Студенти, розклад, лабораторні, звернення" onClick={() => navigate('admin')} />}
         </Sheet>
-        <p className="mt-2 text-sm text-muted">Виклик до здачі та пропозиції обміну приходять завжди.</p>
-      </Section>
+      </div>
+
+      <div data-tour="subgroup">
+        <Section title="Підгрупа">
+          <Choice
+            label="Підгрупа"
+            value={profile.subgroup}
+            options={[
+              { value: 1, label: 'Перша' },
+              { value: 2, label: 'Друга' },
+            ]}
+            onChange={(subgroup) => void run(async () => setProfile(await read(api.PATCH('/api/me', { body: { subgroup } }))), 'Збережено')}
+          />
+        </Section>
+      </div>
+
+      <div data-tour="notifications">
+        <Section title="Сповіщення від бота">
+          <Sheet>
+            <Toggle label="Розклад на завтра" note="Щодня о 17:00" checked={profile.settings.schedule} disabled={busy} onChange={(schedule) => saveSettings({ schedule })} />
+            <Toggle label="Збіги бажань обміну" checked={profile.settings.swaps} disabled={busy} onChange={(swaps) => saveSettings({ swaps })} />
+            <Toggle label="Нездані лабораторні" note="Щонеділі о 18:00" checked={profile.settings.labs} disabled={busy} onChange={(labs) => saveSettings({ labs })} />
+          </Sheet>
+          <p className="mt-2 text-sm text-muted">Виклик до здачі та пропозиції обміну приходять завжди.</p>
+        </Section>
+      </div>
 
       <Section title={`Група ${profile.group}`}>
         <Loaded resource={group}>
@@ -68,9 +74,14 @@ export function ProfilePage() {
         </Loaded>
       </Section>
 
-      <Button tone="plain" className="mt-7 w-full" onClick={() => setDialog('report')}>
-        Повідомити про помилку
-      </Button>
+      <div data-tour="help" className="mt-7 grid gap-3">
+        <Button tone="plain" onClick={onTour}>
+          Як користуватися застосунком
+        </Button>
+        <Button tone="plain" onClick={() => setDialog('report')}>
+          Повідомити про помилку
+        </Button>
+      </div>
       {!initData() && (
         <Button tone="plain" className="mt-3 w-full" disabled={busy} onClick={() => void logout()}>
           Вийти

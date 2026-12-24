@@ -37,7 +37,9 @@ export function SchedulePage() {
         )
       }
     >
-      <Choice label="Тиждень" value={week} onChange={setWeek} options={[{ value: 0, label: 'Цей тиждень' }, { value: 1, label: 'Наступний' }]} />
+      <div data-tour="week">
+        <Choice label="Тиждень" value={week} onChange={setWeek} options={[{ value: 0, label: 'Цей тиждень' }, { value: 1, label: 'Наступний' }]} />
+      </div>
       <Loaded resource={days}>
         {(list) =>
           list.map((day) => (

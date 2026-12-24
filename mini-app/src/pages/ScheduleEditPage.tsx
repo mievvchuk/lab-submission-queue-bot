@@ -21,16 +21,18 @@ export function ScheduleEditPage() {
   }
   return (
     <Page title="Зміни в розкладі" back="schedule">
-      <Choice<Tab>
-        label="Розділ"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'replacements', label: 'Заміни' },
-          { value: 'timetable', label: 'Постійний' },
-          { value: 'saturdays', label: 'Суботи' },
-        ]}
-      />
+      <div data-tour="schedule-tabs">
+        <Choice<Tab>
+          label="Розділ"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'replacements', label: 'Заміни' },
+            { value: 'timetable', label: 'Постійний' },
+            { value: 'saturdays', label: 'Суботи' },
+          ]}
+        />
+      </div>
       <div className="mt-4">
         {tab === 'replacements' && <ReplacementsEditor />}
         {tab === 'timetable' && <TimetableEditor />}

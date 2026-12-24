@@ -72,7 +72,7 @@ export function QueuePage({ id }: { id: number }) {
   );
 }
 
-function Details({ queue }: { queue: Queue }) {
+export function Details({ queue }: { queue: Queue }) {
   const remaining = useResource('remaining', loadRemaining);
   const left = queue.type === 'lesson' ? remaining.data?.find((item) => item.subjectId === queue.subjectId) : undefined;
   return (
@@ -97,13 +97,13 @@ function Details({ queue }: { queue: Queue }) {
   );
 }
 
-function JoinPanel({ queue, onChange, onOpen }: { queue: Queue; onChange: (queue: Queue) => void; onOpen: (panel: Panel) => void }) {
+export function JoinPanel({ queue, onChange, onOpen }: { queue: Queue; onChange: (queue: Queue) => void; onOpen: (panel: Panel) => void }) {
   const { busy, run } = useAction();
   if (queue.state !== 'open') return <Empty>Записатися зараз не можна: {queue.stateLabel.toLowerCase()}.</Empty>;
   if (!queue.available) return <Empty>Ця черга лише для {queue.subgroup} підгрупи.</Empty>;
   const suggested = queue.suggested;
   return (
-    <div className="grid gap-2">
+    <div data-tour="join" className="grid gap-2">
       {suggested && (
         <Button disabled={busy} onClick={() => void run(async () => onChange(await join(queue, suggested)), 'Ви в черзі')}>
           Записатися{suggested.labs.length > 0 && `: ${formatLabs(suggested.labs)}, ${suggested.minutes} хв`}
@@ -126,11 +126,11 @@ function JoinPanel({ queue, onChange, onOpen }: { queue: Queue; onChange: (queue
 
 const join = (queue: Queue, plan: Plan & { position?: number }) => read(api.POST('/api/queues/{id}/entries', { params: { path: { id: queue.id } }, body: plan }));
 
-function Mine({ queue, onChange, onOpen }: { queue: Queue; onChange: (queue: Queue) => void; onOpen: (panel: Panel) => void }) {
+export function Mine({ queue, onChange, onOpen }: { queue: Queue; onChange: (queue: Queue) => void; onOpen: (panel: Panel) => void }) {
   return (
     <Ticket queue={queue}>
       <TurnActions queue={queue} onChange={onChange} />
-      <div className={`grid grid-cols-2 gap-2 ${queue.lesson?.token ? 'mt-4 border-t border-line pt-4' : ''}`}>
+      <div data-tour="entry-actions" className={`grid grid-cols-2 gap-2 ${queue.lesson?.token ? 'mt-4 border-t border-line pt-4' : ''}`}>
         <Button className="col-span-2" tone={queue.lesson?.token && queue.lesson.turn !== 'serving' ? 'plain' : 'primary'} onClick={() => onOpen('passed')}>
           Роботу здано
         </Button>
@@ -155,31 +155,33 @@ function Mine({ queue, onChange, onOpen }: { queue: Queue; onChange: (queue: Que
 
 const wishes: Record<Schema['Wish'], string> = { '': '', higher: 'хоче вище', lower: 'хоче нижче' };
 
-function Entries({ queue, onSelect }: { queue: Queue; onSelect?: (entry: Schema['QueueEntry']) => void }) {
+export function Entries({ queue, onSelect }: { queue: Queue; onSelect?: (entry: Schema['QueueEntry']) => void }) {
   const people = queue.entries.filter((entry) => entry.name);
   return (
-    <Section title={people.length ? `У черзі ${people.length}` : 'У черзі'}>
-      {people.length ? (
-        <Sheet>
-          {people.map((entry) => (
-            <Row
-              key={entry.id}
-              title={
-                <span className="flex gap-3">
-                  <span className="w-6 shrink-0 text-right font-bold text-muted tabular-nums">{entry.position}</span>
-                  <span className={entry.mine ? 'font-bold' : ''}>{entry.mine ? `${entry.name} (ви)` : entry.name}</span>
-                </span>
-              }
-              note={<span className="block pl-9">{[formatLabs(entry.labs), wishes[entry.wish]].filter(Boolean).join(', ')}</span>}
-              end={entry.status !== 'waiting' && <Status entry={entry} />}
-              onClick={onSelect && (() => onSelect(entry))}
-            />
-          ))}
-        </Sheet>
-      ) : (
-        <Empty>Поки нікого. Запишіться першими.</Empty>
-      )}
-    </Section>
+    <div data-tour="entries">
+      <Section title={people.length ? `У черзі ${people.length}` : 'У черзі'}>
+        {people.length ? (
+          <Sheet>
+            {people.map((entry) => (
+              <Row
+                key={entry.id}
+                title={
+                  <span className="flex gap-3">
+                    <span className="w-6 shrink-0 text-right font-bold text-muted tabular-nums">{entry.position}</span>
+                    <span className={entry.mine ? 'font-bold' : ''}>{entry.mine ? `${entry.name} (ви)` : entry.name}</span>
+                  </span>
+                }
+                note={<span className="block pl-9">{[formatLabs(entry.labs), wishes[entry.wish]].filter(Boolean).join(', ')}</span>}
+                end={entry.status !== 'waiting' && <Status entry={entry} />}
+                onClick={onSelect && (() => onSelect(entry))}
+              />
+            ))}
+          </Sheet>
+        ) : (
+          <Empty>Поки нікого. Запишіться першими.</Empty>
+        )}
+      </Section>
+    </div>
   );
 }
 
