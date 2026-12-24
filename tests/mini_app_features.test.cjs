@@ -184,7 +184,7 @@ test('back follows the entry tab and nested feature routes', async () => {
   for (const tab of ['home', 'schedule', 'profile']) {
     S.tab = tab;
     await features.open('help');
-    descendants(features.page('help')).find(n => n.tag === 'button' && n.textContent.trim() === 'Назад').events.click();
+    descendants(features.page('help')).find(n => n.tag === 'button' && n.attrs['aria-label'] === 'Назад').events.click();
     assert.equal(targets.at(-1), tab);
   }
   S.mode = 'admin';

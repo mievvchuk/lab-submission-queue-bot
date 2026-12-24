@@ -68,16 +68,11 @@ window.createPI231Queue = function ({S, badge, btn, closeSheet, confirmSheet, co
           "text-button danger",
         ),
       );
-    } else if (q.status === "open") {
-      if (!isAdmin()) dock.append(btn([icon('plus'),"Стати в чергу"], () => labForm(q), "button primary queue-join-action"));
-    } else
-      controls.append(
-        el(
-          "p",
-          { class: "notice" },
-          "Архівна черга доступна для перегляду.",
-        ),
-      );
+    } else if (q.status === "open" && !isAdmin()) {
+      dock.append(q.capacity && q.count >= q.capacity
+        ? el('p', {class: 'notice'}, 'Усі місця зайняті. Записатися можна, коли хтось вийде з черги.')
+        : btn([icon('plus'),"Стати в чергу"], () => labForm(q), "button primary queue-join-action"));
+    }
     if (q.lesson) {
       const ownState = q.lesson.own;
       const summary = el('section', {class:'card action-stack'},
@@ -107,10 +102,10 @@ window.createPI231Queue = function ({S, badge, btn, closeSheet, confirmSheet, co
             : 'Ваш час минув. Завершили чи ще здаєте? На відповідь після повідомлення — 10 хвилин.'));
           otherActions.append(btn('Ще здаю — додати час',()=>durationForm('extend'),'button secondary'));
         }
-        if (ownState.state === 'called') summary.append(
+        if (q.status !== 'paused' && ownState.state === 'called') summary.append(
           btn('Готовий здавати',()=>own.planned_minutes?answer('ready'):durationForm('ready'),'button primary'),
           btn('Не готовий, пропустити мене',()=>answer('skip'),'button secondary'));
-        else if (ownState.state !== 'serving') {
+        else if (q.status !== 'paused' && !['called', 'serving'].includes(ownState.state)) {
           summary.append(
           ownState.state === 'present'
             ? btn('Поки не готовий, пропустити мене',()=>answer('skip'),'button secondary')
@@ -131,16 +126,7 @@ window.createPI231Queue = function ({S, badge, btn, closeSheet, confirmSheet, co
       (!q.lesson || q.lesson.own?.state === 'serving' ? dock : otherActions).append(btn('Завершити підхід',()=>confirmSheet(
         'Завершити підхід?', 'Решта робіт збережеться, а ви перейдете в кінець черги.',
         ()=>mutate('/queues/'+q.id+'/finish-turn',reference(own))),'button secondary'));
-    if (isAdmin())
-      controls.append(
-        btn("Додати студентів", () => addStudentsForm(q), "button secondary"),
-        btn(
-          "Історія записів",
-          () => features.open("admin-history", false, "?sid=" + q.id),
-          "button secondary",
-        ),
-        btn("Видалити чергу", () => features.confirmQueueDeletion(q), "text-button danger"),
-      );
+    if (isAdmin() && q.status !== 'archived') controls.append(controlPanel(q));
     const readyIds = new Set(q.lesson?.ready_ids || []);
     let previousGroup = null;
     const entries = q.entries.flatMap((row) => {
@@ -200,11 +186,45 @@ window.createPI231Queue = function ({S, badge, btn, closeSheet, confirmSheet, co
         ),
         !isAdmin() && row.wait_minutes > 0
           ? el('span', {class: 'entry-wait', 'aria-label': 'Орієнтовне очікування '+row.wait_minutes+' хв'}, '≈ '+row.wait_minutes+' хв') : null,
-        action ? icon(isAdmin() ? "admin" : "arrow") : null,
+        action ? icon(isAdmin() ? "admin" : "swap") : null,
       );
       return heading ? [heading, entry] : [entry];
     });
     return design.queuePage(q,own,entries,controls,dock,otherActions);
+  }
+  function controlPanel(q) {
+    const change = (action, extra) => mutate('/admin/queues/'+q.id, {action, ...extra});
+    const nextId = (q.lesson?.ready_ids || []).find(id => !/^(Викликано|Зараз здає)/.test(q.lesson.states[String(id)] || ''));
+    const next = q.entries.find(row => row.id === nextId);
+    return el('section', {class: 'card control-panel'}, el('h2', {}, 'Керування чергою'),
+      next ? btn('Викликати наступного: '+next.name, () => callEntry(q, next), 'button primary') : null,
+      el('div', {class: 'button-row'},
+        q.status === 'open' ? btn('Призупинити', () => change('pause'), 'button secondary')
+          : btn(q.status === 'paused' ? 'Відновити' : 'Відкрити запис', () => change('resume'), 'button primary'),
+        q.status === 'closed' ? btn('Призупинити', () => change('pause'), 'button secondary')
+          : btn('Закрити запис', () => change('close'), 'button secondary')),
+      el('div', {class: 'button-row'},
+        btn('Додати студентів', () => addStudentsForm(q), 'button secondary'),
+        btn('Опис і ліміт', () => settingsForm(q), 'button secondary'),
+        btn('Історія записів', () => features.open('admin-history', false, '?sid='+q.id), 'button secondary'),
+        btn('В архів', () => confirmSheet('Завершити чергу?', 'Активні записи закриються, історія збережеться. Відкрити цю чергу знову не вийде.', () => change('archive')), 'button secondary')),
+      btn('Видалити чергу', () => features.confirmQueueDeletion(q), 'text-button danger'));
+  }
+  function callEntry(q, row) {
+    return mutate('/admin/entries/'+row.id, {action: 'attendance', response: 'call', run_id: q.lesson.id, revision: row.entry_revision});
+  }
+  function settingsForm(q) {
+    const description = el('textarea', {rows: 3, maxlength: 300, placeholder: 'Наприклад: здаємо в ауд. 231, звіт роздрукований'}, q.description || '');
+    const capacity = el('input', {type: 'number', min: 1, max: 100, step: 1, inputmode: 'numeric', value: q.capacity ?? '', placeholder: 'Без ліміту'});
+    const form = el('form', {}, el('label', {class: 'field'}, 'Опис для студентів', description),
+      el('label', {class: 'field'}, 'Найбільша кількість учасників', capacity),
+      el('button', {type: 'submit', class: 'button primary'}, 'Зберегти'));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      mutate('/admin/queues/'+q.id, {action: 'settings', description: description.value.trim(),
+        capacity: capacity.value ? Number(capacity.value) : null});
+    });
+    sheet('Опис і ліміт', 'Записані студенти залишаться в черзі, навіть якщо ліміт менший.').append(form);
   }
   function choices(labs, selected = []) {
     return el(
@@ -381,7 +401,7 @@ window.createPI231Queue = function ({S, badge, btn, closeSheet, confirmSheet, co
   function adminEntryForm(q, row) {
     const panel = sheet(
         row.name,
-        "Місце #" +
+        "Місце №" +
           row.position +
           (row.telegram_id > 0 ? " · ID: " + row.telegram_id : ""),
       ),
@@ -412,9 +432,12 @@ window.createPI231Queue = function ({S, badge, btn, closeSheet, confirmSheet, co
       });
     });
     panel.append(move);
+    if (!row.vacant) panel.append(btn('У кінець черги', () => mutate('/admin/entries/'+row.id,
+      {action: 'move-end', revision: row.entry_revision}), 'button secondary'));
     if(q.lesson && !row.vacant) {
       const correct = response => mutate('/admin/entries/'+row.id,{action:'attendance',response,run_id:q.lesson.id,revision:row.entry_revision});
       panel.append(small(q.lesson.states[String(row.id)] || 'Оновіть чергу'),
+        q.status === 'paused' ? null : btn('Викликати', () => callEntry(q, row), 'button primary'),
         btn('Підтвердити присутність',()=>correct('present'),'button secondary'),
         btn('Пропустити на цій парі',()=>correct('skipped'),'button secondary'),
         btn('Завершити підхід з рештою робіт',()=>correct('finish'),'button secondary'));

@@ -1052,7 +1052,7 @@ window.createPI231Features = function (H) {
       }),
     ];
   }
-  const journal = window.createPI231Journal({H, S, accessError, api, btn, card, closeSheet, current, el, field, form, input, list, open, rows, select, send, sheet, small, currentState: () => state, text, toast, updateBusy});
+  const journal = window.createPI231Journal({H, S, accessError, api, badge, btn, card, closeSheet, current, el, field, form, input, list, open, rows, select, send, sheet, small, currentState: () => state, text, toast, updateBusy});
   function back() {
     if (S.busy) return;
     if (state.key === "journal" && state.backToSubjects?.()) return;
@@ -1076,8 +1076,9 @@ window.createPI231Features = function (H) {
       "main",
       { class: "page feature-page" + (key==='journal'?(state.data?.group?' group-journal-page':' personal-journal-page'):'') },
       el("header", { class: "page-header" },
-        el("div", {}, el("h1", {}, title)),
-        personalJournal ? null : btn([el("i", { class: "bi bi-arrow-left", "aria-hidden": "true" }), "Назад"], back, "btn btn-secondary")),
+        key === "journal" ? null : el("button", { type: "button", class: "icon-button", "aria-label": "Назад", onclick: back },
+          el("i", { class: "bi bi-arrow-left", "aria-hidden": "true" })),
+        el("div", {}, el("h1", {}, title))),
     );
     if (!allowed(key)) {
       main.append(
