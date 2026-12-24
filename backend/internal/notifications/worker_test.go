@@ -131,3 +131,27 @@ func TestOldMessagesAreNotSent(t *testing.T) {
 		t.Error("a call from yesterday was delivered today")
 	}
 }
+
+func TestMuteLeavesOnlyTheOwner(t *testing.T) {
+	base := testdb.New(t)
+	for _, message := range []Message{
+		{TelegramID: 7, Key: "student", Body: "Текст"},
+		{TelegramID: -5, Key: "group", Body: "Текст", Group: true},
+		{TelegramID: 100, Key: "owner", Body: "Текст"},
+	} {
+		if err := Queue(t.Context(), base.Queries, message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sender := &fakeSender{}
+	if err := NewWorker(base, Mute(sender, 100)).Deliver(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Після вмикання сповіщень старі повідомлення не мають надійти.
+	if err := NewWorker(base, sender).Deliver(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.sent) != 1 || sender.sent[0].TelegramID != 100 {
+		t.Errorf("unexpected messages: %+v", sender.sent)
+	}
+}

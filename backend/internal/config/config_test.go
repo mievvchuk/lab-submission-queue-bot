@@ -45,6 +45,7 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		"LOG_LEVEL":                    {"LOG_LEVEL": "LOUD"},
 		"MINI_APP_URL":                 {"MINI_APP_URL": "http://example.com/app/"},
 		"MIGRATE_ON_START":             {"MIGRATE_ON_START": "yes"},
+		"MUTE_NOTIFICATIONS":           {"MUTE_NOTIFICATIONS": "1"},
 		"BOT_MODE":                     {"BOT_MODE": "both"},
 		"REPLACEMENTS_CHANNEL":         {"REPLACEMENTS_CHANNEL": "a/b"},
 		"RECOGNITION_PROVIDER":         {"RECOGNITION_PROVIDER": "other"},
