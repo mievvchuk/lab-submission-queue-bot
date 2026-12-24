@@ -699,6 +699,116 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/timetable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Постійний розклад (координатор) */
+        get: operations["getTimetable"];
+        /** Змінити пари на одному місці розкладу (координатор) */
+        put: operations["saveTimetableSlot"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/replacements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Дні із замінами (координатор) */
+        get: operations["listChangedDays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/replacements/{date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        /** Заміни дня та пари за розкладом (координатор) */
+        get: operations["getChanges"];
+        /** Зберегти всі заміни дня (координатор) */
+        put: operations["saveChanges"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/saturdays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Найближчі суботи (координатор) */
+        get: operations["listSaturdays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/saturdays/{date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Зробити суботу робочою або вихідною (координатор) */
+        put: operations["saveSaturday"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/schedule/{date}/announce": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Повідомити групу про змінений день (координатор) */
+        post: operations["announceSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/maintenance": {
         parameters: {
             query?: never;
@@ -1152,6 +1262,74 @@ export interface components {
         };
         ReportClose: {
             reply: string;
+        };
+        LessonTeacher: {
+            name: string;
+            room: string;
+        };
+        SlotLesson: {
+            subject: string;
+            note: string;
+            teachers: components["schemas"]["LessonTeacher"][];
+        };
+        BaseLesson: {
+            /** @enum {string} */
+            day: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+            /** @enum {string} */
+            week: "numerator" | "denominator";
+            pair: number;
+            subject: string;
+            note: string;
+            teachers: components["schemas"]["LessonTeacher"][];
+        };
+        Timetable: {
+            revision: string;
+            lessons: components["schemas"]["BaseLesson"][];
+        };
+        SlotChange: {
+            revision: string;
+            /** @enum {string} */
+            day: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+            weeks: ("numerator" | "denominator")[];
+            pair: number;
+            lessons: components["schemas"]["SlotLesson"][];
+        };
+        ChangedDay: {
+            date: string;
+            count: number;
+        };
+        Replacement: {
+            pair: number;
+            time: string;
+            subject: string;
+            teacher: string;
+            room: string;
+            note: string;
+        };
+        ScheduleChanges: {
+            date: string;
+            revision: string;
+            planned: components["schemas"]["Lesson"][];
+            replacements: components["schemas"]["Replacement"][];
+        };
+        ChangesSave: {
+            revision: string;
+            replacements: components["schemas"]["Replacement"][];
+        };
+        Saturday: {
+            date: string;
+            /** @enum {string} */
+            day: "" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday";
+            /** @enum {string} */
+            week: "" | "numerator" | "denominator";
+            pairs: number;
+        };
+        SaturdayChange: {
+            /** @enum {string} */
+            day: "" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday";
+            /** @enum {string} */
+            week: "" | "numerator" | "denominator";
+            pairs: number;
         };
     };
     responses: {
@@ -2299,6 +2477,190 @@ export interface operations {
             path: {
                 subject: number;
                 number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Збережено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getTimetable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успішно */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Timetable"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveTimetableSlot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlotChange"];
+            };
+        };
+        responses: {
+            /** @description Успішно */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Timetable"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listChangedDays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успішно */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedDay"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успішно */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleChanges"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangesSave"];
+            };
+        };
+        responses: {
+            /** @description Успішно */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleChanges"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listSaturdays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Успішно */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saturday"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveSaturday: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaturdayChange"];
+            };
+        };
+        responses: {
+            /** @description Збережено */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    announceSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
             };
             cookie?: never;
         };

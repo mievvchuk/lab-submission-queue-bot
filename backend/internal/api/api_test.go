@@ -318,6 +318,37 @@ func TestAdminActions(t *testing.T) {
 	}
 }
 
+func TestTimetableEditing(t *testing.T) {
+	a := newApp(t)
+	boss, student := a.register(ownerID, "Власник Бота"), a.register(7, "Коваль Ольга")
+	table := call[schedule.Timetable](boss, "GET", "/api/admin/timetable", nil)
+	slot := object{"revision": table.Revision, "day": "monday", "weeks": []string{"numerator", "denominator"}, "pair": 2,
+		"lessons": []object{{"subject": "Алгоритми", "note": "", "teachers": []object{{"name": "Макетний В.С.", "room": "201"}}}}}
+	if saved := call[schedule.Timetable](boss, "PUT", "/api/admin/timetable", slot); len(saved.Lessons) != 2 || saved.Revision == table.Revision {
+		t.Errorf("unexpected timetable: %+v", saved)
+	}
+	boss.refused(http.StatusConflict, "PUT", "/api/admin/timetable", slot)
+
+	date := time.Now().UTC().AddDate(0, 0, 7).Format(time.DateOnly)
+	path := "/api/admin/replacements/" + date
+	day := call[schedule.Changes](boss, "GET", path, nil)
+	body := object{"revision": day.Revision, "replacements": []object{{"pair": 3, "time": "", "subject": "Заміна", "teacher": "", "room": "", "note": ""}}}
+	if saved := call[schedule.Changes](boss, "PUT", path, body); len(saved.Replacements) != 1 {
+		t.Errorf("unexpected changes: %+v", saved)
+	}
+	call[[]schedule.ChangedDay](boss, "GET", "/api/admin/replacements", nil)
+	call[any](boss, "POST", "/api/admin/schedule/"+date+"/announce", nil)
+
+	saturday := call[[]schedule.Saturday](boss, "GET", "/api/admin/saturdays", nil)[1].Date
+	call[any](boss, "PUT", "/api/admin/saturdays/"+saturday, object{"day": "monday", "week": "", "pairs": 0})
+	boss.refused(http.StatusBadRequest, "GET", "/api/admin/replacements/tomorrow", nil)
+	for _, path := range []string{"/api/admin/timetable", "/api/admin/replacements", path, "/api/admin/saturdays"} {
+		student.refused(http.StatusForbidden, "GET", path, nil)
+	}
+	student.refused(http.StatusForbidden, "PUT", path, body)
+	student.refused(http.StatusForbidden, "POST", "/api/admin/schedule/"+date+"/announce", nil)
+}
+
 func TestAuthentication(t *testing.T) {
 	a := newApp(t)
 	a.register(7, "Коваль Ольга")

@@ -597,6 +597,96 @@ paths:
       responses:
         '204': { description: Збережено }
         default: { $ref: '#/components/responses/Error' }
+  /api/admin/timetable:
+    get:
+      operationId: getTimetable
+      summary: Постійний розклад (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Timetable' } }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveTimetableSlot
+      summary: Змінити пари на одному місці розкладу (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SlotChange' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Timetable' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/replacements:
+    get:
+      operationId: listChangedDays
+      summary: Дні із замінами (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ChangedDay' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/replacements/{date}:
+    parameters:
+      - { name: date, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getChanges
+      summary: Заміни дня та пари за розкладом (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ScheduleChanges' } }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: saveChanges
+      summary: Зберегти всі заміни дня (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ChangesSave' } }
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ScheduleChanges' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/saturdays:
+    get:
+      operationId: listSaturdays
+      summary: Найближчі суботи (координатор)
+      responses:
+        '200':
+          description: Успішно
+          content:
+            application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Saturday' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/saturdays/{date}:
+    parameters:
+      - { name: date, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: saveSaturday
+      summary: Зробити суботу робочою або вихідною (координатор)
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/SaturdayChange' } }
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
+  /api/admin/schedule/{date}/announce:
+    parameters:
+      - { name: date, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: announceSchedule
+      summary: Повідомити групу про змінений день (координатор)
+      responses:
+        '204': { description: Збережено }
+        default: { $ref: '#/components/responses/Error' }
   /api/admin/maintenance:
     put:
       operationId: setMaintenance
@@ -1198,3 +1288,97 @@ components:
       required: [reply]
       properties:
         reply: { type: string }
+    LessonTeacher:
+      type: object
+      additionalProperties: false
+      required: [name, room]
+      properties:
+        name: { type: string }
+        room: { type: string }
+    SlotLesson:
+      type: object
+      additionalProperties: false
+      required: [subject, note, teachers]
+      properties:
+        subject: { type: string }
+        note: { type: string }
+        teachers: { type: array, items: { $ref: '#/components/schemas/LessonTeacher' } }
+    BaseLesson:
+      type: object
+      additionalProperties: false
+      required: [day, week, pair, subject, note, teachers]
+      properties:
+        day: { type: string, enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday] }
+        week: { type: string, enum: [numerator, denominator] }
+        pair: { type: integer }
+        subject: { type: string }
+        note: { type: string }
+        teachers: { type: array, items: { $ref: '#/components/schemas/LessonTeacher' } }
+    Timetable:
+      type: object
+      additionalProperties: false
+      required: [revision, lessons]
+      properties:
+        revision: { type: string }
+        lessons: { type: array, items: { $ref: '#/components/schemas/BaseLesson' } }
+    SlotChange:
+      type: object
+      additionalProperties: false
+      required: [revision, day, weeks, pair, lessons]
+      properties:
+        revision: { type: string }
+        day: { type: string, enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday] }
+        weeks: { type: array, items: { type: string, enum: [numerator, denominator] } }
+        pair: { type: integer }
+        lessons: { type: array, items: { $ref: '#/components/schemas/SlotLesson' } }
+    ChangedDay:
+      type: object
+      additionalProperties: false
+      required: [date, count]
+      properties:
+        date: { type: string }
+        count: { type: integer }
+    Replacement:
+      type: object
+      additionalProperties: false
+      required: [pair, time, subject, teacher, room, note]
+      properties:
+        pair: { type: integer }
+        time: { type: string }
+        subject: { type: string }
+        teacher: { type: string }
+        room: { type: string }
+        note: { type: string }
+    ScheduleChanges:
+      type: object
+      additionalProperties: false
+      required: [date, revision, planned, replacements]
+      properties:
+        date: { type: string }
+        revision: { type: string }
+        planned: { type: array, items: { $ref: '#/components/schemas/Lesson' } }
+        replacements: { type: array, items: { $ref: '#/components/schemas/Replacement' } }
+    ChangesSave:
+      type: object
+      additionalProperties: false
+      required: [revision, replacements]
+      properties:
+        revision: { type: string }
+        replacements: { type: array, items: { $ref: '#/components/schemas/Replacement' } }
+    Saturday:
+      type: object
+      additionalProperties: false
+      required: [date, day, week, pairs]
+      properties:
+        date: { type: string }
+        day: { type: string, enum: ['', monday, tuesday, wednesday, thursday, friday] }
+        week: { type: string, enum: ['', numerator, denominator] }
+        pairs: { type: integer }
+    SaturdayChange:
+      type: object
+      additionalProperties: false
+      required: [day, week, pairs]
+      properties:
+        day: { type: string, enum: ['', monday, tuesday, wednesday, thursday, friday] }
+        week: { type: string, enum: ['', numerator, denominator] }
+        pairs: { type: integer }
