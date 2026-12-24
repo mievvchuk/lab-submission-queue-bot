@@ -4,9 +4,10 @@
 
 | Метод і шлях | Призначення |
 | --- | --- |
-| `GET /bootstrap` | Профіль, налаштування, черги, обміни, найближча пара, останні оцінки |
+| `GET /bootstrap` | Профіль, налаштування, черги, обміни, найближча пара, останні оцінки, прогрес лабораторних, версія |
+| `GET /group` | Склад групи: імена й підгрупи |
 | `POST /register` | Реєстрація: `full_name` |
-| `POST /settings` | `notify_schedule`, `notify_swaps`, `share_journal` — лише `true` або `false` |
+| `POST /settings` | `notify_schedule`, `notify_swaps`, `notify_labs`, `share_journal` — лише `true` або `false` |
 | `GET /catalog` | Предмети й викладачі, доступні підгрупі |
 | `POST /queues` | Створити чергу |
 | `GET /queues/{id}` | Черга з учасниками |
@@ -17,6 +18,7 @@
 | `GET /journal?period=&scope=group` | Власний журнал або журнал групи |
 | `POST /journal` | `action`: `submit`, `delete`, `date`, `control` |
 | `GET`, `POST /bugs`, `/proposals` | Звернення та пропозиції |
+| `POST /admin/queues/{id}` | `action`: `pause`, `resume`, `close`, `archive`, `settings` (`description`, `capacity`), `add_students` |
 | `/admin/...` | Керування чергами, студентами, розкладом і каталогом |
 
 Дії з власним записом у черзі потребують `entry_id` і `revision` з останньої відповіді. Винятки — `join` і `attendance`.

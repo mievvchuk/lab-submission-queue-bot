@@ -22,6 +22,10 @@
 - `UNIQUE(user_id, period, subject_key, kind, number, part)`: одна оцінка на клітинку.
 - Видалення студента й оцінки м'яке: заповнюється `deleted_at`.
 
+## Стани черги
+
+`queue_sessions.status`: `open` — запис і виклики; `paused` — нічого, місця збережено, час паузи в `paused_at`; `closed` — без запису, виклики тривають; `archived` — завершено. `capacity` обмежує кількість активних записів.
+
 ## Оцінки
 
 `journal_cells.kind` визначає тип запису:
