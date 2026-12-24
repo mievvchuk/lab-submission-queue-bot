@@ -143,7 +143,7 @@ func readTimetable(ctx context.Context, q *db.Queries) (Timetable, error) {
 		}
 		result.Lessons = append(result.Lessons, lesson)
 	}
-	result.Revision = revision(result.Lessons)
+	result.Revision = Revision(result.Lessons)
 	return result, nil
 }
 
@@ -274,7 +274,7 @@ func (s *Service) readChanges(ctx context.Context, q *db.Queries, day time.Time)
 		result.Replacements = append(result.Replacements, Replacement{Pair: int(row.LessonNumber), Time: text(row.ExamTime),
 			Subject: row.NewSubject, Teacher: text(row.Teacher), Room: text(row.Room), Note: text(row.SourceNote)})
 	}
-	result.Revision = revision(result.Replacements)
+	result.Revision = Revision(result.Replacements)
 	return result, nil
 }
 
@@ -295,19 +295,67 @@ func (s *Service) SaveChanges(ctx context.Context, actor students.Student, date,
 		if current.Revision != known {
 			return stale()
 		}
-		if err := q.ArchiveReplacements(ctx, db.ArchiveReplacementsParams{GroupName: s.group, Date: date}); err != nil {
+		return s.writeChanges(ctx, q, current, changes)
+	})
+}
+
+func (s *Service) writeChanges(ctx context.Context, q *db.Queries, current Changes, changes []Replacement) error {
+	if err := q.ArchiveReplacements(ctx, db.ArchiveReplacementsParams{GroupName: s.group, Date: current.Date}); err != nil {
+		return err
+	}
+	for _, change := range changes {
+		err := q.SaveReplacement(ctx, db.SaveReplacementParams{Date: current.Date, GroupName: s.group, LessonNumber: int32(change.Pair),
+			OldSubject: optional(subjects(current.Planned, change.Pair)), NewSubject: change.Subject, Teacher: optional(change.Teacher),
+			Room: optional(change.Room), SourceNote: optional(change.Note), ExamTime: optional(change.Time)})
+		if err != nil {
 			return err
 		}
-		for _, change := range changes {
-			err := q.SaveReplacement(ctx, db.SaveReplacementParams{Date: date, GroupName: s.group, LessonNumber: int32(change.Pair),
-				OldSubject: optional(subjects(current.Planned, change.Pair)), NewSubject: change.Subject, Teacher: optional(change.Teacher),
-				Room: optional(change.Room), SourceNote: optional(change.Note), ExamTime: optional(change.Time)})
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
+}
+
+// Check повертає впорядковані заміни або причину, через яку їх не можна опублікувати на цей день.
+func (s *Service) Check(date string, changes []Replacement) ([]Replacement, error) {
+	result := slices.Clone(changes)
+	if err := cleanChanges(result); err != nil {
+		return changes, err
+	}
+	_, err := s.parse(date)
+	return result, err
+}
+
+// Existing повертає заміни, які вже діють цього дня.
+func (s *Service) Existing(ctx context.Context, q *db.Queries, date string) ([]Replacement, error) {
+	day, err := time.ParseInLocation(time.DateOnly, date, s.location)
+	if err != nil {
+		return nil, nil // Дату ще треба виправити.
+	}
+	current, err := s.readChanges(ctx, q, day)
+	return current.Replacements, err
+}
+
+// Publish зберігає всі заміни дня й повідомляє групу в транзакції викликача. Права перевіряє викликач.
+func (s *Service) Publish(ctx context.Context, q *db.Queries, date string, changes []Replacement) error {
+	changes, err := s.Check(date, changes)
+	if err != nil {
+		return err
+	}
+	day, err := s.parse(date)
+	if err != nil {
+		return err
+	}
+	current, err := s.readChanges(ctx, q, day)
+	if err != nil {
+		return err
+	}
+	if err := s.writeChanges(ctx, q, current, changes); err != nil {
+		return err
+	}
+	err = s.announce(ctx, q, day, true)
+	if apperr.CodeOf(err) == "announced" {
+		return nil // Розклад дня не змінився, друге повідомлення зайве.
+	}
+	return err
 }
 
 func cleanChanges(changes []Replacement) error {
@@ -322,12 +370,12 @@ func cleanChanges(changes []Replacement) error {
 		if tooLong(change.Subject, maxSubject) || tooLong(change.Teacher, maxNote) || tooLong(change.Room, maxNote) || tooLong(change.Note, maxNote) {
 			return apperr.New(apperr.Invalid, "Текст заміни задовгий.")
 		}
-		if isExam(change.Subject) {
+		if IsExam(change.Subject) {
 			moment, err := time.Parse("15:04", change.Time)
 			if err != nil {
 				return apperr.New(apperr.Invalid, "Вкажіть час екзамену, наприклад 08:30.")
 			}
-			change.Time, change.Pair = moment.Format("15:04"), examPair(moment)
+			change.Time, change.Pair = moment.Format("15:04"), ExamPair(moment)
 		} else {
 			change.Time = ""
 			if change.Subject == "" || change.Pair < 1 || change.Pair > maxPair {
@@ -343,8 +391,8 @@ func cleanChanges(changes []Replacement) error {
 	return nil
 }
 
-// examPair: екзамен не за дзвінком отримує власний номер, щоб не замінити звичайну пару. Правило спільне з Python.
-func examPair(moment time.Time) int {
+// ExamPair: екзамен не за дзвінком отримує власний номер, щоб не замінити звичайну пару. Правило спільне з Python.
+func ExamPair(moment time.Time) int {
 	for _, pair := range Pairs {
 		if pair.Start == moment.Format("15:04") {
 			return pair.Number
@@ -353,7 +401,8 @@ func examPair(moment time.Time) int {
 	return 11 + moment.Hour()*60 + moment.Minute()
 }
 
-func isExam(subject string) bool {
+// IsExam: екзамен має власний час замість номера пари.
+func IsExam(subject string) bool {
 	words := strings.FieldsFunc(strings.ToLower(subject), func(r rune) bool { return !unicode.IsLetter(r) })
 	return slices.ContainsFunc(words, func(word string) bool { return word == "екзамен" || word == "іспит" || word == "екз" })
 }
@@ -432,43 +481,52 @@ func (s *Service) Announce(ctx context.Context, actor students.Student, date str
 		return err
 	}
 	return s.edit(ctx, actor, "announce_schedule", date, func(q *db.Queries) error {
-		days, err := s.days(ctx, q, day, 1)
-		if err != nil {
-			return err
-		}
-		body, key := "📢 <b>Зміни в розкладі</b>\n\n"+days[0].HTML(), "schedule_announced:"+date
-		previous, err := q.GetState(ctx, key)
-		if err != nil && !database.Missing(err) {
-			return err
-		}
-		current := revision(body)
-		changed := days[0].Instead != "" || slices.ContainsFunc(days[0].Lessons, func(lesson Lesson) bool { return lesson.Replacement })
-		if previous == "" && !changed {
+		return s.announce(ctx, q, day, false)
+	})
+}
+
+// announce ставить у чергу повідомлення групі. confirmed дозволяє повідомити й про те, що замін немає.
+func (s *Service) announce(ctx context.Context, q *db.Queries, day time.Time, confirmed bool) error {
+	days, err := s.days(ctx, q, day, 1)
+	if err != nil {
+		return err
+	}
+	date := days[0].Date
+	body, key := "📢 <b>Зміни в розкладі</b>\n\n"+days[0].HTML(), "schedule_announced:"+date
+	previous, err := q.GetState(ctx, key)
+	if err != nil && !database.Missing(err) {
+		return err
+	}
+	changed := days[0].Instead != "" || slices.ContainsFunc(days[0].Lessons, func(lesson Lesson) bool { return lesson.Replacement })
+	if previous == "" && !changed {
+		if !confirmed {
 			return apperr.New(apperr.Conflict, "У цей день змін немає.")
 		}
-		if previous == current {
-			return apperr.New(apperr.Conflict, "Групу вже повідомлено про цей розклад.")
+		body = "✅ <b>Замін немає</b>\n\n" + days[0].HTML()
+	}
+	current := Revision(body)
+	if previous == current {
+		return apperr.WithCode(apperr.Conflict, "announced", "Групу вже повідомлено про цей розклад.")
+	}
+	if err := q.SetState(ctx, db.SetStateParams{Key: key, Value: current}); err != nil {
+		return err
+	}
+	users, err := q.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	sent := s.now().UnixNano()
+	for _, user := range users {
+		if user.IsBlocked {
+			continue
 		}
-		if err := q.SetState(ctx, db.SetStateParams{Key: key, Value: current}); err != nil {
-			return err
-		}
-		users, err := q.ListUsers(ctx)
+		err := notifications.Queue(ctx, q, notifications.Message{
+			TelegramID: user.TelegramID, Key: fmt.Sprintf("%s:%d:%d", key, sent, user.TelegramID), Body: body})
 		if err != nil {
 			return err
 		}
-		sent := s.now().UnixNano()
-		for _, user := range users {
-			if user.IsBlocked {
-				continue
-			}
-			err := notifications.Queue(ctx, q, notifications.Message{
-				TelegramID: user.TelegramID, Key: fmt.Sprintf("%s:%d:%d", key, sent, user.TelegramID), Body: body})
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // parse приймає лише сьогоднішній або майбутній день: минулий розклад не змінюють.
@@ -487,11 +545,27 @@ func (s *Service) parse(date string) (time.Time, error) {
 	return day, nil
 }
 
+// Reference — розклад, за яким розшифровують таблицю замін на цю дату.
+func (s *Service) Reference(ctx context.Context, date string) (planned []Lesson, timetable []BaseLesson, week string, err error) {
+	day, err := time.ParseInLocation(time.DateOnly, date, s.location)
+	if err != nil {
+		return nil, nil, "", apperr.New(apperr.Invalid, "Вкажіть правильну дату.")
+	}
+	table, err := s.load(ctx, s.base.Queries, day, day)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	planned, week, _ = table.planned(day)
+	all, err := readTimetable(ctx, s.base.Queries)
+	return planned, all.Lessons, week, err
+}
+
 func stale() error {
 	return apperr.WithCode(apperr.Conflict, "stale", "Розклад щойно змінив інший координатор. Перевірте його ще раз.")
 }
 
-func revision(value any) string {
+// Revision — короткий відбиток даних: за ним видно, що екран застарів.
+func Revision(value any) string {
 	raw, _ := json.Marshal(value) // Структури лише з рядками й числами завжди перетворюються на JSON.
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:12])

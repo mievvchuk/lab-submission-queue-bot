@@ -30,7 +30,8 @@ INSERT INTO catalog_parts (label, number, parts) VALUES
 INSERT INTO catalog_coursework (label, parent_label) VALUES ('Курсова робота з ТЕХ', 'Тестовий модуль Альфа');
 INSERT INTO catalog_mappings (kind, source, target, ordinal) VALUES
 	('aliases', 'тма', 'тестовиймодульальфа', 0), ('short', 'тестовиймодульальфа', 'ТМА', 1),
-	('extra', '0', 'Тестовий модуль Тета', 2), ('shortcuts', 'фв', 'Тестовий модуль Тета', 3);
+	('extra', '0', 'Тестовий модуль Тета', 2), ('shortcuts', 'фв', 'Тестовий модуль Тета', 3),
+	('subjects', 'тмб', 'Тестовий модуль Бета', 4), ('teachers', 'макетн', 'Макетний В.С.', 5);
 `
 
 // SeedCatalog додає вигадані предмети, викладачів і лабораторні.
