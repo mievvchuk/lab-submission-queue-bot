@@ -532,6 +532,22 @@ func (q *Queries) ShiftRun(ctx context.Context, arg ShiftRunParams) error {
 	return err
 }
 
+const shiftRunsSince = `-- name: ShiftRunsSince :exec
+UPDATE lesson_runs r SET started_at = r.started_at + GREATEST(0, $1::bigint - GREATEST($2::bigint, r.started_at))
+FROM queue_sessions s
+WHERE s.id = r.session_id AND r.active = 1 AND r.ends_at > $1::bigint AND s.status <> 'paused'
+`
+
+type ShiftRunsSinceParams struct {
+	Now   int64
+	Since int64
+}
+
+func (q *Queries) ShiftRunsSince(ctx context.Context, arg ShiftRunsSinceParams) error {
+	_, err := q.db.Exec(ctx, shiftRunsSince, arg.Now, arg.Since)
+	return err
+}
+
 const shiftTurns = `-- name: ShiftTurns :exec
 UPDATE lesson_attendance SET deadline = deadline + $1::bigint,
     turn_due = CASE WHEN turn_due > 0 THEN turn_due + $1::bigint ELSE turn_due END WHERE run_id = $2
@@ -544,6 +560,26 @@ type ShiftTurnsParams struct {
 
 func (q *Queries) ShiftTurns(ctx context.Context, arg ShiftTurnsParams) error {
 	_, err := q.db.Exec(ctx, shiftTurns, arg.Delta, arg.RunID)
+	return err
+}
+
+const shiftTurnsSince = `-- name: ShiftTurnsSince :exec
+UPDATE lesson_attendance a SET deadline = a.deadline + d.delta,
+    turn_due = CASE WHEN a.turn_due > 0 THEN a.turn_due + d.delta ELSE a.turn_due END
+FROM (SELECT r.id, GREATEST(0, $1::bigint - GREATEST($2::bigint, r.started_at)) AS delta
+      FROM lesson_runs r JOIN queue_sessions s ON s.id = r.session_id
+      WHERE r.active = 1 AND r.ends_at > $1::bigint AND s.status <> 'paused') d
+WHERE a.run_id = d.id
+`
+
+type ShiftTurnsSinceParams struct {
+	Now   int64
+	Since int64
+}
+
+// Пауза через тривогу: час на відповідь повертається всім поточним здачам, крім призупинених координатором.
+func (q *Queries) ShiftTurnsSince(ctx context.Context, arg ShiftTurnsSinceParams) error {
+	_, err := q.db.Exec(ctx, shiftTurnsSince, arg.Now, arg.Since)
 	return err
 }
 

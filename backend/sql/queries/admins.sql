@@ -50,3 +50,6 @@ SELECT key, value FROM bot_state WHERE starts_with(key, sqlc.arg(prefix)::text) 
 
 -- name: DeleteOldStates :exec
 DELETE FROM bot_state WHERE starts_with(key, sqlc.arg(prefix)::text) AND updated_at < now() - interval '7 days';
+
+-- name: DeleteState :execrows
+DELETE FROM bot_state WHERE key = $1;

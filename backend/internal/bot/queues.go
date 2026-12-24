@@ -49,10 +49,10 @@ func (b *Bot) showQueue(ctx context.Context, r *request, id int32) error {
 	if err != nil {
 		return err
 	}
-	return b.show(ctx, r, queueText(item), queueButtons(item, r.student.Admin))
+	return b.show(ctx, r, b.queueText(item), queueButtons(item, r.student.Admin))
 }
 
-func queueText(item queue.Queue) string {
+func (b *Bot) queueText(item queue.Queue) string {
 	kind := "📖 Пара"
 	if item.Type == catalog.Consultation {
 		kind = "💬 Консультація"
@@ -61,6 +61,9 @@ func queueText(item queue.Queue) string {
 	fmt.Fprintf(&text, "<b>%s</b>\n%s · %s\n%s", escape(item.Subject), kind, escape(item.Teacher), item.StateLabel)
 	if item.Description != "" {
 		text.WriteString("\n📝 " + escape(item.Description))
+	}
+	if item.Planned != nil {
+		fmt.Fprintf(&text, "\n🕒 Початок %s, %d хв", item.Planned.StartsAt.In(b.Location).Format("02.01 о 15:04"), item.Planned.Minutes)
 	}
 	if item.Mine != nil {
 		fmt.Fprintf(&text, "\n\n📍 Ваше місце: <b>№%d</b> · %s\nПеред вами: %d", item.Mine.Position, item.Mine.StatusLabel, item.Ahead)
@@ -128,7 +131,7 @@ func queueButtons(item queue.Queue, admin bool) buttons {
 			if len(item.Suggested.Labs) > 0 {
 				text += " · ЛР " + join(item.Suggested.Labs)
 			}
-			rows = append(rows, []Button{button(text, "qj", item.ID)})
+			rows = append(rows, []Button{button(text, "qj", item.ID), button("🔢 Обрати місце", "qv", item.ID)})
 		}
 		if len(item.Labs) > 0 {
 			rows = append(rows, []Button{button("🧪 Обрати роботи", "qp", item.ID)})
@@ -201,8 +204,26 @@ func (b *Bot) join(ctx context.Context, r *request) error {
 	if item.Suggested == nil {
 		return apperr.New(apperr.Conflict, "Усі роботи з цього предмета вже здано. Оберіть роботу вручну.")
 	}
-	err = b.Queues.Join(ctx, r.student, item.ID, queue.Plan{Labs: item.Suggested.Labs, Minutes: item.Suggested.Minutes})
+	err = b.Queues.Join(ctx, r.student, item.ID, queue.Plan{Labs: item.Suggested.Labs, Minutes: item.Suggested.Minutes, Position: int(r.id(2))})
 	return b.after(ctx, r, item.ID, err, "Ви в черзі")
+}
+
+// pickPlace показує вільні місця: ті, що звільнилися, і кілька за кінцем черги.
+func (b *Bot) pickPlace(ctx context.Context, r *request) error {
+	item, err := b.Queues.Get(ctx, r.student, r.id(1))
+	if err != nil {
+		return err
+	}
+	var row []Button
+	for _, place := range item.FreePlaces {
+		row = append(row, button(fmt.Sprintf("№%d", place), "qj", item.ID, place))
+	}
+	var rows buttons
+	for part := range slices.Chunk(row, 5) {
+		rows = append(rows, part)
+	}
+	return b.show(ctx, r, "🔢 <b>Оберіть вільне місце</b>\n"+escape(item.Subject)+"\nБез вибору ви станете в кінець черги.",
+		append(rows, []Button{button("⬅️ До черги", "q", item.ID)}))
 }
 
 // Вибір робіт зберігається в самій кнопці: біт N відповідає N-й роботі предмета.

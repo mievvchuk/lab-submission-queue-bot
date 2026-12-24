@@ -50,6 +50,18 @@ func (q *Queries) DeleteOldStates(ctx context.Context, prefix string) error {
 	return err
 }
 
+const deleteState = `-- name: DeleteState :execrows
+DELETE FROM bot_state WHERE key = $1
+`
+
+func (q *Queries) DeleteState(ctx context.Context, key string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteState, key)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getAdminRole = `-- name: GetAdminRole :one
 SELECT role FROM admins WHERE telegram_id = $1
 `

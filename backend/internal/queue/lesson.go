@@ -10,7 +10,6 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/apperr"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/db"
-	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
 )
 
@@ -58,6 +57,9 @@ func (c *change) settle(ctx context.Context, before []db.ListEntriesRow) error {
 		return err
 	}
 	if run != nil {
+		if c.alarm {
+			return nil
+		}
 		return c.advance(ctx, run)
 	}
 	return c.notifyPromoted(ctx, before)
@@ -339,35 +341,15 @@ func (c *change) after(minutes int) (*int64, error) {
 	return &moment, nil
 }
 
-// StartLesson починає здачу до вказаної тривалості.
-func (s *Service) StartLesson(ctx context.Context, actor students.Student, queueID int32, minutes int) error {
-	if minutes < 10 || minutes > 240 {
-		return apperr.New(apperr.Invalid, "Тривалість здачі має бути від 10 до 240 хвилин.")
-	}
-	return s.manage(ctx, actor, queueID, "start_lesson", fmt.Sprint(minutes), func(c *change) error {
-		_, err := c.startRun(ctx, c.now.Add(time.Duration(minutes)*time.Minute))
-		return err
-	})
-}
-
-// StopLesson завершує здачу. Автоматичний запуск за розкладом не повторить її на тій самій парі.
-func (s *Service) StopLesson(ctx context.Context, actor students.Student, queueID int32) error {
-	return s.manage(ctx, actor, queueID, "stop_lesson", "", func(c *change) error {
-		if pair := schedule.Current(c.now); pair != 0 {
-			if err := c.q.SetState(ctx, db.SetStateParams{Key: lessonKey(queueID, c.now, pair), Value: "stopped"}); err != nil {
-				return err
-			}
-		}
-		return c.q.StopRuns(ctx, queueID)
-	})
-}
-
 func lessonKey(queueID int32, day time.Time, pair int) string {
 	return fmt.Sprintf("lesson_schedule:%d:%s:%d", queueID, day.Format(time.DateOnly), pair)
 }
 
 // Tick застосовує прострочені відповіді в усіх поточних здачах.
 func (s *Service) Tick(ctx context.Context) error {
+	if s.alarm() {
+		return nil
+	}
 	runs, err := s.base.ListActiveRuns(ctx)
 	if err != nil {
 		return err

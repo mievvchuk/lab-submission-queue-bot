@@ -41,6 +41,7 @@ type Config struct {
 	Channel         string // Публічний канал із таблицями замін; порожній — не перевіряти.
 	ChannelInterval time.Duration
 	Recognition     recognition.Settings
+	AlertsToken     string // Ключ alerts.in.ua; порожній — здача не зупиняється під час тривоги.
 }
 
 var channelName = regexp.MustCompile(`^[A-Za-z0-9_]*$`)
@@ -60,6 +61,7 @@ func Load(getenv func(string) string) (Config, error) {
 		StudentGroup:  r.text("STUDENT_GROUP", "ПІ-231"),
 		WebDir:        r.text("WEB_DIR", "web"),
 		TelegramURL:   r.text("TELEGRAM_API_URL", ""),
+		AlertsToken:   r.text("ALERTS_API_TOKEN", ""),
 	}
 	cfg.InitialAdminIDs = r.ids("INITIAL_ADMIN_IDS")
 	if len(cfg.InitialAdminIDs) == 0 && cfg.OwnerID > 0 {

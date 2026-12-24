@@ -146,7 +146,7 @@ func newWorld(t *testing.T) *world {
 		Base: base, Students: roster, Queues: queues, Grades: grades.NewService(base, store, time.UTC),
 		Schedule: timetable, Catalog: store, Admin: admin.NewService(base, roster, queues, store),
 		Imports: imports.NewService(base, store, timetable, recognition.New(recognition.Settings{Provider: recognition.Gemini}, "ТЕСТ-1"), "ТЕСТ-1", "test_channel", ownerID, time.UTC),
-		Token:   token, Secret: secret, MiniAppURL: "https://queue.example/app/", Group: "ТЕСТ-1", ServerURL: server.URL,
+		Token:   token, Secret: secret, MiniAppURL: "https://queue.example/app/", Group: "ТЕСТ-1", Location: time.UTC, ServerURL: server.URL,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -285,6 +285,13 @@ func TestQueueScenario(t *testing.T) {
 		t.Fatalf("unexpected card: %s", screen.Text)
 	}
 
+	w.register(9, "Ткач Іван")
+	screen, _ = w.press(9, "qv:"+id)
+	if screen, _ = w.press(9, find(t, screen, "qj:"+id+":5")); !strings.Contains(screen.Text, "Ваше місце: <b>№5") {
+		t.Errorf("the chosen place was ignored: %s", screen.Text)
+	}
+
+	screen, _ = w.press(8, "q:"+id)
 	leave := find(t, screen, "ask:qx:")
 	question, _ := w.press(8, leave)
 	screen, toast = w.press(8, find(t, question, "qx:"))

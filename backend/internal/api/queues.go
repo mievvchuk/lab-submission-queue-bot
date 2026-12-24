@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
@@ -95,11 +96,15 @@ func (s *server) callNext(r *http.Request, student students.Student) (any, error
 
 func (s *server) startLesson(r *http.Request, student students.Student) (any, error) {
 	var body struct {
-		Minutes int `json:"minutes"`
+		Minutes  int        `json:"minutes"`
+		StartsAt *time.Time `json:"startsAt"`
 	}
 	id, err := withQueue(r, &body)
 	if err != nil {
 		return nil, err
+	}
+	if body.StartsAt != nil {
+		return s.after(r, student, id, s.Queues.PlanLesson(r.Context(), student, id, *body.StartsAt, body.Minutes))
 	}
 	return s.after(r, student, id, s.Queues.StartLesson(r.Context(), student, id, body.Minutes))
 }

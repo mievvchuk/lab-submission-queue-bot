@@ -90,3 +90,17 @@ WHERE id = sqlc.arg(id) AND revision = sqlc.arg(revision) AND deadline IS NULL;
 
 -- name: SetRunEnd :exec
 UPDATE lesson_runs SET ends_at = $2 WHERE id = $1;
+
+-- name: ShiftTurnsSince :exec
+-- Пауза через тривогу: час на відповідь повертається всім поточним здачам, крім призупинених координатором.
+UPDATE lesson_attendance a SET deadline = a.deadline + d.delta,
+    turn_due = CASE WHEN a.turn_due > 0 THEN a.turn_due + d.delta ELSE a.turn_due END
+FROM (SELECT r.id, GREATEST(0, sqlc.arg(now)::bigint - GREATEST(sqlc.arg(since)::bigint, r.started_at)) AS delta
+      FROM lesson_runs r JOIN queue_sessions s ON s.id = r.session_id
+      WHERE r.active = 1 AND r.ends_at > sqlc.arg(now)::bigint AND s.status <> 'paused') d
+WHERE a.run_id = d.id;
+
+-- name: ShiftRunsSince :exec
+UPDATE lesson_runs r SET started_at = r.started_at + GREATEST(0, sqlc.arg(now)::bigint - GREATEST(sqlc.arg(since)::bigint, r.started_at))
+FROM queue_sessions s
+WHERE s.id = r.session_id AND r.active = 1 AND r.ends_at > sqlc.arg(now)::bigint AND s.status <> 'paused';

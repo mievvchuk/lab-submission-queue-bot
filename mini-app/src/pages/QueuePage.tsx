@@ -8,11 +8,11 @@ import { useSession } from '../hooks/profile';
 import { useAction } from '../hooks/useAction';
 import { useLive } from '../hooks/useLive';
 import { useResource } from '../hooks/useResource';
-import { formatLabs } from '../utils/format';
+import { formatDate, formatLabs, formatTime } from '../utils/format';
 import { QueueControls } from './QueueControls';
 
 type Queue = Schema['Queue'];
-type Panel = 'plan' | 'passed' | 'swap' | 'leave' | 'finish' | 'controls' | null;
+type Panel = 'plan' | 'passed' | 'swap' | 'leave' | 'finish' | 'controls' | 'place' | null;
 
 export function QueuePage({ id }: { id: number }) {
   const { profile } = useSession();
@@ -47,7 +47,7 @@ export function QueuePage({ id }: { id: number }) {
             {data.mine ? (
               <Mine queue={data} onChange={queue.set} onOpen={setPanel} />
             ) : (
-              <JoinPanel queue={data} onChange={queue.set} onChoose={() => setPanel('plan')} />
+              <JoinPanel queue={data} onChange={queue.set} onOpen={setPanel} />
             )}
             <Entries
               queue={data}
@@ -80,6 +80,11 @@ function Details({ queue }: { queue: Queue }) {
       <p>
         {queue.type === 'consultation' ? 'Консультація' : 'На парі'}. {queue.stateLabel}.
       </p>
+      {queue.planned && (
+        <p className="font-semibold text-content">
+          Початок {formatDate(queue.planned.startsAt)} о {formatTime(queue.planned.startsAt)}, {queue.planned.minutes} хв
+        </p>
+      )}
       {queue.description && <p className="mt-2 rounded-xl bg-sheet p-3 whitespace-pre-line text-content">{queue.description}</p>}
       {queue.lesson?.current && !queue.mine && (
         <p className="mt-2 font-semibold text-content">Зараз здає: {queue.lesson.current}</p>
@@ -88,7 +93,7 @@ function Details({ queue }: { queue: Queue }) {
   );
 }
 
-function JoinPanel({ queue, onChange, onChoose }: { queue: Queue; onChange: (queue: Queue) => void; onChoose: () => void }) {
+function JoinPanel({ queue, onChange, onOpen }: { queue: Queue; onChange: (queue: Queue) => void; onOpen: (panel: Panel) => void }) {
   const { busy, run } = useAction();
   if (queue.state !== 'open') return <Empty>Записатися зараз не можна: {queue.stateLabel.toLowerCase()}.</Empty>;
   if (!queue.available) return <Empty>Ця черга лише для {queue.subgroup} підгрупи.</Empty>;
@@ -101,8 +106,13 @@ function JoinPanel({ queue, onChange, onChoose }: { queue: Queue; onChange: (que
         </Button>
       )}
       {queue.labs.some((lab) => !lab.done) && (
-        <Button tone="plain" onClick={onChoose}>
+        <Button tone="plain" onClick={() => onOpen('plan')}>
           Обрати інші роботи
+        </Button>
+      )}
+      {suggested && (
+        <Button tone="plain" onClick={() => onOpen('place')}>
+          Обрати місце
         </Button>
       )}
       {queue.labs.length > 0 && !suggested && <Empty>Усі роботи з цього предмета здано.</Empty>}
@@ -110,7 +120,7 @@ function JoinPanel({ queue, onChange, onChoose }: { queue: Queue; onChange: (que
   );
 }
 
-const join = (queue: Queue, plan: Plan) => read(api.POST('/api/queues/{id}/entries', { params: { path: { id: queue.id } }, body: plan }));
+const join = (queue: Queue, plan: Plan & { position?: number }) => read(api.POST('/api/queues/{id}/entries', { params: { path: { id: queue.id } }, body: plan }));
 
 function Mine({ queue, onChange, onOpen }: { queue: Queue; onChange: (queue: Queue) => void; onOpen: (panel: Panel) => void }) {
   return (
@@ -186,6 +196,7 @@ interface PanelsProps {
 function Panels({ queue, panel, onChange, onReload, onClose }: PanelsProps) {
   const { busy, run } = useAction();
   const mine = queue.mine;
+  const suggested = queue.suggested ?? { labs: [], minutes: 0 };
   const reference = { queueId: queue.id, revision: mine?.revision ?? 0 };
   const params = { path: { id: mine?.id ?? 0 } };
   const change = async (act: () => Promise<Queue>, done: string) => {
@@ -206,6 +217,16 @@ function Panels({ queue, panel, onChange, onReload, onClose }: PanelsProps) {
           )
         }
       />
+      <Dialog title="Оберіть місце" open={panel === 'place' && mine === null} onClose={onClose}>
+        <p className="mb-3">Вільні номери. Без вибору ви станете в кінець черги.</p>
+        <div className="grid grid-cols-5 gap-2">
+          {queue.freePlaces.map((position) => (
+            <Button key={position} tone="plain" className="px-1 tabular-nums" disabled={busy} onClick={() => void change(() => join(queue, { labs: suggested.labs, minutes: suggested.minutes, position }), 'Ви в черзі')}>
+              {position}
+            </Button>
+          ))}
+        </div>
+      </Dialog>
       <Dialog title="Що здано?" open={panel === 'passed' && mine !== null} onClose={onClose}>
         {mine && (
           <Passed

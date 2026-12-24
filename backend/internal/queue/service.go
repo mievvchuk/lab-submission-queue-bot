@@ -20,6 +20,8 @@ type Service struct {
 	now      func() time.Time
 	// changed викликається після збереження зміни, щоб відкриті екрани оновилися.
 	changed func(queueID int32)
+	// Paused — чи призупинено виклики через повітряну тривогу. Порожня функція — перевірку вимкнено.
+	Paused func() bool
 }
 
 func NewService(base *database.DB, store *catalog.Store, location *time.Location, changed func(queueID int32)) *Service {
@@ -42,7 +44,10 @@ type change struct {
 	session db.QueueSession
 	entries []db.ListEntriesRow
 	now     time.Time
+	alarm   bool // Повітряна тривога: нікого не викликаємо і не пропускаємо.
 }
+
+func (s *Service) alarm() bool { return s.Paused != nil && s.Paused() }
 
 // update блокує чергу, виконує дію та разом із нею зберігає виклики й сповіщення.
 func (s *Service) update(ctx context.Context, queueID int32, act func(c *change) error) error {
@@ -58,7 +63,7 @@ func (s *Service) update(ctx context.Context, queueID int32, act func(c *change)
 		if err != nil {
 			return err
 		}
-		c := &change{q: q, catalog: snapshot, session: session, now: s.now().In(s.location)}
+		c := &change{q: q, catalog: snapshot, session: session, now: s.now().In(s.location), alarm: s.alarm()}
 		if err := c.reload(ctx); err != nil {
 			return err
 		}

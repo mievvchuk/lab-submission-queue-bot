@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/admin"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/alerts"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/api"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/auth"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/bot"
@@ -40,6 +41,11 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	store := catalog.NewStore(base)
 	roster := students.NewService(base, cfg.OwnerID, cfg.Location)
 	queues := queue.NewService(base, store, cfg.Location, events.Publish)
+	var alarm *alerts.Service
+	if cfg.AlertsToken != "" && cfg.BotMode != config.BotDisabled {
+		alarm = alerts.New(base, cfg.AlertsToken)
+		queues.Paused = alarm.Paused
+	}
 	journal := grades.NewService(base, store, cfg.Location)
 	timetable := schedule.NewService(base, store, cfg.StudentGroup, cfg.Location)
 	drafts := imports.NewService(base, store, timetable, recognition.New(cfg.Recognition, cfg.StudentGroup),
@@ -47,7 +53,7 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	office := admin.NewService(base, roster, queues, store)
 	telegram, err := bot.New(bot.Dependencies{
 		Base: base, Students: roster, Queues: queues, Grades: journal, Schedule: timetable, Catalog: store, Admin: office, Imports: drafts,
-		Token: cfg.BotToken, Secret: cfg.WebhookSecret, MiniAppURL: cfg.MiniAppURL, Group: cfg.StudentGroup, ServerURL: cfg.TelegramURL,
+		Token: cfg.BotToken, Secret: cfg.WebhookSecret, MiniAppURL: cfg.MiniAppURL, Group: cfg.StudentGroup, Location: cfg.Location, ServerURL: cfg.TelegramURL,
 	})
 	if err != nil {
 		return nil, err
@@ -68,7 +74,7 @@ func build(ctx context.Context, cfg config.Config, base *database.DB) (*applicat
 	}
 	return &application{handler: api.NewRouter(deps), events: events, bot: telegram, jobs: &jobs.Jobs{
 		Base: base, Queues: queues, Schedule: timetable, Grades: journal, Worker: notifications.NewWorker(base, telegram),
-		Sender: telegram, Location: cfg.Location, Imports: drafts, Files: telegram, ChannelInterval: channelInterval(cfg),
+		Sender: telegram, Location: cfg.Location, Imports: drafts, Files: telegram, ChannelInterval: channelInterval(cfg), Alerts: alarm,
 	}}, nil
 }
 
