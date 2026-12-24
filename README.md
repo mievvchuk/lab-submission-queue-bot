@@ -37,6 +37,10 @@ Administrators can create queues, manage participants, schedule consultations, e
 
 The bot does not keep a gradebook. A lab counts as finished when it is marked as passed in a queue.
 
+## Rebuild in progress
+
+A Go server (`backend/`) and a React Mini App (`mini-app/`) are being prepared to replace the Python version on the same database. They are not in production. The new Mini App has a personal gradebook that only its student can read. See the [status](docs/REBUILD_STATUS.md) and [how to run the tests](docs/TESTING.md).
+
 ## Development
 
 Python 3.11, aiogram 3, aiohttp, PostgreSQL 16, and a Mini App in plain JavaScript without a build step. The bot and the Mini App share one service layer.

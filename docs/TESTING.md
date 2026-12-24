@@ -1,5 +1,28 @@
 # Тестування
 
+## Go і Mini App
+
+Потрібні Go 1.27, Node.js 22 і окрема PostgreSQL 16, користувач якої може створювати бази. Playwright створює базу `queue_e2e` заново під час кожного запуску.
+
+```sh
+export TEST_DATABASE_URL=postgresql://queue_test:local_ci_only@localhost:5432/queue_test
+
+cd backend
+go vet ./... && go test -race ./...
+
+cd ../mini-app
+npm ci
+npm run lint && npm run typecheck && npm test && npm run build
+npx playwright install chromium
+npm run e2e          # знімки екранів — у test-results/screens
+```
+
+Після зміни SQL виконайте `sqlc generate` у `backend`, після зміни контракту — `npm run generate` у `mini-app`. CI відхилить застарілий код. `scripts/check_go_migration.sh` перевіряє перехід з бази Python і повернення.
+
+Telegram у тестах замінено: справжнім студентам нічого не надсилається.
+
+## Python
+
 Потрібні Python 3.11, Node.js 22 і окрема PostgreSQL. Користувач бази має право створювати бази. Ніколи не вказуйте Production у `TEST_DATABASE_URL`.
 
 ```sh
@@ -20,6 +43,6 @@ pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 | Історія черг, команди | `test_student_history.py` |
 | Статуси API, ліміт запитів, `/api/health` | `test_http_contract.py` |
 
-## Ручна перевірка
+### Ручна перевірка
 
 Mini App перевіряйте в Telegram на телефоні у світлій і темній темах: запис у чергу, вихід, вкладка «Лабораторні», налаштування. Перемкніть телефон у режим без мережі й переконайтеся, що помилка зрозуміла.

@@ -1,0 +1,476 @@
+package api
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/getkin/kin-openapi/routers"
+	"github.com/getkin/kin-openapi/routers/gorillamux"
+
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/admin"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/auth"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/catalog"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/testdb"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/grades"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/queue"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/schedule"
+	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/students"
+)
+
+const (
+	botToken = "123456:SYNTHETIC-TEST-TOKEN"
+	origin   = "https://queue.example"
+	ownerID  = 100
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	testdb.Cleanup()
+	os.Exit(code)
+}
+
+func initData(telegramID int64, at time.Time) string {
+	user := fmt.Sprintf(`{"id":%d}`, telegramID)
+	mac := func(key, message string) string {
+		h := hmac.New(sha256.New, []byte(key))
+		h.Write([]byte(message))
+		return string(h.Sum(nil))
+	}
+	stamp := fmt.Sprint(at.Unix())
+	hash := hex.EncodeToString([]byte(mac(mac("WebAppData", botToken), "auth_date="+stamp+"\nuser="+user)))
+	return url.Values{"auth_date": {stamp}, "user": {user}, "hash": {hash}}.Encode()
+}
+
+// app — справжній маршрутизатор із PostgreSQL. Кожну відповідь звіряємо з OpenAPI.
+type app struct {
+	t        *testing.T
+	handler  http.Handler
+	contract routers.Router
+	events   *Hub
+}
+
+func loadContract(t *testing.T) *openapi3.T {
+	t.Helper()
+	document, err := openapi3.NewLoader().LoadFromFile("../../../contracts/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := document.Validate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return document
+}
+
+func newApp(t *testing.T) *app {
+	t.Helper()
+	base := testdb.New(t)
+	testdb.SeedCatalog(t, base)
+	events := NewHub()
+	store := catalog.NewStore(base)
+	roster := students.NewService(base, ownerID, time.UTC)
+	queues := queue.NewService(base, store, time.UTC, events.Publish)
+	if err := roster.EnsureOwner(t.Context(), []int64{ownerID}); err != nil {
+		t.Fatal(err)
+	}
+	contract, err := gorillamux.NewRouter(loadContract(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &app{t: t, contract: contract, events: events, handler: NewRouter(Dependencies{
+		Ready: base.Ready, Auth: auth.NewService(base, botToken), Students: roster, Queues: queues,
+		Grades: grades.NewService(base, store, time.UTC), Schedule: schedule.NewService(base, store, "ТЕСТ-1", time.UTC),
+		Catalog: store, Admin: admin.NewService(base, roster, queues, store), Events: events, Origin: origin, Group: "ТЕСТ-1",
+		Web: fstest.MapFS{"index.html": {Data: []byte("<title>app</title>")}, "assets/a.js": {Data: []byte("1")}},
+	})}
+}
+
+// user надсилає запити з підписаним initData, як Mini App без cookie.
+type user struct {
+	*app
+	id int64
+}
+
+func (a *app) as(id int64) user { return user{a, id} }
+
+func (u user) send(method, path string, body any) *httptest.ResponseRecorder {
+	u.t.Helper()
+	raw := []byte{}
+	if body != nil {
+		raw, _ = json.Marshal(body)
+	}
+	request := httptest.NewRequest(method, origin+path, bytes.NewReader(raw))
+	request.Header.Set("Content-Type", "application/json")
+	if u.id != 0 {
+		request.Header.Set("Authorization", "tma "+initData(u.id, time.Now()))
+	}
+	response := httptest.NewRecorder()
+	u.handler.ServeHTTP(response, request)
+	u.checkContract(request, raw, response)
+	return response
+}
+
+func (a *app) checkContract(request *http.Request, body []byte, response *httptest.ResponseRecorder) {
+	a.t.Helper()
+	path := request.Clone(context.Background())
+	path.URL = &url.URL{Path: request.URL.Path, RawQuery: request.URL.RawQuery}
+	route, params, err := a.contract.FindRoute(path)
+	if err != nil {
+		a.t.Fatalf("%s %s is not in the contract: %v", request.Method, request.URL.Path, err)
+	}
+	path.Body = io.NopCloser(bytes.NewReader(body))
+	input := &openapi3filter.RequestValidationInput{Request: path, PathParams: params, Route: route,
+		Options: &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc}}
+	if response.Code < 300 {
+		if err := openapi3filter.ValidateRequest(a.t.Context(), input); err != nil {
+			a.t.Errorf("request differs from the contract: %v", err)
+		}
+	}
+	err = openapi3filter.ValidateResponse(a.t.Context(), &openapi3filter.ResponseValidationInput{
+		RequestValidationInput: input, Status: response.Code, Header: response.Header(), Body: io.NopCloser(bytes.NewReader(response.Body.Bytes()))})
+	if err != nil {
+		a.t.Errorf("%s %s: response differs from the contract: %v", request.Method, request.URL.Path, err)
+	}
+}
+
+// call очікує успіх і повертає розібрану відповідь.
+func call[T any](u user, method, path string, body any) T {
+	u.t.Helper()
+	response := u.send(method, path, body)
+	var result T
+	if response.Code >= 300 {
+		u.t.Fatalf("%s %s: %d %s", method, path, response.Code, response.Body)
+	}
+	if response.Code != http.StatusNoContent {
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			u.t.Fatal(err)
+		}
+	}
+	return result
+}
+
+func (u user) refused(status int, method, path string, body any) {
+	u.t.Helper()
+	if response := u.send(method, path, body); response.Code != status {
+		u.t.Errorf("%s %s: status %d, want %d: %s", method, path, response.Code, status, response.Body)
+	}
+}
+
+func (a *app) register(id int64, name string) user {
+	a.t.Helper()
+	u := a.as(id)
+	call[profile](u, "POST", "/api/me", nameRequest{name})
+	return u
+}
+
+type object = map[string]any
+
+// Сценарій: координатор створює чергу, студенти записуються, бачать порядок і виходять.
+func TestQueueScenario(t *testing.T) {
+	a := newApp(t)
+	a.as(7).refused(http.StatusForbidden, "GET", "/api/me", nil)
+	boss, first, second := a.register(ownerID, "Власник Бота"), a.register(7, "Коваль Ольга"), a.register(8, "Мельник Павло")
+
+	created := call[queue.Queue](boss, "POST", "/api/queues", object{"subjectId": 1, "teacherId": 1, "type": "lesson"})
+	path := fmt.Sprintf("/api/queues/%d", created.ID)
+	join := object{"labs": created.Suggested.Labs, "minutes": created.Suggested.Minutes}
+	joined := call[queue.Queue](first, "POST", path+"/entries", join)
+	first.refused(http.StatusConflict, "POST", path+"/entries", join)
+	call[queue.Queue](second, "POST", path+"/entries", join)
+
+	list := call[[]queue.Queue](second, "GET", "/api/queues", nil)
+	if len(list) != 1 || list[0].Ahead != 1 || list[0].Mine.Position != 2 {
+		t.Fatalf("unexpected list: %+v", list)
+	}
+	entry := func(id int32, action string) string { return fmt.Sprintf("/api/queue-entries/%d/%s", id, action) }
+	reference := object{"queueId": created.ID, "revision": joined.Mine.Revision}
+	second.refused(http.StatusConflict, "POST", entry(joined.Mine.ID, "leave"), reference) // Чужий запис.
+	second.refused(http.StatusForbidden, "POST", entry(joined.Mine.ID, "command"),
+		object{"queueId": created.ID, "revision": joined.Mine.Revision, "command": "remove"})
+	left := call[queue.Queue](first, "POST", entry(joined.Mine.ID, "leave"), reference)
+	if left.Mine != nil || left.Count != 1 {
+		t.Errorf("unexpected queue after leaving: %+v", left)
+	}
+	if history := call[historyResponse](first, "GET", "/api/queue-entries?page=1", nil); len(history.Items) != 1 || history.More {
+		t.Errorf("unexpected history: %+v", history)
+	}
+
+	called := call[queue.Queue](boss, "POST", path+"/next", nil)
+	if called.Lesson == nil || called.Lesson.Current != "Мельник Павло" {
+		t.Fatalf("nobody was called: %+v", called.Lesson)
+	}
+	mine := call[queue.Queue](second, "GET", path, nil)
+	serving := call[queue.Queue](second, "POST", "/api/turns", object{"token": mine.Lesson.Token, "action": "ready"})
+	if serving.Mine.Status != queue.InProgress {
+		t.Errorf("status = %s", serving.Mine.Status)
+	}
+	done := call[queue.Queue](second, "POST", entry(serving.Mine.ID, "complete"),
+		object{"queueId": created.ID, "revision": serving.Mine.Revision, "labs": serving.Mine.Labs})
+	if done.Mine != nil || !done.Labs[0].Done {
+		t.Errorf("the work was not credited: %+v", done)
+	}
+	if progress := call[grades.Progress](second, "GET", "/api/labs", nil); progress.Done != 1 {
+		t.Errorf("unexpected progress: %+v", progress)
+	}
+	call[any](boss, "POST", path+"/state", object{"action": "archive"})
+	first.refused(http.StatusNotFound, "GET", path, nil)
+}
+
+func TestReadEndpoints(t *testing.T) {
+	a := newApp(t)
+	boss := a.register(ownerID, "Власник Бота")
+	student := a.register(7, "Коваль Ольга")
+	for _, path := range []string{"/api/me", "/api/groups/me", "/api/subjects", "/api/schedule?week=1", "/api/labs", "/api/grades",
+		"/api/queues", "/api/queue-entries", "/api/swaps"} {
+		call[any](student, "GET", path, nil)
+	}
+	for _, path := range []string{"/api/admin/students", "/api/admin/log", "/api/admin/reports"} {
+		call[any](boss, "GET", path, nil)
+		student.refused(http.StatusForbidden, "GET", path, nil)
+	}
+	student.refused(http.StatusBadRequest, "GET", "/api/schedule?week=99", nil)
+	student.refused(http.StatusBadRequest, "GET", "/api/grades?period=x", nil)
+}
+
+func TestProfileAndGrades(t *testing.T) {
+	a := newApp(t)
+	student, other := a.register(7, "Коваль Ольга"), a.register(8, "Мельник Павло")
+	if got := call[profile](student, "PATCH", "/api/me", object{"subgroup": 2}); got.Subgroup != 2 {
+		t.Errorf("unexpected profile: %+v", got)
+	}
+	if got := call[settings](student, "PATCH", "/api/settings", object{"labs": true}); !got.Labs {
+		t.Errorf("unexpected settings: %+v", got)
+	}
+	grade := object{"subject": "тестовиймодульальфа", "kind": "lab", "number": 1, "part": 1, "grade": 4, "revision": nil}
+	call[grades.Journal](student, "PUT", "/api/grades", grade)
+	if body := other.send("GET", "/api/grades", nil).Body.String(); strings.Contains(body, `"grade":4`) {
+		t.Error("another student sees a private grade")
+	}
+	grade["userId"] = 1 // Чужого студента вказати неможливо: такого поля немає.
+	other.refused(http.StatusBadRequest, "PUT", "/api/grades", grade)
+	student.refused(http.StatusForbidden, "PUT", "/api/semesters/control", object{"subject": "тестовиймодульальфа", "control": "exam"})
+}
+
+func TestAdminActions(t *testing.T) {
+	a := newApp(t)
+	boss, student := a.register(ownerID, "Власник Бота"), a.register(7, "Коваль Ольга")
+	queued := call[queue.Queue](boss, "POST", "/api/queues", object{"subjectId": 1, "teacherId": 1, "type": "lesson"})
+	path := fmt.Sprintf("/api/queues/%d", queued.ID)
+	call[queue.Queue](student, "POST", path+"/entries", object{"labs": []int{1}, "minutes": 20})
+	find := func(name string) admin.Person {
+		t.Helper()
+		for _, person := range call[[]admin.Person](boss, "GET", "/api/admin/students", nil) {
+			if person.Name == name {
+				return person
+			}
+		}
+		t.Fatalf("%s is missing", name)
+		return admin.Person{}
+	}
+	target := fmt.Sprintf("/api/admin/students/%d", find("Коваль Ольга").ID)
+	boss.refused(http.StatusConflict, "DELETE", target, nil) // Студент ще в черзі.
+	call[any](boss, "POST", target+"/ban", object{"days": 3})
+	student.refused(http.StatusForbidden, "GET", "/api/me", nil)
+	if left := call[queue.Queue](boss, "GET", path, nil); left.Count != 0 {
+		t.Error("a banned student still holds a place")
+	}
+	call[any](boss, "DELETE", target+"/ban", nil)
+	call[any](boss, "PATCH", target, nameRequest{"Коваль Олена"})
+	call[any](boss, "PUT", fmt.Sprintf("/api/admin/coordinators/%d", find("Коваль Олена").ID), object{"enabled": true, "role": "headman"})
+	boss.refused(http.StatusConflict, "POST", target+"/ban", object{"days": 0}) // Координатора заблокувати не можна.
+	student.refused(http.StatusForbidden, "PUT", fmt.Sprintf("/api/admin/coordinators/%d", find("Власник Бота").ID), object{"enabled": false})
+	student.refused(http.StatusConflict, "POST", fmt.Sprintf("/api/admin/students/%d/ban", find("Власник Бота").ID), object{"days": 1})
+	student.refused(http.StatusForbidden, "PUT", "/api/admin/maintenance", object{"enabled": true})
+
+	call[any](boss, "POST", "/api/admin/students", nameRequest{"Новий Студент"})
+	call[any](boss, "DELETE", fmt.Sprintf("/api/admin/students/%d", find("Новий Студент").ID), nil)
+	call[any](boss, "PUT", "/api/admin/labs", object{"subjectId": 1, "number": 4, "title": "Нова", "minMinutes": 0, "maxMinutes": 30})
+	if labs := call[queue.Queue](boss, "GET", path, nil).Labs; len(labs) != 4 {
+		t.Errorf("the new lab is not visible: %+v", labs)
+	}
+	call[any](boss, "DELETE", "/api/admin/labs/1/4", nil)
+	boss.refused(http.StatusNotFound, "DELETE", "/api/admin/labs/1/4", nil)
+
+	call[any](student, "POST", "/api/reports", object{"text": "Не бачу кнопки"})
+	report := call[[]admin.Report](boss, "GET", "/api/admin/reports", nil)[0]
+	call[any](boss, "POST", fmt.Sprintf("/api/admin/reports/%d/close", report.ID), object{"reply": "Виправлено"})
+	call[any](boss, "PUT", "/api/admin/maintenance", object{"enabled": true})
+	call[any](boss, "PUT", "/api/admin/maintenance", object{"enabled": false})
+	if events := call[[]admin.Event](boss, "GET", "/api/admin/log", nil); len(events) < 8 {
+		t.Errorf("actions are not logged: %d", len(events))
+	}
+}
+
+func TestAuthentication(t *testing.T) {
+	a := newApp(t)
+	a.register(7, "Коваль Ольга")
+	a.as(0).refused(http.StatusUnauthorized, "GET", "/api/me", nil)
+
+	do := func(method, path, body string, headers map[string]string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, origin+path, strings.NewReader(body))
+		for key, value := range headers {
+			request.Header.Set(key, value)
+		}
+		for _, item := range cookies {
+			request.AddCookie(item)
+		}
+		response := httptest.NewRecorder()
+		a.handler.ServeHTTP(response, request)
+		return response
+	}
+	login := do("POST", "/api/auth", fmt.Sprintf(`{"initData":%q}`, initData(7, time.Now())), nil)
+	if login.Code != http.StatusOK {
+		t.Fatalf("login: %d %s", login.Code, login.Body)
+	}
+	session := login.Result().Cookies()[0]
+	if !session.HttpOnly || !session.Secure || strings.Contains(login.Body.String(), session.Value) {
+		t.Error("the session key must be available to the server only")
+	}
+	var keys loginResponse
+	_ = json.Unmarshal(login.Body.Bytes(), &keys)
+	change := `{"subgroup":1}`
+	cases := []struct {
+		name    string
+		headers map[string]string
+		want    int
+	}{
+		{"no csrf", nil, http.StatusForbidden},
+		{"wrong csrf", map[string]string{csrfHeader: "x"}, http.StatusForbidden},
+		{"another site", map[string]string{csrfHeader: keys.CSRF, "Origin": "https://evil.example"}, http.StatusForbidden},
+		{"valid", map[string]string{csrfHeader: keys.CSRF, "Origin": origin}, http.StatusOK},
+	}
+	for _, tc := range cases {
+		if got := do("PATCH", "/api/me", change, tc.headers, session); got.Code != tc.want {
+			t.Errorf("%s: %d, want %d", tc.name, got.Code, tc.want)
+		}
+	}
+	stale := map[string]string{"Authorization": "tma " + initData(7, time.Now().Add(-2*time.Hour))}
+	if got := do("GET", "/api/me", "", stale); got.Code != http.StatusUnauthorized {
+		t.Errorf("expired initData: %d", got.Code)
+	}
+	if got := do("DELETE", "/api/auth", "", map[string]string{csrfHeader: keys.CSRF}, session); got.Code != http.StatusNoContent {
+		t.Errorf("logout: %d", got.Code)
+	}
+	if got := do("GET", "/api/me", "", nil, session); got.Code != http.StatusUnauthorized {
+		t.Errorf("a closed session: %d", got.Code)
+	}
+}
+
+func TestInvalidRequests(t *testing.T) {
+	a := newApp(t)
+	student := a.register(7, "Коваль Ольга")
+	send := func(body string) int {
+		request := httptest.NewRequest("PATCH", origin+"/api/me", strings.NewReader(body))
+		request.Header.Set("Authorization", "tma "+initData(7, time.Now()))
+		response := httptest.NewRecorder()
+		a.handler.ServeHTTP(response, request)
+		return response.Code
+	}
+	for _, body := range []string{"", "{", `{"admin":true}`, `{"subgroup":"1"}`, `{"subgroup":1}{}`, `{"name":"` + strings.Repeat("а", maxBody) + `"}`} {
+		if got := send(body); got != http.StatusBadRequest {
+			t.Errorf("body %.20q: %d", body, got)
+		}
+	}
+	student.refused(http.StatusNotFound, "GET", "/api/queues/999999", nil)
+	response := httptest.NewRecorder()
+	a.handler.ServeHTTP(response, httptest.NewRequest("GET", "/api/unknown", nil))
+	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), `"code":"not_found"`) {
+		t.Errorf("unknown address: %d %s", response.Code, response.Body)
+	}
+}
+
+func TestRateLimit(t *testing.T) {
+	limit := newLimiter(2)
+	if !limit.allow("a") || !limit.allow("a") || limit.allow("a") || !limit.allow("b") {
+		t.Error("the limit must be counted per user")
+	}
+}
+
+func TestEvents(t *testing.T) {
+	a := newApp(t)
+	a.register(7, "Коваль Ольга")
+	server := httptest.NewServer(a.handler)
+	defer server.Close()
+	request, _ := http.NewRequestWithContext(t.Context(), "GET", server.URL+"/api/events", nil)
+	request.Header.Set("Authorization", "tma "+initData(7, time.Now()))
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	lines := bufio.NewScanner(response.Body)
+	lines.Scan() // retry: перший рядок означає, що підписка вже діє.
+	a.events.Publish(42)
+	for lines.Scan() && lines.Text() != "data: 42" {
+	}
+	if lines.Text() != "data: 42" {
+		t.Error("the change was not announced")
+	}
+	a.events.Close()
+	if _, err := io.Copy(io.Discard, response.Body); err != nil {
+		t.Errorf("the stream must end when the server stops: %v", err)
+	}
+}
+
+func TestHealthAndWebApp(t *testing.T) {
+	broken := NewRouter(Dependencies{Ready: func(context.Context) error { return errors.New("connection refused") }})
+	a := newApp(t)
+	cases := []struct {
+		handler      http.Handler
+		method, path string
+		want         int
+	}{
+		{a.handler, "GET", "/api/health/live", http.StatusOK},
+		{a.handler, "GET", "/api/health/ready", http.StatusOK},
+		{broken, "GET", "/api/health/live", http.StatusOK},
+		{broken, "GET", "/api/health/ready", http.StatusServiceUnavailable},
+		{a.handler, "GET", "/app/", http.StatusOK},
+		{a.handler, "GET", "/app/queues/5", http.StatusOK},
+		{a.handler, "GET", "/app/assets/a.js", http.StatusOK},
+		{a.handler, "GET", "/app/assets/missing.js", http.StatusNotFound},
+		{a.handler, "GET", "/", http.StatusFound},
+	}
+	for _, tc := range cases {
+		response := httptest.NewRecorder()
+		tc.handler.ServeHTTP(response, httptest.NewRequest(tc.method, tc.path, nil))
+		if response.Code != tc.want {
+			t.Errorf("%s %s: %d, want %d", tc.method, tc.path, response.Code, tc.want)
+		}
+	}
+}
+
+// Маршрути сервера та контракту мають збігатися в обидва боки.
+func TestRoutesMatchContract(t *testing.T) {
+	expected := map[string]bool{}
+	for path, item := range loadContract(t).Paths.Map() {
+		for method := range item.Operations() {
+			expected[method+" "+path] = true
+		}
+	}
+	for _, item := range (&server{}).routes() {
+		if !expected[item.pattern] {
+			t.Errorf("%s is missing from the contract", item.pattern)
+		}
+		delete(expected, item.pattern)
+	}
+	for pattern := range expected {
+		t.Errorf("%s is missing from the server", pattern)
+	}
+}

@@ -1,0 +1,37 @@
+# Локальний запуск: BOT_TOKEN тестового бота й OWNER_ID візьмуться з .env.
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: queue
+      POSTGRES_PASSWORD: local_only
+      POSTGRES_DB: queue
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, queue]
+      interval: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    entrypoint: [/app/migrate, up]
+    environment: &environment
+      DATABASE_URL: postgresql://queue:local_only@database:5432/queue?sslmode=disable
+    depends_on:
+      database: { condition: service_healthy }
+
+  server:
+    build: .
+    environment:
+      <<: *environment
+      BOT_TOKEN: ${BOT_TOKEN:?set a test bot token}
+      OWNER_ID: ${OWNER_ID:?set your Telegram ID}
+      BOT_MODE: ${BOT_MODE:-disabled}
+      MINI_APP_URL: ${MINI_APP_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+    ports: ['8080:8080']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  database:

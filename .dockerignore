@@ -1,0 +1,7 @@
+*
+!backend
+!mini-app
+mini-app/node_modules
+mini-app/dist
+mini-app/test-results
+mini-app/e2e
