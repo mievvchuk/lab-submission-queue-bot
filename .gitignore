@@ -15,3 +15,10 @@ schedule.json
 lab_catalog.json
 coursework_priority.json
 /data/
+
+# Go server and Mini App
+node_modules/
+/mini-app/dist/
+/mini-app/test-results/
+/mini-app/playwright-report/
+/backend/bin/
