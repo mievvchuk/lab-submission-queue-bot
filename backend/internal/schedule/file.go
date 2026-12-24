@@ -13,7 +13,7 @@ import (
 
 const maxFileLessons = 400
 
-// fileLesson — пара у файлі розкладу. Формат той самий, що й у Python-версії, тому старі файли читаються.
+// fileLesson — пара у файлі розкладу. Формат той самий, що й у попередньої версії, тому старі файли читаються.
 type fileLesson struct {
 	Pair     int       `json:"pair"`
 	Number   int       `json:"number,omitempty"` // Давня назва поля pair.

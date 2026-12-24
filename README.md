@@ -1,60 +1,35 @@
 # Lab Submission Queue Bot
 
-A Telegram bot and Mini App for students to reserve a place in line, choose the labs they are ready to submit, and get notified when it is their turn. Students can also check timetable changes and track finished labs without leaving Telegram.
+Telegram-бот і Mini App, у яких студенти однієї групи записуються на здачу лабораторних, бачать своє місце й отримують виклик, коли настає їхня черга.
 
-## Joining a queue
+## Можливості
 
-1. Register with your full name and choose your subgroup.
-2. Search for an available queue and choose a class or a consultation.
-3. Select the labs you plan to submit and estimate how much time you need.
-4. Pick an available position or join at the end. The bot checks availability before confirming your entry.
+- **Черга.** Запис одним дотиком із наступною незданою роботою або власний план. Обмін місцями, часткова здача, консультації на визначений час.
+- **Здача на парі.** Бот починає її за розкладом, викликає по одному й пропускає того, хто не відповів, зберігаючи його місце. Під час повітряної тривоги виклики зупиняються.
+- **Розклад.** Чергування тижнів, робочі суботи, екзамени, заміни. Заміни вносять у Mini App, надсилають текстом чи фото або бот читає їх із каналу. Публікує їх лише людина.
+- **Журнал.** Власні оцінки й середнє. Їх бачить тільки сам студент.
+- **Група.** Опитування, пропозиції, звернення з фото, сповіщення.
+- **Керування.** Координатори ведуть черги, студентів, предмети й розклад. Власник призначає координаторів.
 
-Your entry shows your position and the number of people ahead. When participants have supplied enough timing information, the Mini App also shows an estimated wait.
+## Технології
 
-## Managing your place
+Go 1.27, PostgreSQL 16, React і TypeScript. Один процес обслуговує бота, HTTP API та Mini App.
 
-- Edit your lab selection or planned time without giving up your position.
-- Ask another student to swap places, or signal that you would prefer to move up or down.
-- Confirm attendance when class starts. If you are late or unavailable, the bot can call the next student while keeping your place.
-- Mark individual labs as complete. Unfinished work stays with your entry for the next session.
-- Leave the queue to make your position available to another student.
+## Локальний запуск
 
-## Timetable and substitutions
-
-View today's classes, tomorrow's schedule, or the full week. The timetable accounts for alternating weeks, working Saturdays, and substitutions. Exams show their assigned start time and room when available.
-
-The bot can read substitution notices from a Telegram channel, including tables split across multiple images. Administrators can review and correct the extracted entries before publishing them.
-
-## Lab progress and communication
-
-Students can see which labs they have passed and which remain. They can also vote in Telegram polls, suggest changes, and report problems to administrators.
-
-## Administration
-
-Administrators can create queues, manage participants, schedule consultations, edit the timetable, and look up past sessions. The owner manages administrator access and group settings.
-
-## Privacy
-
-The bot does not keep a gradebook. A lab counts as finished when it is marked as passed in a queue.
-
-## Rebuild in progress
-
-A Go server (`backend/`) and a React Mini App (`mini-app/`) are being prepared to replace the Python version on the same database. They are not in production. The new Mini App has a personal gradebook that only its student can read. See the [status](docs/REBUILD_STATUS.md) and [how to run the tests](docs/TESTING.md).
-
-## Development
-
-Python 3.11, aiogram 3, aiohttp, PostgreSQL 16, and a Mini App in plain JavaScript without a build step. The bot and the Mini App share one service layer.
+Потрібні Docker і токен окремого тестового бота:
 
 ```sh
-python -m pip install -r requirements.txt
-cp .env.example .env   # use a separate test bot and database
-python -m queue_bot.check_config
-python bot.py
+cp .env.example .env   # заповніть BOT_TOKEN і OWNER_ID
+docker compose up --build
 ```
 
-| Topic | Document |
+`http://localhost:8080/api/health/ready` поверне 200. Mini App відкривається з Telegram.
+
+## Документація
+
+| Тема | Документ |
 | --- | --- |
-| User guides (Ukrainian) | [Student](docs/STUDENT_GUIDE.md), [group coordinator](docs/GROUP_COORDINATOR_GUIDE.md), [owner](docs/OWNER_GUIDE.md) |
-| Design | [Architecture](docs/ARCHITECTURE.md), [database](docs/DATABASE.md), [API](docs/API.md), [security](docs/SECURITY.md) |
-| Operations | [Configuration](docs/CONFIGURATION.md), [deployment](docs/DEPLOYMENT.md), [migration](docs/MIGRATION_PLAN.md), [testing](docs/TESTING.md) |
-| Rebuild | [Status](docs/REBUILD_STATUS.md), [feature matrix](docs/FEATURE_MATRIX.md), [changelog](CHANGELOG.md) |
+| Посібники | [Студент](docs/STUDENT_GUIDE.md), [координатор](docs/GROUP_COORDINATOR_GUIDE.md), [власник](docs/OWNER_GUIDE.md) |
+| Будова | [Архітектура](docs/ARCHITECTURE.md), [база даних](docs/DATABASE.md), [API](docs/API.md), [безпека](docs/SECURITY.md) |
+| Робота | [Налаштування](docs/CONFIGURATION.md), [розгортання](docs/DEPLOYMENT.md), [тестування](docs/TESTING.md), [участь у розробці](CONTRIBUTING.md), [зміни](CHANGELOG.md) |

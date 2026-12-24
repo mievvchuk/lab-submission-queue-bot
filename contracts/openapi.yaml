@@ -1121,11 +1121,10 @@ components:
     Subject:
       type: object
       additionalProperties: false
-      required: [id, name, coursework, archived, teachers, labs]
+      required: [id, name, archived, teachers, labs]
       properties:
         id: { type: integer }
         name: { type: string }
-        coursework: { type: boolean }
         archived: { type: boolean, description: Нових черг для предмета не створюють. }
         teachers: { type: array, items: { $ref: '#/components/schemas/SubjectTeacher' } }
         labs: { type: array, items: { $ref: '#/components/schemas/SubjectLab' } }

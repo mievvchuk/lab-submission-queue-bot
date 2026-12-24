@@ -1,22 +1,15 @@
 .env
 .env.*
 !.env.example
-.venv/
-__pycache__/
-.pytest_cache/
-*.db
-*.db-wal
-*.db-shm
 *.zip
 
-# Private catalog and timetable exports
+# Вивантажені каталог і розклад
 subjects.json
 schedule.json
 lab_catalog.json
-coursework_priority.json
 /data/
 
-# Go server and Mini App
+# Збірка
 node_modules/
 /mini-app/dist/
 /mini-app/test-results/

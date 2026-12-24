@@ -120,12 +120,6 @@ func (s *Service) Journal(ctx context.Context, student students.Student, period 
 		}
 		bySubject[row.SubjectKey] = append(bySubject[row.SubjectKey], row)
 	}
-	coursework := map[string]string{}
-	for _, subject := range subjects {
-		if subject.CourseworkFor != "" {
-			coursework[subject.CourseworkFor] = subject.Key
-		}
-	}
 	journal := Journal{Period: s.describe(chosen), Periods: s.periods(known, chosen), Subjects: []Subject{}}
 	for _, subject := range subjects {
 		control := ""
@@ -134,8 +128,7 @@ func (s *Service) Journal(ctx context.Context, student students.Student, period 
 				control = row.Control
 			}
 		}
-		linked, hasCoursework := coursework[subject.Key]
-		journal.Subjects = append(journal.Subjects, build(subject, bySubject[subject.Key], control, hasCoursework, bySubject[linked]))
+		journal.Subjects = append(journal.Subjects, build(subject, bySubject[subject.Key], control))
 	}
 	return journal, nil
 }
@@ -154,7 +147,7 @@ func (s *Service) subjects(ctx context.Context, snapshot *catalog.Catalog) ([]ca
 	return subjects, err
 }
 
-func build(subject catalog.GradeSubject, rows []db.JournalCell, control string, hasCoursework bool, courseworkRows []db.JournalCell) Subject {
+func build(subject catalog.GradeSubject, rows []db.JournalCell, control string) Subject {
 	result := Subject{Key: subject.Key, Name: subject.Name, Control: control, Works: []Work{}, Results: []Result{}}
 	cells := make([]cell, len(rows))
 	for i, row := range rows {
@@ -182,20 +175,11 @@ func build(subject catalog.GradeSubject, rows []db.JournalCell, control string, 
 		kind.Grade, kind.Revision = grade, revision
 		result.Results = append(result.Results, kind)
 	}
-	var coursework *float64
-	for _, row := range courseworkRows {
-		if row.Kind == KindWork && row.Number == 1 && row.Part == 1 {
-			coursework = &row.Grade
-		}
-	}
-	result.Attestations = summarize(subject, cells, hasCoursework, coursework)
+	result.Attestations = summarize(subject, cells)
 	return result
 }
 
 func resultKinds(subject catalog.GradeSubject, control string) []Result {
-	if subject.CourseworkFor != "" {
-		return nil
-	}
 	results := []Result{
 		{Kind: KindAttestation, Number: 1, Title: "Атестація 1"},
 		{Kind: KindAttestation, Number: 2, Title: "Атестація 2"},
@@ -399,7 +383,7 @@ func (s *Service) SetControl(ctx context.Context, actor students.Student, period
 		return err
 	}
 	known := slices.ContainsFunc(subjects, func(subject catalog.GradeSubject) bool {
-		return subject.Key == subjectKey && subject.CourseworkFor == ""
+		return subject.Key == subjectKey
 	})
 	if !known || control != "" && control != KindExam && control != KindCredit {
 		return apperr.New(apperr.Invalid, "Оберіть предмет і тип контролю: екзамен або залік.")

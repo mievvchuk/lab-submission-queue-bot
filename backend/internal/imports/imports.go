@@ -1,5 +1,5 @@
 // Package imports перетворює фото таблиці замін на чернетку, яку перед публікацією підтверджує людина.
-// Чернетки лежать у bot_state у форматі Python-версії, тому перехід між версіями їх не губить.
+// Чернетки лежать у bot_state у форматі попередньої версії, тому перехід між версіями їх не губить.
 package imports
 
 import (
@@ -38,7 +38,7 @@ const (
 
 const (
 	photoPrefix = "photo_draft:"
-	// recognizerVersion каже Python-версії, що чернетку не треба розпізнавати повторно.
+	// recognizerVersion не дає попередній версії після відкату розпізнавати чернетку повторно.
 	recognizerVersion = 5
 	albumPause        = 3 * time.Second // За цей час надходить друге фото альбому.
 )
@@ -63,7 +63,7 @@ func NewService(base *database.DB, store *catalog.Store, timetable *schedule.Ser
 		ownerID: ownerID, location: location, now: time.Now, site: newChannelSite()}
 }
 
-// draft — чернетка в bot_state. Назви полів спільні з Python.
+// draft — чернетка в bot_state. Назви полів не змінюйте: у базі вже є такі чернетки.
 type draft struct {
 	Status       string  `json:"status"`
 	Date         string  `json:"date,omitempty"`

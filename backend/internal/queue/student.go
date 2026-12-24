@@ -30,9 +30,6 @@ func (s *Service) Create(ctx context.Context, student students.Student, subjectI
 	if subject.Archived {
 		return 0, apperr.New(apperr.Conflict, "Предмет «%s» в архіві: нові черги для нього не створюють.", subject.Name)
 	}
-	if snapshot.IsCoursework(subjectID) {
-		kind = catalog.Consultation
-	}
 	if kind != catalog.Lesson && kind != catalog.Consultation {
 		return 0, apperr.New(apperr.Invalid, "Оберіть чергу на пару або на консультацію.")
 	}
@@ -116,10 +113,6 @@ func (c *change) place(ctx context.Context, userID int32, name string, position 
 	if limit := c.session.Capacity; limit != nil && Occupied(slots) >= int(*limit) {
 		return 0, apperr.New(apperr.Conflict, "У черзі вже %d учасників — це її ліміт.", *limit)
 	}
-	if position == 0 && c.session.QueueType == catalog.Lesson &&
-		c.catalog.CourseworkFirst(c.session.SubjectID, c.session.TeacherID, name, c.now) {
-		return c.placeCoursework(ctx, userID, slots)
-	}
 	place, err := PlaceLast(slots)
 	if position != 0 {
 		place, err = PlaceAt(slots, position)
@@ -141,17 +134,6 @@ func (c *change) place(ctx context.Context, userID int32, name string, position 
 	}
 	entry, err := c.q.InsertEntry(ctx, db.InsertEntryParams{SessionID: c.session.ID, UserID: &userID, Position: &target})
 	return entry.ID, err
-}
-
-func (c *change) placeCoursework(ctx context.Context, userID int32, slots []Slot) (int32, error) {
-	if len(slots) >= MaxPosition {
-		return 0, apperr.New(apperr.Conflict, "У черзі немає вільних місць.")
-	}
-	entry, err := c.q.InsertEntry(ctx, db.InsertEntryParams{SessionID: c.session.ID, UserID: &userID, CourseworkPriority: true})
-	if err != nil {
-		return 0, err
-	}
-	return entry.ID, c.reorder(ctx, Insert(c.ids(), CourseworkIndex(slots), entry.ID))
 }
 
 func checkSubgroup(snapshot *catalog.Catalog, subjectID, teacherID int32, own int) error {

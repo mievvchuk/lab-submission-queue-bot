@@ -1,18 +1,19 @@
 # База даних
 
-Єдина СУБД — PostgreSQL 16. Джерело правди — `queue_bot/storage/schema.py`: `SCHEMA` створює таблиці, `UPGRADES` доводить старі бази до поточного вигляду. Обидва списки виконуються під час кожного запуску й безпечні для повторення.
+СУБД — PostgreSQL 16. Схему задають міграції в `backend/migrations`.
 
 | Група | Таблиці |
 | --- | --- |
 | Користувачі | `users`, `admins`, `browser_sessions`, `admin_log` |
 | Черги | `queue_sessions`, `queue_entries`, `swap_requests` |
 | Здача на парі | `lesson_runs`, `lesson_attendance`, `lesson_messages` |
-| Архів журналу | `journal_cells`, `journal_cell_events`, `journal_dates`, `journal_controls` |
+| Журнал оцінок | `journal_cells`, `journal_cell_events`, `journal_dates`, `journal_controls` |
 | Розклад | `schedule_lessons`, `schedule_teachers`, `replacements`, `working_saturdays`, `subject_pair_plans` |
 | Каталог | таблиці `catalog_*` |
+| Сервер | `telegram_updates`, `bot_dialogs`, `notifications` |
 | Інше | `polls`, `poll_instances`, `poll_votes`, `bug_reports`, `bot_state` |
 
-Журнал оцінок вилучено, нових записів немає. Таблиці збережено: оцінки за лабораторні зараховують роботу в прогресі студента. `journal_records` і `journal_events` залишилися від ще старішої версії. Записи з них переносяться в `journal_cells` під час запуску.
+`journal_records` і `journal_events` лишилися від давньої версії; сервер їх не використовує.
 
 ## Правила цілісності
 
@@ -39,17 +40,19 @@
 
 Атестація за роботами округлюється до цілого, половина — вгору: 3,49 → 3; 3,50 → 4; 4,49 → 4; 4,50 → 5. Порожня клітинка не дорівнює нулю й у середньому не враховується.
 
-## Міграції Go
+## Міграції
 
-Файли — у `backend/migrations`. Перша повторює схему Python і нічого не змінює в наявній базі. Друга додає таблиці `telegram_updates` (оброблені оновлення Telegram), `bot_dialogs` (незавершені діалоги), `notifications` (черга повідомлень) і два індекси. Python їх не використовує, тому після міграції працює далі.
-
-Сервер сам міграцій не застосовує:
+| Файл | Зміст |
+| --- | --- |
+| `00001_baseline.sql` | Базова схема. У наявній базі нічого не змінює |
+| `00002_go_runtime.sql` | Таблиці `telegram_updates` (оброблені оновлення), `bot_dialogs` (незавершені діалоги), `notifications` (черга повідомлень) та індекси |
+| `00003_subject_archive.sql` | Колонка `catalog_subjects.is_archived` |
 
 ```sh
 cd backend
 go run ./cmd/migrate status   # лише читає
-go run ./cmd/migrate verify   # лише читає
+go run ./cmd/migrate verify   # лише читає: кількість рядків і порушення цілісності
 go run ./cmd/migrate up
 ```
 
-Поки обидві версії живі, зміну схеми вносьте і в `schema.py`, і в нову міграцію. `scripts/check_go_migration.sh` порівнює схеми.
+Сервер застосовує міграції сам, лише якщо `MIGRATE_ON_START=true`. Міграції тільки додають, тому попередня версія працює й на новій схемі. Тест `TestPreviousVersionSurvivesMigration` перевіряє, що рядки бази попередньої версії не змінюються, а схема збігається з новою.

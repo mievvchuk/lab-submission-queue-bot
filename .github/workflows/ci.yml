@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TEST_DATABASE_URL: postgresql://queue_test:local_ci_only@localhost:5432/queue_test
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services: &services
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: queue_test
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: queue_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U queue_test -d queue_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run: { working-directory: backend }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: backend/go.mod, cache-dependency-path: backend/go.sum }
+      - run: test -z "$(gofmt -l .)" || (gofmt -d . && exit 1)
+      - run: go vet ./...
+      - run: go mod tidy -diff
+      - run: go build ./...
+      - run: go test -race -cover ./...
+      - name: Generated SQL code is up to date
+        run: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0 diff
+
+  mini-app:
+    runs-on: ubuntu-latest
+    services: *services
+    defaults:
+      run: { working-directory: mini-app }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: mini-app/package-lock.json }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: backend/go.mod, cache-dependency-path: backend/go.sum }
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - name: API types match the contract
+        run: npm run generate && git diff --exit-code src/api/schema.ts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t lab-queue .
+      - name: The image starts and serves the app
+        run: |
+          docker network create queue
+          docker run -d --name db --network queue -e POSTGRES_USER=q -e POSTGRES_PASSWORD=local_ci_only -e POSTGRES_DB=q postgres:16
+          for _ in $(seq 30); do docker exec db pg_isready -h localhost -U q && break; sleep 1; done
+          url='postgresql://q:local_ci_only@db:5432/q?sslmode=disable'
+          docker run --rm --network queue -e DATABASE_URL="$url" --entrypoint /app/migrate lab-queue up
+          docker run -d --name server --network queue -p 8080:8080 -e DATABASE_URL="$url" -e BOT_TOKEN=1:SYNTHETIC -e OWNER_ID=100 lab-queue
+          sleep 2
+          curl --fail --retry 5 --retry-all-errors http://localhost:8080/api/health/ready
+          curl --fail http://localhost:8080/app/ | grep -q 'id="root"'

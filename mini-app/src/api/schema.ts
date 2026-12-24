@@ -1315,7 +1315,6 @@ export interface components {
         Subject: {
             id: number;
             name: string;
-            coursework: boolean;
             /** @description Нових черг для предмета не створюють. */
             archived: boolean;
             teachers: components["schemas"]["SubjectTeacher"][];

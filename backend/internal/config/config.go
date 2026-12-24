@@ -41,13 +41,17 @@ type Config struct {
 	Channel         string // Публічний канал із таблицями замін; порожній — не перевіряти.
 	ChannelInterval time.Duration
 	Recognition     recognition.Settings
+	MigrateOnStart  bool   // Застосувати міграції перед запуском: на безкоштовному хостингу немає окремої команди.
 	GroupChatID     int64  // Чат групи для опитувань, доки його не прив'язано командою /link_group; 0 — немає.
 	LoginID         string // Ключі входу з браузера; порожні — застосунок працює лише в Telegram.
 	LoginSecret     string
 	AlertsToken     string // Ключ alerts.in.ua; порожній — здача не зупиняється під час тривоги.
 }
 
-var channelName = regexp.MustCompile(`^[A-Za-z0-9_]*$`)
+var (
+	channelName   = regexp.MustCompile(`^[A-Za-z0-9_]*$`)
+	webhookSecret = regexp.MustCompile(`^[A-Za-z0-9_-]{32,256}$`) // Інших символів Telegram не приймає.
+)
 
 // Load перевіряє всі змінні одразу, щоб показати повний перелік помилок.
 func Load(getenv func(string) string) (Config, error) {
@@ -73,9 +77,16 @@ func Load(getenv func(string) string) (Config, error) {
 	if len(cfg.InitialAdminIDs) == 0 && cfg.OwnerID > 0 {
 		cfg.InitialAdminIDs = []int64{cfg.OwnerID}
 	}
+	switch r.text("MIGRATE_ON_START", "false") {
+	case "true":
+		cfg.MigrateOnStart = true
+	case "false":
+	default:
+		r.fail("MIGRATE_ON_START must be true or false")
+	}
 	cfg.Location = r.location("TZ", "Europe/Kyiv")
 	cfg.SemesterEnd = r.date("SEMESTER_END_DATE", "2026-12-14")
-	if err := cfg.LogLevel.UnmarshalText([]byte(r.text("LOG_LEVEL", "INFO"))); err != nil {
+	if err := cfg.LogLevel.UnmarshalText([]byte(strings.Replace(r.text("LOG_LEVEL", "INFO"), "WARNING", "WARN", 1))); err != nil {
 		r.fail("LOG_LEVEL must be DEBUG, INFO, WARN or ERROR")
 	}
 
@@ -104,8 +115,8 @@ func Load(getenv func(string) string) (Config, error) {
 	switch cfg.BotMode {
 	case BotDisabled, BotPolling:
 	case BotWebhook:
-		if cfg.MiniAppURL == "" || len(cfg.WebhookSecret) < 32 {
-			r.fail("BOT_MODE=webhook requires MINI_APP_URL and WEBHOOK_SECRET of at least 32 characters")
+		if cfg.MiniAppURL == "" || !webhookSecret.MatchString(cfg.WebhookSecret) {
+			r.fail("BOT_MODE=webhook requires MINI_APP_URL and WEBHOOK_SECRET of 32 to 256 letters, digits, _ or -")
 		}
 	default:
 		r.fail("BOT_MODE must be disabled, polling or webhook")
@@ -158,7 +169,7 @@ func (r *reader) integer(name string, fallback, low, high int64) int64 {
 	return value
 }
 
-// recognition читає ті самі змінні, що й Python-версія. Без ключа розпізнавання вимкнено.
+// recognition читає ті самі змінні, що й попередня версія. Без ключа розпізнавання вимкнено.
 func (r *reader) recognition() recognition.Settings {
 	settings := recognition.Settings{
 		Provider:  strings.ToLower(r.text("RECOGNITION_PROVIDER", "auto")),

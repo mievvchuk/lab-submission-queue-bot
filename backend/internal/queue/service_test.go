@@ -160,13 +160,6 @@ func TestCreateRules(t *testing.T) {
 	w.refused(err, apperr.Invalid)
 	_, err = w.Create(ctx, w.users[0], 2, 3, catalog.Lesson)
 	w.refused(err, apperr.Forbidden) // Черга іншої підгрупи.
-	id, err := w.Create(ctx, w.users[0], 7, 1, catalog.Lesson)
-	w.must(err)
-	view, err := w.Get(ctx, w.users[0], id)
-	w.must(err)
-	if view.Type != catalog.Consultation {
-		t.Error("a coursework queue must be a consultation")
-	}
 }
 
 func TestJoinValidation(t *testing.T) {

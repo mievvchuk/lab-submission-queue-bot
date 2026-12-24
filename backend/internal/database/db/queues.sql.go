@@ -198,23 +198,17 @@ func (q *Queries) GetSession(ctx context.Context, id int32) (QueueSession, error
 }
 
 const insertEntry = `-- name: InsertEntry :one
-INSERT INTO queue_entries (session_id, user_id, position, coursework_priority) VALUES ($1, $2, $3, $4) RETURNING id, session_id, user_id, position, status, ready_to_swap, swap_wish, created_at, completed_at, lab_count, planned_minutes, labs_passed, selected_labs, passed_labs, entry_revision, coursework_priority
+INSERT INTO queue_entries (session_id, user_id, position) VALUES ($1, $2, $3) RETURNING id, session_id, user_id, position, status, ready_to_swap, swap_wish, created_at, completed_at, lab_count, planned_minutes, labs_passed, selected_labs, passed_labs, entry_revision, coursework_priority
 `
 
 type InsertEntryParams struct {
-	SessionID          int32
-	UserID             *int32
-	Position           *int32
-	CourseworkPriority bool
+	SessionID int32
+	UserID    *int32
+	Position  *int32
 }
 
 func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (QueueEntry, error) {
-	row := q.db.QueryRow(ctx, insertEntry,
-		arg.SessionID,
-		arg.UserID,
-		arg.Position,
-		arg.CourseworkPriority,
-	)
+	row := q.db.QueryRow(ctx, insertEntry, arg.SessionID, arg.UserID, arg.Position)
 	var i QueueEntry
 	err := row.Scan(
 		&i.ID,
@@ -514,7 +508,7 @@ func (q *Queries) LockSession(ctx context.Context, id int32) (QueueSession, erro
 }
 
 const resetEntryPriority = `-- name: ResetEntryPriority :exec
-UPDATE queue_entries SET ready_to_swap = FALSE, swap_wish = NULL, coursework_priority = FALSE,
+UPDATE queue_entries SET ready_to_swap = FALSE, swap_wish = NULL,
     entry_revision = entry_revision + 1 WHERE id = $1
 `
 
@@ -613,7 +607,7 @@ func (q *Queries) SetSwapWish(ctx context.Context, arg SetSwapWishParams) error 
 const takeVacantEntry = `-- name: TakeVacantEntry :one
 UPDATE queue_entries SET user_id = $1::int, lab_count = NULL, planned_minutes = NULL, labs_passed = 0,
     selected_labs = NULL, passed_labs = '[]', entry_revision = entry_revision + 1, ready_to_swap = FALSE,
-    swap_wish = NULL, coursework_priority = FALSE, created_at = CURRENT_TIMESTAMP
+    swap_wish = NULL, created_at = CURRENT_TIMESTAMP
 WHERE id = $2 AND user_id IS NULL RETURNING id, session_id, user_id, position, status, ready_to_swap, swap_wish, created_at, completed_at, lab_count, planned_minutes, labs_passed, selected_labs, passed_labs, entry_revision, coursework_priority
 `
 
@@ -663,7 +657,7 @@ func (q *Queries) UpdateSessionSettings(ctx context.Context, arg UpdateSessionSe
 
 const vacateEntry = `-- name: VacateEntry :exec
 UPDATE queue_entries SET user_id = NULL, lab_count = NULL, planned_minutes = NULL, labs_passed = 0, selected_labs = NULL,
-    passed_labs = '[]', entry_revision = entry_revision + 1, ready_to_swap = FALSE, swap_wish = NULL, coursework_priority = FALSE
+    passed_labs = '[]', entry_revision = entry_revision + 1, ready_to_swap = FALSE, swap_wish = NULL
 WHERE id = $1
 `
 

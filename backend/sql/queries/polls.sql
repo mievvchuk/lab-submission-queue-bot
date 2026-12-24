@@ -31,6 +31,6 @@ DELETE FROM poll_votes WHERE poll_id = $1 AND voter_telegram_id = $2 AND option_
 INSERT INTO poll_votes (poll_id, voter_telegram_id, voter_name, option_index) VALUES ($1, $2, $3, $4);
 
 -- name: ListPollCounts :many
--- Підсумки анонімних опитувань Python-версії в чаті групи: окремих голосів там немає.
+-- Підсумки анонімних опитувань попередньої версії в чаті групи: окремих голосів там немає.
 SELECT poll_id, options_counts_json::text AS counts FROM poll_instances
 WHERE options_counts_json IS NOT NULL AND poll_id = ANY(sqlc.arg(polls)::int[]);

@@ -4,7 +4,6 @@ import (
 	"os"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/db"
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/testdb"
@@ -75,13 +74,10 @@ func TestGradeSubjects(t *testing.T) {
 	if len(beta.Works) != 4 || beta.Works[2] != (Work{Number: 51, Title: "Тест 1", Parts: 1, Attestation: 1}) || !beta.Works[0].OptionalLast {
 		t.Errorf("unexpected tests or optional part: %+v", beta.Works)
 	}
-	if work := c.GradeSubject("Курсова робота з ТЕХ"); work.CourseworkFor != alpha.Key || work.Works[0].Attestation != 0 {
-		t.Errorf("coursework must be linked to its subject: %+v", work)
-	}
 	if found := c.Find("фв"); len(found) != 1 || found[0].Works[0].Title != "Норматив 1" {
 		t.Errorf("shortcut search: %+v", found)
 	}
-	if found := c.Find("тестовий"); len(found) != 4 {
+	if found := c.Find("тестовий"); len(found) != 5 {
 		t.Errorf("prefix search found %d subjects", len(found))
 	}
 }
@@ -92,30 +88,6 @@ func TestCompareUkrainian(t *testing.T) {
 	want := []string{"Гнатюк Ян", "Ґудзь Петро", "Д'яченко Іван", "Дячук Ніна", "Єва Анна", "Іваненко Марія", "Їжак Олег", "Яременко Ігор"}
 	if !slices.Equal(names, want) {
 		t.Errorf("got %v", names)
-	}
-}
-
-func TestCourseworkFirstOnlyInsideWindow(t *testing.T) {
-	c := &Catalog{priority: &priority{from: "2026-12-01", to: "2026-12-07", skip: []int32{9}, students: map[int32][]string{4: {"Д’яченко  Іван"}}}}
-	day := func(d int) time.Time { return time.Date(2026, 12, d, 12, 0, 0, 0, time.UTC) }
-	cases := []struct {
-		name             string
-		subject, teacher int32
-		student          string
-		day              int
-		want             bool
-	}{
-		{"first day", 1, 4, "Д'яченко Іван", 1, true},
-		{"last day", 1, 4, "Д'яченко Іван", 7, true},
-		{"after the window", 1, 4, "Д'яченко Іван", 8, false},
-		{"another teacher", 1, 5, "Д'яченко Іван", 3, false},
-		{"another student", 1, 4, "Коваль Ольга", 3, false},
-		{"excluded subject", 9, 4, "Д'яченко Іван", 3, false},
-	}
-	for _, tc := range cases {
-		if got := c.CourseworkFirst(tc.subject, tc.teacher, tc.student, day(tc.day)); got != tc.want {
-			t.Errorf("%s: got %v", tc.name, got)
-		}
 	}
 }
 

@@ -48,7 +48,7 @@ SELECT e.* FROM queue_entries e JOIN users u ON u.id = e.user_id
 WHERE e.session_id = sqlc.arg(session_id) AND u.telegram_id = sqlc.arg(telegram_id) AND e.status = 'active';
 
 -- name: InsertEntry :one
-INSERT INTO queue_entries (session_id, user_id, position, coursework_priority) VALUES ($1, $2, $3, $4) RETURNING *;
+INSERT INTO queue_entries (session_id, user_id, position) VALUES ($1, $2, $3) RETURNING *;
 
 -- name: InsertVacantEntries :exec
 INSERT INTO queue_entries (session_id, user_id, position)
@@ -57,7 +57,7 @@ SELECT sqlc.arg(session_id)::int, NULL, place FROM generate_series(sqlc.arg(firs
 -- name: TakeVacantEntry :one
 UPDATE queue_entries SET user_id = sqlc.arg(user_id)::int, lab_count = NULL, planned_minutes = NULL, labs_passed = 0,
     selected_labs = NULL, passed_labs = '[]', entry_revision = entry_revision + 1, ready_to_swap = FALSE,
-    swap_wish = NULL, coursework_priority = FALSE, created_at = CURRENT_TIMESTAMP
+    swap_wish = NULL, created_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg(id) AND user_id IS NULL RETURNING *;
 
 -- name: SetEntryPlan :exec
@@ -87,11 +87,11 @@ FROM queue_entries WHERE queue_entries.id = $1;
 
 -- name: VacateEntry :exec
 UPDATE queue_entries SET user_id = NULL, lab_count = NULL, planned_minutes = NULL, labs_passed = 0, selected_labs = NULL,
-    passed_labs = '[]', entry_revision = entry_revision + 1, ready_to_swap = FALSE, swap_wish = NULL, coursework_priority = FALSE
+    passed_labs = '[]', entry_revision = entry_revision + 1, ready_to_swap = FALSE, swap_wish = NULL
 WHERE id = $1;
 
 -- name: ResetEntryPriority :exec
-UPDATE queue_entries SET ready_to_swap = FALSE, swap_wish = NULL, coursework_priority = FALSE,
+UPDATE queue_entries SET ready_to_swap = FALSE, swap_wish = NULL,
     entry_revision = entry_revision + 1 WHERE id = $1;
 
 -- name: BumpEntry :exec

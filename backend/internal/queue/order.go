@@ -11,11 +11,10 @@ const MaxPosition = 100
 
 // Slot — місце в черзі. UserID 0 означає вільне місце.
 type Slot struct {
-	ID         int32
-	UserID     int32
-	Position   int
-	Coursework bool
-	AtTeacher  bool
+	ID        int32
+	UserID    int32
+	Position  int
+	AtTeacher bool
 }
 
 func (s Slot) Vacant() bool { return s.UserID == 0 }
@@ -52,23 +51,6 @@ func PlaceAt(slots []Slot, position int) (Placement, error) {
 		return Placement{ReuseID: slot.ID, Position: position}, nil
 	}
 	return Placement{Position: position, Padding: position - lastPosition(slots) - 1}, nil
-}
-
-// CourseworkIndex — місце студента з курсовою: після тих, кого вже викликано, і після інших курсових.
-func CourseworkIndex(slots []Slot) int {
-	index := 0
-	for i, slot := range slots {
-		if !slot.AtTeacher && !slot.Coursework {
-			break
-		}
-		index = i + 1
-	}
-	return index
-}
-
-// Insert повертає новий порядок з id на вказаному індексі.
-func Insert(ids []int32, index int, id int32) []int32 {
-	return slices.Insert(slices.Clone(ids), index, id)
 }
 
 // Move переставляє запис на нову позицію (від 1), решта зберігає взаємний порядок.

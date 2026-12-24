@@ -154,7 +154,7 @@ type ListPollCountsRow struct {
 	Counts string
 }
 
-// Підсумки анонімних опитувань Python-версії в чаті групи: окремих голосів там немає.
+// Підсумки анонімних опитувань попередньої версії в чаті групи: окремих голосів там немає.
 func (q *Queries) ListPollCounts(ctx context.Context, polls []int32) ([]ListPollCountsRow, error) {
 	rows, err := q.db.Query(ctx, listPollCounts, polls)
 	if err != nil {

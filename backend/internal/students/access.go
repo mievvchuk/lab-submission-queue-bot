@@ -71,7 +71,7 @@ func (s *Service) checkRestriction(ctx context.Context, q *db.Queries, user db.U
 
 func blocked(message string) error { return apperr.WithCode(apperr.Forbidden, "blocked", message) }
 
-// Python-версія зберігала час у форматі ISO, інколи без часового поясу (тоді це UTC).
+// Попередня версія зберігала час у форматі ISO, інколи без часового поясу (тоді це UTC).
 func parseBan(raw string) (time.Time, error) {
 	if until, err := time.Parse(time.RFC3339, raw); err == nil {
 		return until, nil

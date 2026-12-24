@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/apperr"
@@ -45,13 +44,13 @@ type Lab struct {
 	MaxMinutes int
 }
 
-// Work — рядок журналу: лабораторна, тест або курсова.
+// Work — рядок журналу: лабораторна або тест.
 type Work struct {
 	Number       int
 	Title        string
 	Parts        int
 	OptionalLast bool // Остання оцінка необов'язкова й не входить до потрібної кількості.
-	Attestation  int  // 1 або 2; 0 — робота поза атестаціями (курсова).
+	Attestation  int  // 1 або 2.
 }
 
 type layout struct {
@@ -61,25 +60,16 @@ type layout struct {
 	parts                    []int
 }
 
-type priority struct {
-	from, to string
-	skip     []int32
-	students map[int32][]string // Викладач → студенти з курсовою.
-}
-
 // Catalog — незмінний знімок каталогу.
 type Catalog struct {
-	Subjects   []Subject
-	labs       map[int32][]Lab
-	aliases    map[string]string
-	short      map[string]string
-	shortcuts  map[string]string
-	extra      []string
-	subgroups  map[[2]int32]int
-	layouts    map[string]layout // Ключ — нормалізована назва предмета.
-	coursework string            // Ключ предмета з курсовою.
-	parent     string            // Ключ предмета, до другої атестації якого входить курсова.
-	priority   *priority
+	Subjects  []Subject
+	labs      map[int32][]Lab
+	aliases   map[string]string
+	short     map[string]string
+	shortcuts map[string]string
+	extra     []string
+	subgroups map[[2]int32]int
+	layouts   map[string]layout // Ключ — нормалізована назва предмета.
 	// Розшифрування таблиць замін: скорочення предмета й початок прізвища викладача.
 	fullSubjects, fullTeachers map[string]string
 }
@@ -252,35 +242,11 @@ func (c *Catalog) Subgroup(subjectID, teacherID int32) int {
 	return c.subgroups[[2]int32{subjectID, teacherID}]
 }
 
-// IsCoursework — черга з курсової завжди є консультацією.
-func (c *Catalog) IsCoursework(subjectID int32) bool {
-	subject, ok := c.Subject(subjectID)
-	return ok && strings.Contains(subject.Name, "Курсова")
-}
-
-// CourseworkFirst каже, чи студент із курсовою стає попереду цього дня.
-func (c *Catalog) CourseworkFirst(subjectID, teacherID int32, fullName string, today time.Time) bool {
-	day := today.Format(time.DateOnly)
-	if c.priority == nil || day < c.priority.from || day > c.priority.to || slices.Contains(c.priority.skip, subjectID) {
-		return false
-	}
-	return slices.ContainsFunc(c.priority.students[teacherID], func(name string) bool {
-		return comparableName(name) == comparableName(fullName)
-	})
-}
-
-var apostrophes = strings.NewReplacer("`", "'", "’", "'", "ʼ", "'")
-
-func comparableName(name string) string {
-	return strings.ToLower(strings.Join(strings.Fields(apostrophes.Replace(name)), " "))
-}
-
 // GradeSubject — предмет журналу з його роботами.
 type GradeSubject struct {
-	Key           string
-	Name          string
-	Works         []Work
-	CourseworkFor string // Для курсової: предмет, до якого входить її оцінка.
+	Key   string
+	Name  string
+	Works []Work
 }
 
 // GradeSubjects — предмети журналу в українському алфавітному порядку.
@@ -306,11 +272,6 @@ func (c *Catalog) GradeSubjects() []GradeSubject {
 // GradeSubject будує структуру журналу одного предмета.
 func (c *Catalog) GradeSubject(name string) GradeSubject {
 	subject := GradeSubject{Key: c.Key(name), Name: name}
-	if c.coursework != "" && subject.Key == c.coursework {
-		subject.CourseworkFor = c.parent
-		subject.Works = []Work{{Number: 1, Title: "Курсова робота", Parts: 1}}
-		return subject
-	}
 	plan, ok := c.layouts[subject.Key]
 	if !ok {
 		subject.Works = []Work{{Number: 1, Title: "Оцінка", Parts: 1, Attestation: 1}}

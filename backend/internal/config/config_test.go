@@ -44,6 +44,7 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		"SEMESTER_END_DATE":            {"SEMESTER_END_DATE": "14.12.2026"},
 		"LOG_LEVEL":                    {"LOG_LEVEL": "LOUD"},
 		"MINI_APP_URL":                 {"MINI_APP_URL": "http://example.com/app/"},
+		"MIGRATE_ON_START":             {"MIGRATE_ON_START": "yes"},
 		"BOT_MODE":                     {"BOT_MODE": "both"},
 		"REPLACEMENTS_CHANNEL":         {"REPLACEMENTS_CHANNEL": "a/b"},
 		"RECOGNITION_PROVIDER":         {"RECOGNITION_PROVIDER": "other"},

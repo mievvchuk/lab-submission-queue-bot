@@ -11,7 +11,7 @@ export const days: { value: Schema['BaseLesson']['day']; label: string; short: s
   { value: 'saturday', label: 'Субота', short: 'Сб' },
 ];
 
-/** Так скасовану пару записують і сервер, і Python-версія. */
+/** Так скасовану пару записують і сервер, і попередня версія. */
 export const cancelledSubject = 'Немає пари';
 
 export const isExam = (subject: string) => /(^|[^\p{L}])(екзамен|іспит|екз)($|[^\p{L}])/iu.test(subject);
