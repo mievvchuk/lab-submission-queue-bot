@@ -14,7 +14,6 @@ from aiogram.types import (
     KeyboardButton,
     Message,
     ReplyKeyboardMarkup,
-    WebAppInfo,
 )
 
 from queue_bot.services import admins, queues, schedule, swap_requests, users
@@ -42,22 +41,16 @@ def make_reply_keyboard(rows: list[list[str | KeyboardButton]]) -> ReplyKeyboard
     )
 
 
-JOURNAL_TEXT = ui.JOURNAL
 ADMIN_PANEL_TEXT = ui.ADMIN
 ADMIN_USERS_LIST = '👥 Усі користувачі'
-
-
-def journal_web_app() -> WebAppInfo | None:
-    # Only inline buttons pass initData; a reply-keyboard web_app opens the app unauthenticated.
-    from queue_bot import config
-    return WebAppInfo(url=f'{config.MINI_APP_URL}?page=journal') if config.MINI_APP_URL else None
 
 
 def get_reply_menu(conn, telegram_id: int) -> ReplyKeyboardMarkup:
     """Постійне головне меню. Усі інші дії — інлайн-кнопками під повідомленнями."""
     from queue_bot import config
-    rows = [[ui.QUEUES, ui.JOURNAL], [ui.LABS, ui.GROUP], [ui.SCHEDULE, ui.PROFILE],
-            [ui.APP, ui.HELP] if config.MINI_APP_URL else [ui.HELP]]
+    rows = [[ui.QUEUES, ui.LABS], [ui.SCHEDULE, ui.GROUP], [ui.PROFILE, ui.HELP]]
+    if config.MINI_APP_URL:
+        rows.append([ui.APP])
     if admins.is_admin(conn, telegram_id):
         rows.append([ui.ADMIN])
     return make_reply_keyboard(rows)
@@ -67,7 +60,7 @@ def get_admin_reply_menu(is_owner: bool = True) -> ReplyKeyboardMarkup:
     rows = [
         [ui.ADMIN_QUEUES, ui.ADMIN_SCHEDULE],
         [ui.ADMIN_USERS, ui.ADMIN_POLLS],
-        [ui.JOURNAL, ui.ADMIN_SETTINGS] if is_owner else [ui.JOURNAL],
+        *([[ui.ADMIN_SETTINGS]] if is_owner else []),
         [ui.HOME],
     ]
     return make_reply_keyboard(rows)

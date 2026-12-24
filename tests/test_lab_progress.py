@@ -4,8 +4,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from queue_bot.services import group, journal, lab_progress, lab_reminders, preferences, queues, schedule
+from queue_bot.services import group, lab_progress, lab_reminders, preferences, queues, schedule
 from queue_bot.services.errors import PermissionDenied
+from queue_bot.services.lesson_scheduler import subject_name
 from tests.test_mini_app import client, headers  # noqa: F401
 from tests.test_navigation_bans import app, click, inline, last, send  # noqa: F401
 
@@ -20,35 +21,60 @@ def row(data, name):
     return next(item for item in data['subjects'] if item['name'] == name)
 
 
-def test_progress_combines_journal_and_queue_marks(conn, make_user, subjects):
+def save_grade(conn, uid, subject, number, part=1, period=None):
+    """Запис колишнього журналу: нових уже не створюємо, але старі зберігаємо."""
+    conn.execute("""INSERT INTO journal_cells(id, user_id, period, subject_key, subject_name, kind, number, part, grade)
+        VALUES (?, (SELECT id FROM users WHERE telegram_id = ?), ?, ?, ?, 'lab', ?, ?, 4.5)""",
+                 (f'{uid}-{number}-{part}-{period}', uid, period or lab_progress.current_period(),
+                  subject_name(subject['name']), subject['name'], number, part))
+
+
+def test_progress_counts_queue_marks(conn, make_user, subjects):
     make_user(1, 'Петренко Іван')
     make_user(2, 'Коваль Андрій')
     before = lab_progress.view(conn, 1, subjects)
     assert before['done'] == 0 and before['total'] == sum(item['total'] for item in before['subjects'])
-    target = next(item for item in before['subjects'] if len(item['works']) >= 3)
-    subject = next(item for item in subjects if item['name'] == target['name'])
-    works = [work for work in target['works'] if work['number'] < 50]
-    layout = next(item for item in journal.catalog(subjects, conn=conn) if item['key'] == target['key'])
-    parts = {work['number']: work['parts'] for work in layout['labs']}
-    if works[0]['number'] in parts and layout['labs'][0]['title'] != 'Оцінка':
-        for part in range(1, parts[works[0]['number']] + 1):
-            journal.submit(conn, 1, subjects, {'subject_key': target['key'], 'kind': 'lab',
-                                               'number': works[0]['number'], 'part': part, 'grade': 5})
+    subject = subjects[0]
     sid = queues.create_session(conn, 100, subject['id'], subject['teachers'][0]['id'])
-    queues.join_queue(conn, 1, sid, lab_numbers=[works[1]['number']])
+    queues.join_queue(conn, 1, sid, lab_numbers=[2])
     entry = queues.get_entries(conn, sid)[0]
-    queues.record_own_passed_lab_numbers(conn, 1, sid, [works[1]['number']], entry_id=entry['id'],
+    queues.record_own_passed_lab_numbers(conn, 1, sid, [2], entry_id=entry['id'],
                                          expected_revision=entry['entry_revision'])
-    states = {work['number']: work['status'] for work in row(lab_progress.view(conn, 1, subjects), target['name'])['works']}
-    assert states[works[1]['number']] == 'passed' and states[works[2]['number']] == 'missing'
+    works = row(lab_progress.view(conn, 1, subjects), subject['name'])['works']
+    assert [work['number'] for work in works if work['status'] == 'done'] == [2]
     assert lab_progress.view(conn, 2, subjects)['done'] == 0
 
 
-def test_group_overview_has_names_and_subgroups_only(conn, make_user):
+def test_admin_mark_counts_all_selected_labs(conn, make_user, subjects):
+    make_user(1, 'Петренко Іван')
+    subject = subjects[0]
+    sid = queues.create_session(conn, 100, subject['id'], subject['teachers'][0]['id'])
+    queues.join_queue(conn, 1, sid, lab_numbers=[1, 3])
+    queues.mark_done(conn, 100, queues.get_entries(conn, sid)[0]['id'])
+    works = row(lab_progress.view(conn, 1, subjects), subject['name'])['works']
+    assert [work['number'] for work in works if work['status'] == 'done'] == [1, 3]
+
+
+def test_saved_grades_still_count_only_when_the_work_is_complete(conn, make_user, subjects, monkeypatch):
+    from queue_bot.services.catalog_settings import settings
+    make_user(1, 'Петренко Іван')
+    subject = subjects[0]
+    monkeypatch.setitem(settings, 'structure', {subject['name']: {'parts': [1, 3], 'first': 1, 'optional': True}})
+    save_grade(conn, 1, subject, 1)
+    save_grade(conn, 1, subject, 2)
+    save_grade(conn, 1, subject, 3, period='2020-2021:1')
+    done = lambda: [work['number'] for work in row(lab_progress.view(conn, 1, subjects), subject['name'])['works']
+                    if work['status'] == 'done']
+    assert done() == [1]
+    save_grade(conn, 1, subject, 2, part=2)
+    assert done() == [1, 2]
+
+
+def test_group_overview_has_no_identifiers(conn, make_user):
     make_user(1, 'Петренко Іван')
     make_user(2, 'Коваль Андрій')
     data = group.overview(conn, 1)
-    assert [set(member) for member in data['members']] == [{'name', 'subgroup', 'is_me'}] * len(data['members'])
+    assert [set(member) for member in data['members']] == [{'name', 'subgroup', 'role', 'is_me'}] * len(data['members'])
     assert [member['name'] for member in data['members'] if member['is_me']] == ['Петренко Іван']
     with pytest.raises(PermissionDenied):
         group.overview(conn, 999)
@@ -98,3 +124,22 @@ async def test_old_menu_label_opens_section_and_replaces_keyboard(app, conn):  #
     texts = [call.args[0].text for call in app[1].call_args_list if getattr(call.args[0], 'text', None)]
     assert any('черги' in text.lower() for text in texts[:-1]) and 'Меню оновлено' in texts[-1]
     assert last(app).reply_markup.keyboard[0][0].text == '📋 Електронна черга'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('text', ['📓 Мої оцінки', '📖 Електронний журнал', '/grades', '/journal'])
+async def test_removed_journal_entry_replaces_the_old_keyboard(app, conn, text):  # noqa: F811
+    await send(app, text, 1)
+    assert 'Журнал оцінок прибрано' in last(app).text
+    buttons = [button.text for row in last(app).reply_markup.keyboard for button in row]
+    assert '🧪 Мої лабораторні' in buttons and not any('оцінки' in button for button in buttons)
+
+
+@pytest.mark.asyncio
+async def test_journal_api_is_removed_and_grades_are_not_returned(client, conn, subjects):  # noqa: F811
+    assert (await client.get('/api/miniapp/journal', headers=headers(1))).status == 404
+    assert (await client.get('/app/journal.js')).status == 404
+    bootstrap = await (await client.get('/api/miniapp/bootstrap', headers=headers(1))).json()
+    assert 'recent_grades' not in bootstrap and 'share_journal' not in bootstrap['me']['settings']
+    assert all(set(work) == {'number', 'title', 'status', 'status_label'}
+               for subject in bootstrap['labs']['subjects'] for work in subject['works'])

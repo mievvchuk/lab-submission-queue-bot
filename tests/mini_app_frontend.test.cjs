@@ -84,7 +84,7 @@ function setup(_design = true, featureStub = null) {
   // Export the existing closure only in this VM; production contains no test hooks.
   vm.runInContext(
     source.slice(0, source.indexOf('  document.addEventListener("keydown"')) +
-      "\nthis.appTest = {S, design, load, openInitialFeature, loadSchedule, loadWeek, navigate, adminPage:()=>design.adminPage(), topbar, profilePage:()=>design.profilePage(), loadAvatars, homePage:()=>design.homePage(), bottomnav, queuePage, queuesPage:()=>design.queuesPage(), rerender:()=>render(), setRender: fn => {render=fn;}, loginFailureMessage, attachLiquidLens: typeof attachLiquidLens === 'function' ? attachLiquidLens : null, installPressOptics: typeof installPressOptics === 'function' ? installPressOptics : null};\n})();",
+      "\nthis.appTest = {S, design, load, loadSchedule, loadWeek, navigate, adminPage:()=>design.adminPage(), topbar, profilePage:()=>design.profilePage(), loadAvatars, homePage:()=>design.homePage(), bottomnav, queuePage, queuesPage:()=>design.queuesPage(), rerender:()=>render(), setRender: fn => {render=fn;}, loginFailureMessage, attachLiquidLens: typeof attachLiquidLens === 'function' ? attachLiquidLens : null, installPressOptics: typeof installPressOptics === 'function' ? installPressOptics : null};\n})();",
     context,
   );
   const app = context.appTest;
@@ -104,41 +104,6 @@ const result = (data, status = 200) => ({
 });
 
 
-test('journal launch link opens the exact feature after authenticated bootstrap',async()=>{
-  const calls=[];
-  const {app,context}=setup(false,{open:async key=>calls.push(key)});
-  context.location={search:'?page=journal'};
-  app.S.data.me.is_registered=true;
-  await app.openInitialFeature();
-  assert.deepEqual(calls,['journal']);
-  assert.equal(app.S.mode,'student');
-});
-
-test('launch links require registration and ignore arbitrary feature names and old poll links',async()=>{
-  const calls=[];
-  const {app,context}=setup(false,{open:async key=>calls.push(key)});
-  context.location={search:'?page=journal'};
-  app.S.data.me.is_registered=false;
-  await app.openInitialFeature();
-  assert.deepEqual(calls,[]);
-  app.S.data.me.is_registered=true;
-  app.S.fatal='Потрібно повторити вхід';
-  await app.openInitialFeature();
-  assert.deepEqual(calls,[]);
-  app.S.fatal=null;
-  context.location={search:''};
-  await app.openInitialFeature();
-  assert.deepEqual(calls,[]);
-  context.location={search:'?page=owner'};
-  await app.openInitialFeature();
-  assert.deepEqual(calls,[]);
-  context.location={search:'?poll=12'};
-  await app.openInitialFeature();
-  assert.deepEqual(calls,[]);
-  context.location={search:''};
-  await app.openInitialFeature();
-  assert.deepEqual(calls,[]);
-});
 const schedule = (date) => ({
   date,
   day: "П’ятниця",
@@ -507,13 +472,13 @@ test('bottom navigation exposes the main destinations for each role', () => {
   const opened = [];
   const {app} = setup(true, {open: key => opened.push(key)});
   const tabs = () => app.design.navigation().querySelector('.bottom-nav').querySelectorAll('[data-page]');
-  assert.deepEqual(Array.from(tabs(), node => node.dataset.page), ['home', 'queues', 'journal', 'profile']);
-  tabs().find(node => node.dataset.page === 'journal').listeners.click();
-  assert.deepEqual(opened, ['journal']);
+  assert.deepEqual(Array.from(tabs(), node => node.dataset.page), ['home', 'queues', 'labs', 'profile']);
 
   app.S.mode = 'admin';
   app.S.queue = {id: 1};
-  assert.deepEqual(Array.from(tabs(), node => node.dataset.page), ['home', 'admin', 'journal', 'profile']);
+  assert.deepEqual(Array.from(tabs(), node => node.dataset.page), ['home', 'admin', 'admin-group', 'profile']);
+  tabs().find(node => node.dataset.page === 'admin-group').listeners.click();
+  assert.deepEqual(opened, ['admin-group']);
   assert.equal(tabs().filter(node => node.attrs['aria-current'] === 'page').length, 1);
   assert.equal(tabs().find(node => node.attrs['aria-current'] === 'page').dataset.page, 'admin');
 });
@@ -571,9 +536,9 @@ test('lost connection keeps the last data on screen and marks it as stale',async
 test('home and labs page show the progress counted by the server',()=>{
   const {app}=setup();
   app.S.data.labs={period:'2026:1',done:1,total:3,subjects:[{key:'a',name:'Предмет А',done:1,total:3,works:[
-    {number:1,title:'ЛР 1',grades:[5],status:'graded',status_label:'Оцінено'},
-    {number:2,title:'ЛР 2',grades:[4],status:'partial',status_label:'Частково оцінено'},
-    {number:3,title:'ЛР 3',grades:[],status:'missing',status_label:'Не здано'}]}]};
+    {number:1,title:'ЛР 1',status:'done',status_label:'Здано'},
+    {number:2,title:'ЛР 2',status:'missing',status_label:'Не здано'},
+    {number:3,title:'ЛР 3',status:'missing',status_label:'Не здано'}]}]};
   assert.match(app.homePage().textContent,/Здано 1 з 3/);
   const page=app.design.labsPage();
   allNodes(page).find(n=>n.attrs['aria-expanded']==='false').listeners.click();
@@ -829,13 +794,6 @@ test('bootstrap selects admin mode once and preserves deliberate student mode',a
   await app.load();assert.equal(app.S.mode,'admin');assert.equal(app.S.tab,'home');
   app.S.mode='student';app.S.tab='queues';
   await app.load();assert.equal(app.S.mode,'student');
-});
-
-test('admin journal tab requests full group scope',()=>{
-  const calls=[];const {app}=setup(true,{open:(...args)=>calls.push(args)});
-  app.S.mode='admin';app.S.data.me.is_admin=true;
-  app.bottomnav().querySelectorAll('[data-page]').find(n=>n.dataset.page==='journal').listeners.click();
-  assert.equal(calls[0][0],'journal');assert.match(calls[0][2],/scope=group/);
 });
 
 test('group management is offered only in admin mode',()=>{

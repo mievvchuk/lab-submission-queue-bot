@@ -29,8 +29,6 @@ EXPECTED_ROUTER_ORDER = [
             "student_queues_section",
             "student_queues_section",
             "schedule_section",
-            "open_journal",
-            "open_journal",
             "open_labs",
             "open_labs",
             "open_group",
@@ -40,6 +38,8 @@ EXPECTED_ROUTER_ORDER = [
             "home",
             "open_app",
             "open_app",
+            "retired_journal",
+            "retired_journal",
             "retired_button",
             "profile",
             "profile",
@@ -47,15 +47,11 @@ EXPECTED_ROUTER_ORDER = [
             "help_command",
             "go_back",
             "go_back",
-            "journal_grade_series",
-            "journal_grade",
-            "journal_due_date"
         ],
         "callback_query": [
             "labs_callback",
             "help_callback",
             "profile_callback",
-            "journal_action"
         ]
     },
     {
@@ -158,6 +154,7 @@ EXPECTED_ROUTER_ORDER = [
             "unblock_student_click",
             "admins_menu",
             "list_admins_message",
+            "admin_roles_message",
             "ask_admin_id",
             "receive_admin_id",
             "choose_admin_to_remove",
@@ -185,7 +182,8 @@ EXPECTED_ROUTER_ORDER = [
             "admin_goto_working_saturday",
             "admin_back_working_saturday",
             "admin_broadcast_working_saturday_prompt",
-            "admin_broadcast_working_saturday_send"
+            "admin_broadcast_working_saturday_send",
+            "admin_role_callback"
         ]
     },
     {

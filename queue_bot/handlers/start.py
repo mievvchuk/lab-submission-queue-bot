@@ -47,7 +47,7 @@ async def start(message: Message, state: FSMContext, conn):
         return
     await message.answer(
         "👋 <b>Вітаємо!</b> Тут можна записатися в чергу на здачу лабораторних, "
-        "дивитися розклад і оцінки.\n\nДля початку напишіть своє <b>прізвище та ім'я</b>:",
+        "стежити за зданими роботами й дивитися розклад.\n\nДля початку напишіть своє <b>прізвище та ім'я</b>:",
         reply_markup=ReplyKeyboardRemove(),
     )
     await state.set_state(NameForm.registration)

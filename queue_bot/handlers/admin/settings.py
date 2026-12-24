@@ -1,8 +1,10 @@
 """Admin settings handlers."""
 from queue_bot.handlers import ui
+from queue_bot.handlers.common import make_keyboard, show
 from .common import (
     AdminManageState,
     AdminPanelState,
+    CallbackQuery,
     FSMContext,
     Message,
     admins,
@@ -30,7 +32,8 @@ async def admins_menu(message: Message, state: FSMContext, conn=None):
     await state.set_state(AdminManageState.in_admins_menu)
     rows = [
         ["📋 Список адміністраторів", "➕ Додати адміністратора"],
-        ["❌ Видалити адміністратора", ui.BACK],
+        ["🎖 Ролі адміністраторів", "❌ Видалити адміністратора"],
+        [ui.BACK],
     ]
     await message.answer("Керування адміністраторами. Оберіть дію на кнопках внизу 👇", reply_markup=make_reply_keyboard(rows))
 
@@ -44,13 +47,44 @@ async def list_admins_message(message: Message, conn, state: FSMContext):
     lines = ["👥 <b>Адміністратори:</b>"]
     for r in adm_list:
         name = r["full_name"] or "без реєстрації"
-        lines.append(f"• <b>{html.escape(name)}</b> (<code>{r['telegram_id']}</code>)")
+        lines.append(f"• <b>{html.escape(name)}</b> — {r['title']} (<code>{r['telegram_id']}</code>)")
     rows = [
         ["➕ Додати адміністратора", "❌ Видалити адміністратора"],
-        [ui.BACK],
+        ["🎖 Ролі адміністраторів", ui.BACK],
     ]
     await message.answer("\n".join(lines), reply_markup=make_reply_keyboard(rows))
 
+
+
+def admin_roles_content(conn, target_id=None):
+    adm_list = admins.list_admins(conn)
+    target = next((row for row in adm_list if row['telegram_id'] == target_id), None)
+    if not target:
+        return ('🎖 <b>Ролі адміністраторів</b>\n\nРоль показує посаду в групі. Права в усіх адміністраторів однакові.\n\n'
+                'Оберіть адміністратора:',
+                make_keyboard([[(f"{row['full_name'] or row['telegram_id']} — {row['title']}", f"adminrole:{row['telegram_id']}")]
+                               for row in adm_list]))
+    rows = [[(('✅ ' if target['role'] == role else '') + name, f'adminrole:{target_id}:{role or "none"}')]
+            for role, name in [*admins.ROLES.items(), (None, 'Без посади')]]
+    return (f"🎖 <b>{html.escape(target['full_name'] or str(target_id))}</b>\n{target['title']}\n\nОберіть роль:",
+            make_keyboard([*rows, [(ui.BACK, 'adminrole:list')]]))
+
+
+async def admin_roles_message(message: Message, state: FSMContext, conn):
+    admins.require_owner(conn, message.from_user.id)
+    await state.clear()
+    await state.set_state(AdminManageState.viewing_admins)
+    text, markup = admin_roles_content(conn)
+    await message.answer(text, reply_markup=markup)
+
+
+async def admin_role_callback(callback: CallbackQuery, conn):
+    admins.require_owner(conn, callback.from_user.id)
+    target, _, role = callback.data.removeprefix('adminrole:').partition(':')
+    target_id = int(target) if target.isdigit() else None
+    if role:
+        admins.set_role(conn, callback.from_user.id, target_id, None if role == 'none' else role)
+    await show(callback, *admin_roles_content(conn, target_id))
 
 
 async def ask_admin_id(message: Message, state: FSMContext, conn=None):

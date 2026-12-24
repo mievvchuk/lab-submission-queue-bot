@@ -53,7 +53,7 @@ window.createPI231Home = function (H, {glyph, button, badge, card, heading, go, 
         glyph('chevron-right')], () => openSchedule(lesson.date), 'next-lesson'));
   }
 
-  const mark = {graded: 'on', passed: 'on', partial: 'half', missing: ''};
+  const mark = {done: 'on', missing: ''};
   const track = works => el('span', {class: 'track', 'aria-hidden': 'true'}, works.map(work => el('i', {class: mark[work.status]})));
   function labProgress() {
     const labs = S.data.labs;
@@ -67,15 +67,6 @@ window.createPI231Home = function (H, {glyph, button, badge, card, heading, go, 
       ], () => go('labs'), 'lab-summary'));
   }
 
-  function recentGrades() {
-    if (!S.data.recent_grades?.length) return null;
-    return section('Останні оцінки', button('Журнал', () => go('journal'), 'ghost'),
-      el('div', {class: 'card home-grade-list'}, S.data.recent_grades.map(item => btn([
-        el('span', {class: 'home-grade-copy'}, el('strong', {}, item.subject), small(item.work)),
-        el('strong', {class: 'home-grade-value' + (Number.isNaN(Number(String(item.grade).replace(',', '.'))) ? ' word' : '')}, item.grade),
-      ], () => openFeature('journal', false, '?subject=' + encodeURIComponent(item.subject_key)), 'home-grade'))));
-  }
-
   function homePage() {
     if (isAdmin()) return coordinatorPage();
     const own = S.data.queues.filter(queue => queue.my_position != null)
@@ -86,13 +77,13 @@ window.createPI231Home = function (H, {glyph, button, badge, card, heading, go, 
       own.length > 1 ? queueSection('Інші записи', own.slice(1)) : null,
       nextLesson(),
       available.length ? queueSection('Можна записатися', available) : null,
-      labProgress(), recentGrades());
+      labProgress());
   }
 
   function coordinatorPage() {
     const active = S.data.queues.filter(queue => queue.lesson);
     const manage = [
-      ['admin-group', 'Студенти', 'person-lines-fill'], ['admin-subjects', 'Предмети й викладачі', 'book'],
+      ['admin-subjects', 'Предмети й викладачі', 'book'],
       ['admin-replacements', 'Заміни в розкладі', 'calendar2-week'], ['admin-saturdays', 'Робочі суботи', 'calendar-check'],
       ...(S.data.me.is_owner ? [['admin-bugs', 'Звернення студентів', 'inbox'], ['owner', 'Налаштування власника', 'gear']] : []),
     ];
@@ -110,13 +101,13 @@ window.createPI231Home = function (H, {glyph, button, badge, card, heading, go, 
   let openedSubject = null;
   function labsPage() {
     const labs = S.data.labs;
-    const page = el('main', {class: 'page'}, heading('Мої лабораторні', null, H.goBack));
+    const page = el('main', {class: 'page'}, heading('Мої лабораторні'));
     if (!labs?.total) {
       page.append(el('div', {class: 'empty-state'}, glyph('code-slash'), el('h3', {}, 'Робіт ще немає'),
-        el('p', {}, 'Перелік з’явиться, коли в журнал додадуть лабораторні.')));
+        el('p', {}, 'Перелік з’явиться, коли староста додасть лабораторні.')));
       return page;
     }
-    page.append(el('p', {class: 'muted'}, 'Здано ' + labs.done + ' з ' + labs.total + '. Роботу зараховано, якщо є оцінка або позначка здачі в черзі.'),
+    page.append(el('p', {class: 'muted'}, 'Здано ' + labs.done + ' з ' + labs.total + '. Роботу зараховано, коли її позначено зданою в черзі.'),
       el('div', {class: 'list'}, labs.subjects.map(subject => {
         const expanded = openedSubject === subject.key;
         return el('section', {class: 'card lab-subject'},
@@ -125,9 +116,8 @@ window.createPI231Home = function (H, {glyph, button, badge, card, heading, go, 
             render();
           }}, el('span', {}, el('span', {}, subject.name), el('b', {}, subject.done + ' / ' + subject.total)), track(subject.works)),
           expanded ? el('ul', {class: 'lab-works'}, subject.works.map(work => el('li', {}, el('span', {}, work.title),
-            work.grades.length ? el('strong', {}, work.grades.join(', ')) : el('span', {class: work.status}, work.status_label)))) : null);
-      })),
-      button('Відкрити журнал', () => go('journal'), 'secondary'));
+            el('span', {class: work.status}, work.status_label)))) : null);
+      })));
     return page;
   }
 
@@ -147,7 +137,7 @@ window.createPI231Home = function (H, {glyph, button, badge, card, heading, go, 
     else {
       const subgroups = unique(info.members.map(member => member.subgroup)).sort();
       const list = members => el('ul', {class: 'card member-list'}, members.map((member, index) =>
-        el('li', {}, el('span', {}, index + 1), el('span', {}, member.name, member.is_me ? el('span', {class: 'you'}, 'ви') : null))));
+        el('li', {}, el('span', {}, index + 1), el('span', {}, member.name, member.is_me ? el('span', {class: 'you'}, 'ви') : null, member.role ? el('small', {}, member.role) : null))));
       page.append(el('p', {class: 'muted'}, info.name + ', студентів: ' + info.members.length));
       subgroups.forEach(number => page.append(section('Підгрупа ' + number, null, list(info.members.filter(member => member.subgroup === number)))));
       const rest = info.members.filter(member => !member.subgroup);

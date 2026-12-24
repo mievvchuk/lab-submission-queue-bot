@@ -1,6 +1,6 @@
 # Lab Submission Queue Bot
 
-A Telegram bot and Mini App for students to reserve a place in line, choose the labs they are ready to submit, and get notified when it is their turn. Students can also check timetable changes and track grades without leaving Telegram.
+A Telegram bot and Mini App for students to reserve a place in line, choose the labs they are ready to submit, and get notified when it is their turn. Students can also check timetable changes and track finished labs without leaving Telegram.
 
 ## Joining a queue
 
@@ -25,17 +25,17 @@ View today's classes, tomorrow's schedule, or the full week. The timetable accou
 
 The bot can read substitution notices from a Telegram channel, including tables split across multiple images. Administrators can review and correct the extracted entries before publishing them.
 
-## Grades and communication
+## Lab progress and communication
 
-Students can record grades directly in the Mini App journal, filter out graded work, and review their progress across assessment periods. They can also vote in Telegram polls, suggest changes, and report problems to administrators.
+Students can see which labs they have passed and which remain. They can also vote in Telegram polls, suggest changes, and report problems to administrators.
 
 ## Administration
 
-Administrators can create queues, manage participants, schedule consultations, edit the timetable, review grades that students chose to share, and look up past sessions. The owner manages administrator access and group settings.
+Administrators can create queues, manage participants, schedule consultations, edit the timetable, and look up past sessions. The owner manages administrator access and group settings.
 
 ## Privacy
 
-Grades are visible only to the student who entered them. Each student decides whether the group gradebook may show them; private notes are never shared.
+The bot does not keep a gradebook. A lab counts as finished when it is marked as passed in a queue.
 
 ## Development
 
