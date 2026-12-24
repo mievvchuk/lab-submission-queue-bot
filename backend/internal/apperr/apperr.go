@@ -46,3 +46,12 @@ func Is(err error, kind Kind) bool {
 	var expected *Error
 	return errors.As(err, &expected) && expected.Kind == kind
 }
+
+// CodeOf повертає код очікуваної помилки або порожній рядок.
+func CodeOf(err error) string {
+	var expected *Error
+	if errors.As(err, &expected) {
+		return expected.Code
+	}
+	return ""
+}

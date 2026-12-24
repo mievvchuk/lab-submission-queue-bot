@@ -16,9 +16,6 @@ DELETE FROM browser_sessions WHERE expires <= sqlc.arg(now)::bigint;
 -- name: ClaimUpdate :execrows
 INSERT INTO telegram_updates (update_id) VALUES ($1) ON CONFLICT DO NOTHING;
 
--- name: ReleaseUpdate :exec
-DELETE FROM telegram_updates WHERE update_id = $1;
-
 -- name: DeleteOldUpdates :exec
 DELETE FROM telegram_updates WHERE received_at < sqlc.arg(before);
 

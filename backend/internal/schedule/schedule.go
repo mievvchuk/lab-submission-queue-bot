@@ -83,6 +83,11 @@ func (s *Service) Week(ctx context.Context, offset int) ([]Day, error) {
 	}), err
 }
 
+// Upcoming повертає count днів, починаючи через offset днів від сьогодні.
+func (s *Service) Upcoming(ctx context.Context, offset, count int) ([]Day, error) {
+	return s.Days(ctx, s.now().In(s.location).AddDate(0, 0, offset), count)
+}
+
 // Days будує розклад на кілька днів поспіль, починаючи з first.
 func (s *Service) Days(ctx context.Context, first time.Time, count int) ([]Day, error) {
 	snapshot, err := s.catalog.Get(ctx)

@@ -200,15 +200,6 @@ func (q *Queries) QueueNotification(ctx context.Context, arg QueueNotificationPa
 	return err
 }
 
-const releaseUpdate = `-- name: ReleaseUpdate :exec
-DELETE FROM telegram_updates WHERE update_id = $1
-`
-
-func (q *Queries) ReleaseUpdate(ctx context.Context, updateID int64) error {
-	_, err := q.db.Exec(ctx, releaseUpdate, updateID)
-	return err
-}
-
 const saveDialog = `-- name: SaveDialog :exec
 INSERT INTO bot_dialogs (telegram_id, step, data) VALUES ($1, $2, $3)
 ON CONFLICT (telegram_id) DO UPDATE SET step = excluded.step, data = excluded.data, updated_at = now()
