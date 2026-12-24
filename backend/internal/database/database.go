@@ -16,7 +16,7 @@ import (
 	"github.com/mievvchuk/lab-submission-queue-bot/backend/internal/database/db"
 )
 
-const maxConnections = 8 // Безкоштовний план Supabase має невеликий ліміт з'єднань.
+const maxConnections = 6 // Пулер Supabase дозволяє 15 з'єднань, а під час випуску працюють дві копії сервера.
 
 // DB поєднує пул із типізованими запитами поза транзакцією.
 type DB struct {
